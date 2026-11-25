@@ -1,0 +1,10 @@
+{
+  "name": "sente-scanner-build",
+  "private": true,
+  "type": "module",
+  "description": "Builds the inlined WebAssembly barcode reader inside index.html",
+  "dependencies": {
+    "barcode-detector": "^3.2.4",
+    "esbuild": "^0.28.2"
+  }
+}
