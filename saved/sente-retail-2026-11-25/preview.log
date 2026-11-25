@@ -1,0 +1,31 @@
+127.0.0.1 - - [22/Nov/2026 10:50:00] "GET /index.html HTTP/1.1" 200 -
+127.0.0.1 - - [22/Nov/2026 10:50:00] code 404, message File not found
+127.0.0.1 - - [22/Nov/2026 10:50:00] "GET /bc.png HTTP/1.1" 404 -
+127.0.0.1 - - [22/Nov/2026 10:50:12] "GET / HTTP/1.1" 200 -
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 35856)
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/socketserver.py", line 692, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/usr/lib/python3.12/http/server.py", line 1311, in finish_request
+    self.RequestHandlerClass(request, client_address, self,
+  File "/usr/lib/python3.12/http/server.py", line 672, in __init__
+    super().__init__(*args, **kwargs)
+  File "/usr/lib/python3.12/socketserver.py", line 761, in __init__
+    self.handle()
+  File "/usr/lib/python3.12/http/server.py", line 436, in handle
+    self.handle_one_request()
+  File "/usr/lib/python3.12/http/server.py", line 424, in handle_one_request
+    method()
+  File "/usr/lib/python3.12/http/server.py", line 679, in do_GET
+    self.copyfile(f, self.wfile)
+  File "/usr/lib/python3.12/http/server.py", line 878, in copyfile
+    shutil.copyfileobj(source, outputfile)
+  File "/usr/lib/python3.12/shutil.py", line 204, in copyfileobj
+    fdst_write(buf)
+  File "/usr/lib/python3.12/socketserver.py", line 840, in write
+    self._sock.sendall(b)
+ConnectionResetError: [Errno 104] Connection reset by peer
+----------------------------------------
+10.31.252.214 - - [22/Nov/2026 10:50:17] "GET / HTTP/1.1" 200 -
+10.31.252.214 - - [22/Nov/2026 10:50:22] "GET /bc.png HTTP/1.1" 200 -
