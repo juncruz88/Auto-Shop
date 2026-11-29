@@ -9,7 +9,9 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "build:single": "node scripts/build-single-file.mjs",
-    "build:apk": "bash scripts/build-apk.sh"
+    "build:apk": "bash scripts/build-apk.sh",
+    "deploy:sites": "node scripts/deploy-sites.mjs",
+    "deploy:verify": "node scripts/deploy-sites.mjs --verify"
   },
   "dependencies": {
     "@zxing/browser": "^0.1.5",

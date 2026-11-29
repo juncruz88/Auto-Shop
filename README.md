@@ -23,6 +23,15 @@ npm run build
 
 Runs the TypeScript check (`tsc --noEmit`) and produces the deployable site in `dist/`.
 
+## Deploying the live site
+
+```bash
+npm run deploy:sites    # rebuild dist from source, verify it, stamp dist/version.json
+npm run deploy:verify   # fail if either live environment is not serving that build
+```
+
+`deploy:sites` runs the TypeScript check and Vite build, confirms the HTML, hashed assets, manifest, service worker and icons are all present, then records a build ID and commit in `dist/version.json`. Deploy that `dist/` to the preview and production Sites environments. `deploy:verify` fetches `/version.json` from both URLs and compares it with the local build, which is how drift between the live sites and the source is caught. The upload step itself needs Sites access and is not available from a shell inside the workspace.
+
 ## Single-file build
 
 ```bash
