@@ -30,7 +30,7 @@ npm run deploy:sites    # rebuild dist from source, verify it, stamp dist/versio
 npm run deploy:verify   # fail if either live environment is not serving that build
 ```
 
-`deploy:sites` runs the TypeScript check and Vite build, confirms the HTML, hashed assets, manifest, service worker and icons are all present, then records a build ID and commit in `dist/version.json`. Deploy that `dist/` to the preview and production Sites environments. `deploy:verify` fetches `/version.json` from both URLs and compares it with the local build, which is how drift between the live sites and the source is caught. The upload step itself needs Sites access and is not available from a shell inside the workspace.
+`deploy:sites` runs the TypeScript check and Vite build, confirms the HTML, hashed assets, manifest, service worker and icons are all present, stamps the commit into the `app-build` meta tag of `index.html`, then records a build ID and commit in `dist/version.json`. It reads the site ID and both environment URLs from the tracked `sites.config.json`, so a fresh clone deploys to the same site. Deploy that `dist/` to the preview and production Sites environments. `deploy:verify` fetches `/version.json` and the page's `app-build` meta from both URLs and fails on a stale build ID, a live commit label that does not match the local build, or a local build made from a commit other than HEAD — which is how drift between the live sites and the pushed source is caught. The upload step itself needs Sites access and is not available from a shell inside the workspace.
 
 ## Single-file build
 

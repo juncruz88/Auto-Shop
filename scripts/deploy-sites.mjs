@@ -17,7 +17,7 @@ import path from 'node:path';
 
 const root = process.cwd();
 const dist = path.join(root, 'dist');
-const siteFile = path.join(root, '.wrangler', 'site.json');
+const siteFile = path.join(root, 'sites.config.json');
 const verifyOnly = process.argv.includes('--verify');
 
 const required = [
@@ -52,27 +52,43 @@ async function buildId() {
 }
 
 async function readSite() {
+  let site;
   try {
-    return JSON.parse(await readFile(siteFile, 'utf8'));
+    site = JSON.parse(await readFile(siteFile, 'utf8'));
   } catch {
-    console.error(`Missing ${path.relative(root, siteFile)}. Create a Sites project first.`);
+    console.error(`Missing or unreadable ${path.relative(root, siteFile)}.`);
     process.exit(1);
+  }
+  for (const key of ['siteId', 'previewUrl', 'productionUrl']) {
+    if (typeof site[key] !== 'string' || site[key].length === 0) {
+      console.error(`${path.relative(root, siteFile)} is missing ${key}.`);
+      process.exit(1);
+    }
+  }
+  return site;
+}
+
+function gitHead() {
+  try {
+    return execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+      cwd: root,
+      encoding: 'utf8',
+    }).trim();
+  } catch {
+    return 'unknown';
   }
 }
 
 function gitCommit() {
+  const sha = gitHead();
   try {
-    const sha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
-      cwd: root,
-      encoding: 'utf8',
-    }).trim();
     const dirty = execFileSync('git', ['status', '--porcelain'], {
       cwd: root,
       encoding: 'utf8',
     }).trim();
     return dirty ? `${sha}-dirty` : sha;
   } catch {
-    return 'unknown';
+    return sha;
   }
 }
 
@@ -102,11 +118,22 @@ if (!verifyOnly) {
     }
   }
 
-  console.log('3/3 Fingerprinting dist');
+  console.log('3/3 Stamping index.html and fingerprinting dist');
+  const commit = gitCommit();
+  const indexPath = path.join(dist, 'index.html');
+  const stamped = (await readFile(indexPath, 'utf8')).replace(
+    /(<meta name="app-build" content=")[^"]*(")/,
+    `$1${commit}$2`,
+  );
+  if (!stamped.includes('name="app-build"')) {
+    console.error('index.html has no app-build meta tag to stamp');
+    process.exit(1);
+  }
+  await writeFile(indexPath, stamped);
   const { id, files } = await buildId();
   const info = {
     buildId: id,
-    commit: gitCommit(),
+    commit,
     builtAt: new Date().toISOString(),
     files,
   };
@@ -140,6 +167,14 @@ if (!local) {
   process.exit(1);
 }
 
+const head = gitHead();
+if (local.commit !== head) {
+  console.error(
+    `dist/ is labelled ${local.commit} but HEAD is ${head}. Commit the source, rerun deploy:sites, and redeploy.`,
+  );
+  process.exitCode = 1;
+}
+
 let drifted = false;
 for (const target of targets) {
   let live = null;
@@ -152,16 +187,30 @@ for (const target of targets) {
   } catch (error) {
     console.error(`${target.name}: ${error instanceof Error ? error.message : String(error)}`);
   }
-  const match = live?.buildId === local.buildId;
-  if (!match) drifted = true;
+  let liveMeta = 'missing';
+  try {
+    const page = await fetch(`${target.url}/?t=${Date.now()}`, { cache: 'no-store' });
+    if (page.ok) {
+      liveMeta =
+        /<meta name="app-build" content="([^"]*)"/.exec(await page.text())?.[1] ?? 'missing';
+    }
+  } catch {
+    // Reported below as a drift when the meta tag cannot be read.
+  }
+  const buildMatches = live?.buildId === local.buildId;
+  const commitMatches = live?.commit === local.commit;
+  const metaMatches = liveMeta === local.commit;
+  if (!buildMatches || !commitMatches || !metaMatches) drifted = true;
   console.log(
-    `${match ? 'OK      ' : 'DRIFTED '} ${target.name.padEnd(10)} live ${live?.buildId ?? 'unknown'} · local ${local.buildId}`,
+    `${buildMatches && commitMatches && metaMatches ? 'OK      ' : 'DRIFTED '} ${target.name.padEnd(10)} live ${live?.buildId ?? 'unknown'}/${live?.commit ?? 'unknown'} html ${liveMeta} · expected ${local.buildId}/${local.commit}`,
   );
 }
 
 if (drifted) {
-  console.error('\nAt least one live environment does not serve the current build. Redeploy it.');
+  console.error(
+    '\nAt least one live environment does not serve this build and commit. Redeploy it.',
+  );
   process.exitCode = 1;
-} else {
-  console.log('\nBoth environments serve the current build.');
+} else if (local.commit === head) {
+  console.log('\nBoth environments serve the current build from the pushed source.');
 }
