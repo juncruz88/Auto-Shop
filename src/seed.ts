@@ -73,6 +73,10 @@ export function seedState(): AppState {
   const items: CatalogItem[] = [
     { id: 'svc-oil', kind: 'labor', name: 'Oil & filter change', price: 49.95 },
     { id: 'svc-rotation', kind: 'labor', name: 'Tire rotation', price: 29.95 },
+    { id: 'svc-mount', kind: 'labor', name: 'Tire mounting (per tire)', price: 75.0 },
+    { id: 'svc-balance', kind: 'labor', name: 'Tire balancing (per tire)', price: 50.0 },
+    { id: 'svc-vulc-patch', kind: 'labor', name: 'Vulcanizing — tubeless patch repair', price: 120.0 },
+    { id: 'svc-vulc-sidewall', kind: 'labor', name: 'Vulcanizing — sidewall repair', price: 250.0 },
     { id: 'svc-brakes', kind: 'labor', name: 'Front brake pad replacement', price: 189.0 },
     { id: 'svc-align', kind: 'labor', name: 'Wheel alignment', price: 129.0 },
     { id: 'svc-diag', kind: 'labor', name: 'Diagnostic scan', price: 119.0 },
@@ -85,9 +89,30 @@ export function seedState(): AppState {
     { id: 'part-plug', kind: 'part', name: 'Iridium spark plug', sku: 'SP-901', price: 12.5, stock: 12, reorderAt: 6 },
     { id: 'part-wiper', kind: 'part', name: 'Wiper blade 22"', sku: 'WB-22', price: 18.0, stock: 2, reorderAt: 4 },
     { id: 'part-belt', kind: 'part', name: 'Serpentine belt', sku: 'SB-776', price: 41.0, stock: 1, reorderAt: 2 },
+    { id: 'part-valve', kind: 'part', name: 'Tubeless valve stem', sku: 'VS-114', price: 35.0, stock: 20, reorderAt: 8 },
+    { id: 'part-patch', kind: 'part', name: 'Vulcanizing patch kit', sku: 'VP-22', price: 45.0, stock: 6, reorderAt: 3 },
+    { id: 'part-weights', kind: 'part', name: 'Wheel balance weights', sku: 'WB-STRIP', price: 30.0, stock: 10, reorderAt: 4 },
   ];
 
   const jobs: Job[] = [
+    {
+      id: 'job-1044',
+      number: 1044,
+      customerId: 'cust-3',
+      vehicleId: 'veh-3',
+      status: 'in-progress',
+      technician: 'Nia Patel',
+      promisedAt: addDays(0),
+      mileageIn: 31340,
+      notes: 'Rear tire losing air — nail near the shoulder. Patching from the inside and balancing the wheel.',
+      paid: false,
+      createdAt: daysAgo(0),
+      items: [
+        line('li-12', 'labor', 'Vulcanizing — tubeless patch repair', 1, 120.0, 'svc-vulc-patch'),
+        line('li-13', 'labor', 'Tire balancing (per tire)', 1, 50.0, 'svc-balance'),
+        line('li-14', 'part', 'Vulcanizing patch kit', 1, 45.0, 'part-patch'),
+      ],
+    },
     {
       id: 'job-1041',
       number: 1041,
@@ -232,6 +257,17 @@ export function seedState(): AppState {
       status: 'scheduled',
       notes: '',
     },
+    {
+      id: 'appt-6',
+      customerId: 'cust-2',
+      vehicleId: 'veh-2',
+      service: 'Vulcanizing repair — slow leak',
+      date: addDays(2),
+      time: '08:30',
+      durationMin: 60,
+      status: 'scheduled',
+      notes: 'Rear right tire. Customer waits — needs the truck back the same morning.',
+    },
   ];
 
   return {
@@ -241,7 +277,7 @@ export function seedState(): AppState {
     jobs,
     appointments,
     settings: { shopName: 'Ridgeline Auto Service', currency: 'PHP' },
-    nextJobNumber: 1044,
+    nextJobNumber: 1045,
     taxRate: 0.0825,
   };
 }

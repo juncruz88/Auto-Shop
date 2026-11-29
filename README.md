@@ -2,7 +2,7 @@
 
 [![Build](https://github.com/juncruz88/Auto-Shop/actions/workflows/build.yml/badge.svg?branch=freebuff/2b6636b98173a1c1fcbed5e1)](https://github.com/juncruz88/Auto-Shop/actions/workflows/build.yml)
 
-A single-page shop manager for service orders, inventory, and backups. It runs as a normal web app, a standalone HTML file, or an Android APK.
+A single-page shop manager for auto repair and vulcanizing (tire repair) shops, covering service orders, customers, tire and parts inventory, scheduling, and backups. It runs as a normal web app, a standalone HTML file, an iPhone/iPad home-screen app, or an Android APK.
 
 ## Install
 
@@ -48,6 +48,10 @@ Settings → **Extra backup folder** can also copy each new snapshot to a folder
 Restores and demo resets save a safety snapshot first. If that snapshot cannot be written, the replacement is stopped and the current shop is left untouched. If the saved shop data itself cannot be read when the app starts, the app checks local snapshots from newest to oldest and restores the newest readable state, showing a notice instead of silently opening the demo shop.
 
 On the web the app uses IndexedDB. Clearing all site data removes IndexedDB, so export a JSON backup before clearing browser data.
+
+## iPhone and iPad
+
+Open the deployed site (or `downloads/ridgeline-auto-shop.html`) in Safari, tap **Share**, then **Add to Home Screen**. The app then opens full screen from the home screen, keeps working offline, and stores shop data on the device. iOS has no sideloadable build: Apple allows native installs only through the App Store or an Apple Developer account, so the home-screen app is the iOS install path.
 
 ## Android APK
 
