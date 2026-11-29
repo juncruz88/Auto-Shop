@@ -167,6 +167,18 @@ if (!local) {
   process.exit(1);
 }
 
+const downloadFiles = ['ridgeline-auto-shop.apk', 'ridgeline-auto-shop.html'];
+const trackedDownloads = new Map();
+for (const file of downloadFiles) {
+  const bytes = await readFile(path.join(root, 'downloads', file)).catch(() => null);
+  if (!bytes) {
+    console.error(`Missing tracked downloads/${file}.`);
+    process.exitCode = 1;
+    continue;
+  }
+  trackedDownloads.set(file, createHash('sha256').update(bytes).digest('hex'));
+}
+
 const head = gitHead();
 if (local.commit !== head) {
   console.error(
@@ -204,11 +216,38 @@ for (const target of targets) {
   console.log(
     `${buildMatches && commitMatches && metaMatches ? 'OK      ' : 'DRIFTED '} ${target.name.padEnd(10)} live ${live?.buildId ?? 'unknown'}/${live?.commit ?? 'unknown'} html ${liveMeta} · expected ${local.buildId}/${local.commit}`,
   );
+
+  for (const file of downloadFiles) {
+    const expected = trackedDownloads.get(file);
+    let liveHash = 'unreachable';
+    let size = 0;
+    try {
+      const response = await fetch(`${target.url}/downloads/${file}?t=${Date.now()}`, {
+        cache: 'no-store',
+      });
+      if (response.ok) {
+        const bytes = Buffer.from(await response.arrayBuffer());
+        size = bytes.length;
+        liveHash = createHash('sha256').update(bytes).digest('hex');
+      } else {
+        liveHash = `HTTP ${response.status}`;
+      }
+    } catch (error) {
+      liveHash = error instanceof Error ? error.message : String(error);
+    }
+    const matches = Boolean(expected) && liveHash === expected;
+    if (!matches) drifted = true;
+    console.log(
+      `  ${matches ? 'OK  ' : 'DIFF'} ${target.name.padEnd(10)} ${file} ${
+        matches ? liveHash.slice(0, 12) : `live ${liveHash.slice(0, 20)} · expected ${expected?.slice(0, 12) ?? 'missing'}`
+      }${size ? ` (${size} B)` : ''}`,
+    );
+  }
 }
 
 if (drifted) {
   console.error(
-    '\nAt least one live environment does not serve this build and commit. Redeploy it.',
+    '\nAt least one live environment does not serve this build, commit or download checksum. Redeploy it.',
   );
   process.exitCode = 1;
 } else if (local.commit === head) {
