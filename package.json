@@ -4,9 +4,9 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/sync-downloads.mjs && vite",
     "test": "vitest run",
-    "build": "tsc --noEmit && vite build",
+    "build": "node scripts/sync-downloads.mjs && tsc --noEmit && vite build",
     "preview": "vite preview",
     "build:single": "node scripts/build-single-file.mjs",
     "build:apk": "bash scripts/build-apk.sh",

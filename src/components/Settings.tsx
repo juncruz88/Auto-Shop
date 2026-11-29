@@ -17,6 +17,9 @@ import { Button, Field, Modal, PageHeader } from './ui';
 
 const MAX_BACKUP_BYTES = 10 * 1024 * 1024;
 const RELEASES_URL = 'https://github.com/juncruz88/Auto-Shop/releases/latest';
+const APK_URL = '/downloads/ridgeline-auto-shop.apk';
+const HTML_URL = '/downloads/ridgeline-auto-shop.html';
+const SINGLE_FILE = typeof __SINGLE_FILE__ !== 'undefined' && __SINGLE_FILE__;
 
 type AndroidAppBridge = { openReleases?: () => void };
 
@@ -391,15 +394,33 @@ export default function Settings() {
 
       <section className="card">
         <div className="card-head">
-          <h2>App updates</h2>
-          <span className="muted">GitHub Releases</span>
+          <h2>Get the app</h2>
+          <span className="muted">Android APK · standalone HTML</span>
         </div>
-        <p className="muted settings-copy">
-          Download the latest APK or standalone HTML from the newest GitHub Release.
-        </p>
+        {SINGLE_FILE ? (
+          <p className="muted settings-copy">
+            This copy is already the standalone app. The newest APK and HTML build are on the
+            releases page.
+          </p>
+        ) : (
+          <>
+            <p className="muted settings-copy">
+              Install on Android with the APK, or save the single-file HTML for iPhone and
+              offline use. Both download straight from this site — no GitHub account needed.
+            </p>
+            <div className="settings-actions">
+              <a className="btn btn-primary" href={APK_URL} download>
+                Download APK
+              </a>
+              <a className="btn btn-secondary" href={HTML_URL} download>
+                Download single-file HTML
+              </a>
+            </div>
+          </>
+        )}
         <div className="settings-actions">
           <a
-            className="btn btn-secondary"
+            className="btn btn-ghost"
             href={RELEASES_URL}
             target="_blank"
             rel="noopener noreferrer"
