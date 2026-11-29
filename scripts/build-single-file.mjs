@@ -43,7 +43,9 @@ html = html
     () => `<script type="module">${js}</script>`,
   )
   .replace(/<link rel="manifest"[^>]*>/g, '')
-  .replace(/<link rel="apple-touch-icon"[^>]*>/g, '');
+  .replace(/<link rel="apple-touch-icon"[^>]*>/g, '')
+  // Deployment-only build stamp; the standalone file has no live commit to name.
+  .replace(/<meta name="app-build"[^>]*>\s*/g, '');
 
 await mkdir(path.dirname(target), { recursive: true });
 await writeFile(target, html);
