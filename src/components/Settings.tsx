@@ -14,7 +14,9 @@ import {
   type LocalBackupSummary,
 } from '../lib/localBackups';
 import { useBackupHealth } from '../lib/useBackupHealth';
-import { Button, Field, Modal, PageHeader } from './ui';
+import { PIN_LENGTH, hasPin, requestLock } from '../lib/pin';
+import PinModal, { type PinMode } from './PinModal';
+import { Button, Field, PageHeader, TypedConfirm } from './ui';
 
 const MAX_BACKUP_BYTES = 10 * 1024 * 1024;
 const RELEASES_URL = 'https://github.com/juncruz88/Auto-Shop/releases/latest';
@@ -44,7 +46,10 @@ export default function Settings() {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState<RestorePreview | null>(null);
-  const [pendingError, setPendingError] = useState('');
+  const [pendingLocal, setPendingLocal] = useState<LocalBackupSummary | null>(null);
+  const [pendingReset, setPendingReset] = useState(false);
+  const [pinSet, setPinSet] = useState(() => hasPin());
+  const [pinMode, setPinMode] = useState<PinMode | null>(null);
   const [localBackups, setLocalBackups] = useState<LocalBackupSummary[]>([]);
   const [snapshotting, setSnapshotting] = useState(false);
   const [external, setExternal] = useState<ExternalBackupStatus>(() =>
@@ -92,11 +97,6 @@ export default function Settings() {
     setNotice(message);
     window.clearTimeout(noticeTimer.current);
     noticeTimer.current = window.setTimeout(() => setNotice(''), 6000);
-  }
-
-  function showError(message: string) {
-    setError(message);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function chooseFolder() {
@@ -148,7 +148,6 @@ export default function Settings() {
       return;
     }
     try {
-      setPendingError('');
       setPending(readBackup(await file.text(), state.settings));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'That backup could not be read.');
@@ -203,32 +202,20 @@ export default function Settings() {
     }
   }
 
-  async function restoreLocalBackup(backup: LocalBackupSummary) {
+  async function restoreLocalBackup(backup: LocalBackupSummary): Promise<string | null> {
     setError('');
     try {
       const record = await getLocalBackup(backup.id);
-      if (!record) {
-        setError('That local backup is no longer available.');
-        return;
-      }
-      if (
-        !window.confirm(
-          `Restore the local backup from ${formatSavedAt(backup.savedAt)}? Current shop data will be replaced.`,
-        )
-      ) {
-        return;
-      }
+      if (!record) return 'That local backup is no longer available.';
       const failure = await snapshotCurrent();
-      if (failure) {
-        showError(failure);
-        return;
-      }
+      if (failure) return failure;
       const preview = readBackup(JSON.stringify(record.state), state.settings);
       dispatch({ type: 'data/import', state: preview.state });
       flash('Local backup restored.');
       await reloadLocalBackups();
+      return null;
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'That local backup could not be restored.');
+      return err instanceof Error ? err.message : 'That local backup could not be restored.';
     }
   }
 
@@ -276,6 +263,44 @@ export default function Settings() {
           <Button onClick={save} disabled={!shopName.trim() || !dirty}>
             Save changes
           </Button>
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
+          <h2>Screen lock</h2>
+          <span className="muted">This phone only</span>
+        </div>
+        <p className="muted settings-copy">
+          A {PIN_LENGTH}-digit PIN keeps the shop out of casual hands. It is asked when the app
+          opens, and again after the app has been in the background for two minutes. The PIN
+          lives on this phone — there is no account — and it does not encrypt the shop data, so
+          keep backups as well.
+        </p>
+        <div className={`backup-health ${pinSet ? 'ok' : 'due'}`}>
+          <span className="cell-sub">PIN</span>
+          <strong>
+            {pinSet
+              ? 'On — asked when the app opens'
+              : 'Off — anyone holding this phone can open the shop'}
+          </strong>
+        </div>
+        <div className="settings-actions">
+          {pinSet ? (
+            <>
+              <Button variant="secondary" onClick={() => setPinMode('change')}>
+                Change PIN
+              </Button>
+              <Button variant="ghost" onClick={() => setPinMode('remove')}>
+                Remove PIN
+              </Button>
+              <Button variant="ghost" onClick={requestLock}>
+                Lock now
+              </Button>
+            </>
+          ) : (
+            <Button onClick={() => setPinMode('set')}>Add a PIN</Button>
+          )}
         </div>
       </section>
 
@@ -351,7 +376,7 @@ export default function Settings() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => void restoreLocalBackup(backup)}
+                  onClick={() => setPendingLocal(backup)}
                 >
                   Restore
                 </Button>
@@ -468,65 +493,28 @@ export default function Settings() {
           set. Your shop name and currency are kept.
         </p>
         <div className="settings-actions">
-          <Button
-            variant="danger"
-            onClick={async () => {
-              if (!window.confirm('Reset all shop data back to the demo set?')) return;
-              setError('');
-              const failure = await snapshotCurrent();
-              if (failure) {
-                showError(failure);
-                return;
-              }
-              dispatch({ type: 'reset' });
-              flash('Demo data restored.');
-              await reloadLocalBackups();
-            }}
-          >
+          <Button variant="danger" onClick={() => setPendingReset(true)}>
             Reset demo data
           </Button>
-          <span className="muted">A local snapshot is saved first.</span>
+          <span className="muted">Typing RESET is required, and a snapshot is saved first.</span>
         </div>
       </section>
 
       {pending ? (
-        <Modal
+        <TypedConfirm
           title="Restore this backup?"
           subtitle="The current shop data will be replaced."
-          onClose={() => {
-            setPending(null);
-            setPendingError('');
+          phrase="REPLACE"
+          confirmLabel="Replace data"
+          onClose={() => setPending(null)}
+          onConfirm={async () => {
+            const failure = await snapshotCurrent();
+            if (failure) return failure;
+            dispatch({ type: 'data/import', state: pending.state });
+            flash('Backup restored.');
+            await reloadLocalBackups();
+            return null;
           }}
-          size="sm"
-          footer={
-            <>
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setPending(null);
-                  setPendingError('');
-                }}
-              >
-                Cancel
-              </Button>
-              <Button
-                onClick={async () => {
-                  setPendingError('');
-                  const failure = await snapshotCurrent();
-                  if (failure) {
-                    setPendingError(failure);
-                    return;
-                  }
-                  dispatch({ type: 'data/import', state: pending.state });
-                  setPending(null);
-                  flash('Backup restored.');
-                  await reloadLocalBackups();
-                }}
-              >
-                Replace data
-              </Button>
-            </>
-          }
         >
           <div className="backup-summary">
             <div>
@@ -550,11 +538,6 @@ export default function Settings() {
             </li>
             <li>{plural(pending.state.appointments.length, 'appointment')}</li>
           </ul>
-          {pendingError ? (
-            <p className="form-error" role="alert">
-              {pendingError}
-            </p>
-          ) : null}
           {pending.notes.length > 0 ? (
             <div className="backup-notes" role="status">
               <strong>Some entries were repaired or skipped</strong>
@@ -566,7 +549,68 @@ export default function Settings() {
             </div>
           ) : null}
           <p className="muted">Its shop name and currency are applied too.</p>
-        </Modal>
+        </TypedConfirm>
+      ) : null}
+
+      {pinMode ? (
+        <PinModal
+          mode={pinMode}
+          onClose={() => setPinMode(null)}
+          onDone={(message) => {
+            setPinMode(null);
+            setPinSet(hasPin());
+            flash(message);
+          }}
+        />
+      ) : null}
+
+      {pendingLocal ? (
+        <TypedConfirm
+          title="Restore this local snapshot?"
+          subtitle="The current shop data will be replaced."
+          phrase="REPLACE"
+          confirmLabel="Replace data"
+          onClose={() => setPendingLocal(null)}
+          onConfirm={() => restoreLocalBackup(pendingLocal)}
+        >
+          <div className="backup-summary">
+            <div>
+              <span className="cell-sub">Saved</span>
+              <strong>{formatSavedAt(pendingLocal.savedAt)}</strong>
+            </div>
+            <div>
+              <span className="cell-sub">Contains</span>
+              <strong>
+                {plural(pendingLocal.jobs, 'work order')} ·{' '}
+                {plural(pendingLocal.customers, 'customer')}
+              </strong>
+            </div>
+          </div>
+          <p className="muted">A safety snapshot of the current shop is saved first.</p>
+        </TypedConfirm>
+      ) : null}
+
+      {pendingReset ? (
+        <TypedConfirm
+          title="Reset to the demo shop?"
+          subtitle="Customers, vehicles, work orders, inventory and appointments are replaced."
+          phrase="RESET"
+          confirmLabel="Reset data"
+          onClose={() => setPendingReset(false)}
+          onConfirm={async () => {
+            setError('');
+            const failure = await snapshotCurrent();
+            if (failure) return failure;
+            dispatch({ type: 'reset' });
+            flash('Demo data restored.');
+            await reloadLocalBackups();
+            return null;
+          }}
+        >
+          <p className="muted">
+            The shop name and currency are kept. A safety snapshot is saved first.
+          </p>
+        </TypedConfirm>
       ) : null}
     </div>
   );

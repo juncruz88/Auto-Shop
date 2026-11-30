@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import type { Tone } from '../types';
 import { initials } from '../lib/format';
 
@@ -165,5 +165,91 @@ export function Modal({
         {footer ? <footer className="modal-foot">{footer}</footer> : null}
       </div>
     </div>
+  );
+}
+
+/**
+ * A modal for actions that replace or erase the shop. The confirm button stays
+ * disabled until the word is typed exactly, so a stray tap cannot fire it.
+ */
+export function TypedConfirm({
+  title,
+  subtitle,
+  phrase,
+  confirmLabel,
+  onConfirm,
+  onClose,
+  children,
+}: {
+  title: string;
+  subtitle?: string;
+  phrase: string;
+  confirmLabel: string;
+  /** Returns an error message to show, or null when the action succeeded. */
+  onConfirm: () => Promise<string | null> | string | null;
+  onClose: () => void;
+  children?: ReactNode;
+}) {
+  const [typed, setTyped] = useState('');
+  const [failure, setFailure] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ready = typed.trim().toUpperCase() === phrase.toUpperCase();
+
+  async function submit() {
+    if (!ready || busy) return;
+    setBusy(true);
+    setFailure('');
+    try {
+      const error = await onConfirm();
+      if (error) setFailure(error);
+      else onClose();
+    } catch (err) {
+      setFailure(err instanceof Error ? err.message : 'That could not be completed.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal
+      title={title}
+      subtitle={subtitle}
+      onClose={onClose}
+      size="sm"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="danger" onClick={() => void submit()} disabled={!ready || busy}>
+            {busy ? 'Working…' : confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      {children}
+      <div className="typed-confirm">
+        <label className="field-label" htmlFor="typed-confirm">
+          Type <strong>{phrase}</strong> to confirm
+        </label>
+        <input
+          id="typed-confirm"
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') void submit();
+          }}
+          placeholder={phrase}
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+        />
+        {failure ? (
+          <p className="form-error" role="alert">
+            {failure}
+          </p>
+        ) : null}
+      </div>
+    </Modal>
   );
 }
