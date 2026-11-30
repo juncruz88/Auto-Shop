@@ -12,11 +12,17 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
   const inBay = state.jobs.filter((job) => job.status === 'in-progress').length;
   const ready = state.jobs.filter((job) => job.status === 'ready').length;
   const billed = state.jobs.filter((job) => job.status !== 'estimate');
-  const balances = billed.map((job) => jobPaymentTotals(job, state.payments, state.taxRate));
+  const balances = billed.map((job) =>
+    jobPaymentTotals(job, state.payments, state.taxRate, state.creditMoves),
+  );
   const unpaid = balances.reduce((sum, entry) => sum + Math.max(0, entry.balance), 0);
   const owing = balances.filter((entry) => entry.balance > 0).length;
-  const collected = state.payments.reduce((sum, payment) => sum + payment.amount, 0);
-  const todayCollections = collectionsOn(state.payments, today());
+  const collected =
+    state.payments.reduce((sum, payment) => sum + payment.amount, 0) -
+    state.creditMoves
+      .filter((move) => move.kind === 'refund')
+      .reduce((sum, move) => sum + move.amount, 0);
+  const todayCollections = collectionsOn(state.payments, today(), state.creditMoves);
   const todays = state.appointments
     .filter((appt) => appt.date === today() && appt.status === 'scheduled')
     .sort((a, b) => a.time.localeCompare(b.time));

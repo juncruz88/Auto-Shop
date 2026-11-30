@@ -51,7 +51,7 @@ export default function Jobs() {
     .filter((job) => job.status !== 'estimate')
     .reduce(
       (sum, job) =>
-        sum + Math.max(0, jobPaymentTotals(job, state.payments, state.taxRate).balance),
+        sum + Math.max(0, jobPaymentTotals(job, state.payments, state.taxRate, state.creditMoves).balance),
       0,
     );
 
@@ -117,7 +117,7 @@ export default function Jobs() {
                 {jobs.map((job) => {
                   const meta = JOB_STATUS[job.status];
                   const totals = jobTotals(job, state.taxRate);
-                  const pay = jobPaymentTotals(job, state.payments, state.taxRate);
+                  const pay = jobPaymentTotals(job, state.payments, state.taxRate, state.creditMoves);
                   const customer = state.customers.find((c) => c.id === job.customerId);
                   const vehicle = state.vehicles.find((v) => v.id === job.vehicleId);
                   const overdue = job.status !== 'completed' && job.promisedAt < today();
@@ -218,7 +218,7 @@ export default function Jobs() {
               {jobs.map((job) => {
                 const meta = JOB_STATUS[job.status];
                 const totals = jobTotals(job, state.taxRate);
-                const pay = jobPaymentTotals(job, state.payments, state.taxRate);
+                const pay = jobPaymentTotals(job, state.payments, state.taxRate, state.creditMoves);
                 const customer = state.customers.find((c) => c.id === job.customerId);
                 const vehicle = state.vehicles.find((v) => v.id === job.vehicleId);
                 const overdue = job.status !== 'completed' && job.promisedAt < today();

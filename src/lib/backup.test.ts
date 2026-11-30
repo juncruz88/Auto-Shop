@@ -100,6 +100,7 @@ describe('readBackup', () => {
     expect(preview.state.jobs[0].items[0].itemId).toBe('part-1');
     expect(preview.state.appointments[0].time).toBe('09:30');
     expect(preview.state.settings).toEqual({ shopName: 'Test Shop', currency: 'USD' });
+    expect(preview.state.creditMoves).toEqual([]);
     expect(preview.state.nextJobNumber).toBe(1006);
     expect(preview.state.taxRate).toBe(0.1);
   });
@@ -296,5 +297,54 @@ describe('readBackup', () => {
 
     expect(preview.state.payments).toHaveLength(1);
     expect(preview.state.payments[0].method).toBe('maya');
+  });
+
+  it('restores credit moves and skips ones that point nowhere', () => {
+    const raw = fixture();
+    raw.jobs.push({ ...raw.jobs[0], id: 'job-2', number: 1007, items: [] } as never);
+    (raw as Record<string, unknown>).creditMoves = [
+      {
+        id: 'cm-1',
+        fromJobId: 'job-1',
+        toJobId: 'job-2',
+        amount: 20,
+        kind: 'transfer',
+        reference: '',
+        date: '2026-02-04',
+        createdAt: CREATED,
+      },
+      {
+        id: 'cm-2',
+        fromJobId: 'job-1',
+        amount: 5,
+        kind: 'refund',
+        method: 'maya',
+        reference: 'R-1',
+        date: '2026-02-04',
+        createdAt: CREATED,
+      },
+      { id: 'cm-3', fromJobId: 'job-1', toJobId: 'job-1', amount: 5, kind: 'transfer' },
+      { id: 'cm-4', fromJobId: 'missing', amount: 5, kind: 'refund' },
+      { id: 'cm-5', fromJobId: 'job-1', amount: 0, kind: 'refund' },
+    ];
+
+    const preview = readBackup(backup(raw), FALLBACK);
+
+    expect(preview.notes).toEqual(['3 credit movements skipped']);
+    expect(preview.state.creditMoves).toHaveLength(2);
+    expect(preview.state.creditMoves[0]).toMatchObject({
+      id: 'cm-1',
+      fromJobId: 'job-1',
+      toJobId: 'job-2',
+      amount: 20,
+      kind: 'transfer',
+      date: '2026-02-04',
+    });
+    expect(preview.state.creditMoves[1]).toMatchObject({
+      id: 'cm-2',
+      kind: 'refund',
+      method: 'maya',
+    });
+    expect(preview.state.creditMoves[1].toJobId).toBeUndefined();
   });
 });

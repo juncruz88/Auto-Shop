@@ -1,0 +1,191 @@
+import { useState } from 'react';
+import { useShop } from '../store';
+import type { Job, PaymentMethod } from '../types';
+import { today, uid } from '../lib/format';
+import { PAYMENT_METHODS, jobPaymentTotals } from '../lib/payments';
+import { Button, Field, Modal } from './ui';
+
+export type CreditMode = 'transfer' | 'refund';
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+export default function CreditModal({
+  job,
+  mode,
+  onClose,
+}: {
+  job: Job;
+  mode: CreditMode;
+  onClose: () => void;
+}) {
+  const { state, dispatch, money } = useShop();
+  const totals = jobPaymentTotals(job, state.payments, state.taxRate, state.creditMoves);
+  const targets = state.jobs
+    .filter((entry) => entry.id !== job.id && entry.status !== 'estimate')
+    .map((entry) => ({
+      job: entry,
+      totals: jobPaymentTotals(entry, state.payments, state.taxRate, state.creditMoves),
+    }))
+    .filter((entry) => entry.totals.balance > 0)
+    .sort((a, b) => b.job.number - a.job.number);
+
+  const [targetId, setTargetId] = useState(targets[0]?.job.id ?? '');
+  const target = targets.find((entry) => entry.job.id === targetId);
+  const maxAmount =
+    mode === 'transfer' ? Math.min(totals.credit, target?.totals.balance ?? 0) : totals.credit;
+
+  const [amount, setAmount] = useState(maxAmount.toFixed(2));
+  const [method, setMethod] = useState<PaymentMethod>('cash');
+  const [reference, setReference] = useState('');
+  const [date, setDate] = useState(today());
+
+  const customer = state.customers.find((entry) => entry.id === job.customerId);
+  const parsed = Number(amount);
+  const valid =
+    Number.isFinite(parsed) &&
+    parsed > 0 &&
+    parsed <= maxAmount + 0.004 &&
+    (mode === 'refund' || Boolean(target));
+
+  function chooseTarget(id: string) {
+    setTargetId(id);
+    const next = targets.find((entry) => entry.job.id === id);
+    setAmount(Math.min(totals.credit, next?.totals.balance ?? 0).toFixed(2));
+  }
+
+  function save() {
+    if (!valid) return;
+    dispatch({
+      type: 'credit/move',
+      move: {
+        id: uid(),
+        fromJobId: job.id,
+        ...(mode === 'transfer' ? { toJobId: targetId } : {}),
+        amount: round2(parsed),
+        kind: mode,
+        ...(mode === 'refund' ? { method } : {}),
+        reference: reference.trim().slice(0, 60),
+        date: date || today(),
+        createdAt: new Date().toISOString(),
+      },
+    });
+    onClose();
+  }
+
+  return (
+    <Modal
+      title={`${mode === 'transfer' ? 'Apply credit' : 'Refund credit'} · #${job.number}`}
+      subtitle={customer?.name ?? 'Customer'}
+      onClose={onClose}
+      size="sm"
+      footer={
+        <>
+          <span className="muted">{money(totals.credit)} credit available</span>
+          <div className="foot-actions">
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button onClick={save} disabled={!valid}>
+              {mode === 'transfer' ? 'Apply credit' : 'Refund credit'}
+            </Button>
+          </div>
+        </>
+      }
+    >
+      <div className="backup-summary">
+        <div>
+          <span className="cell-sub">Credit available</span>
+          <strong className="credit">{money(totals.credit)}</strong>
+        </div>
+        {mode === 'transfer' && target ? (
+          <div>
+            <span className="cell-sub">#{target.job.number} balance</span>
+            <strong>{money(target.totals.balance)}</strong>
+          </div>
+        ) : null}
+      </div>
+
+      {mode === 'transfer' ? (
+        targets.length === 0 ? (
+          <p className="muted">No other open work order has a balance due.</p>
+        ) : (
+          <>
+            <div className="form-grid">
+              <Field label="Apply to work order">
+                <select value={targetId} onChange={(event) => chooseTarget(event.target.value)}>
+                  {targets.map((entry) => {
+                    const owner = state.customers.find(
+                      (candidate) => candidate.id === entry.job.customerId,
+                    );
+                    return (
+                      <option key={entry.job.id} value={entry.job.id}>
+                        #{entry.job.number} · {owner?.name ?? 'Customer'} ·{' '}
+                        {money(entry.totals.balance)} due
+                      </option>
+                    );
+                  })}
+                </select>
+              </Field>
+              <Field label="Amount" hint={`Up to ${money(maxAmount)}`}>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  inputMode="decimal"
+                  value={amount}
+                  onChange={(event) => setAmount(event.target.value)}
+                  autoFocus
+                />
+              </Field>
+            </div>
+            <p className="muted">
+              No cash changes hands. This job's credit is used up and the target's balance drops.
+            </p>
+          </>
+        )
+      ) : (
+        <>
+          <div className="form-grid cols-2">
+            <Field label="Amount" hint={`Up to ${money(maxAmount)}`}>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                value={amount}
+                onChange={(event) => setAmount(event.target.value)}
+                autoFocus
+              />
+            </Field>
+            <Field label="Refund method">
+              <select
+                value={method}
+                onChange={(event) => setMethod(event.target.value as PaymentMethod)}
+              >
+                {PAYMENT_METHODS.map((option) => (
+                  <option key={option.id} value={option.id}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Reference" hint="Payout or receipt reference">
+              <input
+                value={reference}
+                onChange={(event) => setReference(event.target.value)}
+                placeholder="Optional"
+                maxLength={60}
+              />
+            </Field>
+            <Field label="Refund date">
+              <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+            </Field>
+          </div>
+          <p className="muted">
+            The refund reduces the collections total on the date you choose.
+          </p>
+        </>
+      )}
+    </Modal>
+  );
+}

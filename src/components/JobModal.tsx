@@ -9,7 +9,13 @@ import {
   prettyDate,
   uid,
 } from '../lib/format';
-import { PAYMENT_METHOD_LABEL, jobPaymentTotals, paymentsForJob } from '../lib/payments';
+import {
+  PAYMENT_METHOD_LABEL,
+  creditMovesForJob,
+  jobPaymentTotals,
+  paymentDeleteShortfall,
+  paymentsForJob,
+} from '../lib/payments';
 import { Button, Field, Modal } from './ui';
 import ScanModal from './ScanModal';
 import PaymentModal from './PaymentModal';
@@ -57,8 +63,11 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
   // Payments always attach to the saved work order, not to unsaved edits above.
   const savedJob = job ? state.jobs.find((entry) => entry.id === job.id) ?? null : null;
   const jobPayments = savedJob ? paymentsForJob(state.payments, savedJob.id) : [];
+  const jobMoves = savedJob ? creditMovesForJob(state.creditMoves, savedJob.id) : [];
+  const jobNumber = (id?: string) =>
+    state.jobs.find((entry) => entry.id === id)?.number ?? '?';
   const paymentTotals = savedJob
-    ? jobPaymentTotals(savedJob, state.payments, state.taxRate)
+    ? jobPaymentTotals(savedJob, state.payments, state.taxRate, state.creditMoves)
     : null;
   const labor = state.items.filter((item) => item.kind === 'labor');
   const parts = state.items.filter((item) => item.kind === 'part');
@@ -354,6 +363,10 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
               <Button variant="secondary" size="sm" onClick={() => setPaying(true)}>
                 Record payment
               </Button>
+            ) : paymentTotals.paid > 0 ? (
+              <Button variant="ghost" size="sm" onClick={() => setPaying(true)}>
+                Payments
+              </Button>
             ) : null}
           </div>
         ) : null}
@@ -379,6 +392,21 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
                 className="icon-btn small"
                 aria-label={`Delete payment of ${money(payment.amount)}`}
                 onClick={() => {
+                  if (savedJob) {
+                    const uncovered = paymentDeleteShortfall(
+                      savedJob,
+                      state.payments,
+                      payment,
+                      state.taxRate,
+                      state.creditMoves,
+                    );
+                    if (uncovered > 0) {
+                      window.alert(
+                        `This payment covers ${money(uncovered)} of credit that already moved off this work order. Undo that credit move before deleting the payment.`,
+                      );
+                      return;
+                    }
+                  }
                   if (window.confirm(`Delete this ${money(payment.amount)} payment?`)) {
                     dispatch({ type: 'payment/delete', id: payment.id });
                   }
@@ -390,6 +418,40 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
           ))}
         </div>
       )}
+
+      {jobMoves.length > 0 ? (
+        <>
+          <div className="section-head">
+            <h3>Credit activity</h3>
+          </div>
+          <div className="line-items">
+            {jobMoves.map((move) => {
+              const incoming = move.toJobId === savedJob?.id;
+              const label =
+                move.kind === 'refund'
+                  ? `Refund · ${PAYMENT_METHOD_LABEL[move.method ?? 'cash']}`
+                  : incoming
+                    ? `Credit from #${jobNumber(move.fromJobId)}`
+                    : `Credit applied to #${jobNumber(move.toJobId)}`;
+              return (
+                <div className="line-item" key={move.id}>
+                  <div className="line-main">
+                    <span className="line-name">{label}</span>
+                    <span className="line-meta">
+                      {prettyDate(move.date)}
+                      {move.reference ? ` · ${move.reference}` : ''}
+                    </span>
+                  </div>
+                  <span className={incoming ? 'line-total credit' : 'line-total'}>
+                    {incoming ? '+' : '-'}
+                    {money(move.amount)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      ) : null}
 
       {scanning ? <ScanModal onClose={() => setScanning(false)} onPick={addItemLine} /> : null}
       {paying && savedJob ? (

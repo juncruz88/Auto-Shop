@@ -15,6 +15,7 @@ import type {
   Appointment,
   ApptStatus,
   CatalogItem,
+  CreditMove,
   Customer,
   ID,
   Job,
@@ -25,6 +26,7 @@ import type {
 } from './types';
 import { seedState } from './seed';
 import { formatMoney } from './lib/format';
+import { jobPaymentTotals, paymentDeleteShortfall } from './lib/payments';
 import {
   AUTO_BACKUP_INTERVAL_MS,
   ensureLocalBackup,
@@ -43,6 +45,8 @@ export type Action =
   | { type: 'job/setStatus'; id: ID; status: JobStatus }
   | { type: 'payment/add'; payment: Payment }
   | { type: 'payment/delete'; id: ID }
+  | { type: 'credit/move'; move: CreditMove }
+  | { type: 'credit/delete'; id: ID }
   | { type: 'item/save'; item: CatalogItem }
   | { type: 'item/delete'; id: ID }
   | { type: 'item/adjustStock'; id: ID; delta: number }
@@ -80,7 +84,7 @@ function applyStock(items: CatalogItem[], before?: Job, after?: Job): CatalogIte
   return result;
 }
 
-function reducer(state: AppState, action: Action): AppState {
+export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
     case 'customer/save': {
       const exists = state.customers.some((c) => c.id === action.customer.id);
@@ -146,6 +150,9 @@ function reducer(state: AppState, action: Action): AppState {
         ...state,
         jobs: state.jobs.filter((j) => j.id !== action.id),
         payments: state.payments.filter((payment) => payment.jobId !== action.id),
+        creditMoves: state.creditMoves.filter(
+          (move) => move.fromJobId !== action.id && move.toJobId !== action.id,
+        ),
         items: applyStock(state.items, job, undefined),
       };
     }
@@ -163,10 +170,48 @@ function reducer(state: AppState, action: Action): AppState {
         payments: [action.payment, ...state.payments],
       };
 
-    case 'payment/delete':
+    case 'payment/delete': {
+      const payment = state.payments.find((entry) => entry.id === action.id);
+      if (!payment) return state;
+      const job = state.jobs.find((entry) => entry.id === payment.jobId);
+      // A receipt that already paid for credit moved elsewhere has to stay, or
+      // the job would end up owing more than its total.
+      if (
+        job &&
+        paymentDeleteShortfall(job, state.payments, payment, state.taxRate, state.creditMoves) > 0
+      ) {
+        return state;
+      }
       return {
         ...state,
-        payments: state.payments.filter((payment) => payment.id !== action.id),
+        payments: state.payments.filter((entry) => entry.id !== action.id),
+      };
+    }
+
+    case 'credit/move': {
+      const move = action.move;
+      const fromJob = state.jobs.find((job) => job.id === move.fromJobId);
+      const amount = Math.round(move.amount * 100) / 100;
+      if (!fromJob || !Number.isFinite(amount) || amount <= 0) return state;
+      if (move.kind !== 'transfer' && move.kind !== 'refund') return state;
+      if (move.kind === 'transfer') {
+        const toJob = state.jobs.find((job) => job.id === move.toJobId);
+        if (!toJob || toJob.id === fromJob.id) return state;
+      }
+      const { credit } = jobPaymentTotals(
+        fromJob,
+        state.payments,
+        state.taxRate,
+        state.creditMoves,
+      );
+      if (amount > credit + 0.004) return state;
+      return { ...state, creditMoves: [{ ...move, amount }, ...state.creditMoves] };
+    }
+
+    case 'credit/delete':
+      return {
+        ...state,
+        creditMoves: state.creditMoves.filter((move) => move.id !== action.id),
       };
 
     case 'item/save': {

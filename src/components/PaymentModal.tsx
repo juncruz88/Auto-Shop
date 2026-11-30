@@ -5,24 +5,31 @@ import { prettyDate, today, uid } from '../lib/format';
 import {
   PAYMENT_METHODS,
   PAYMENT_METHOD_LABEL,
+  creditMovesForJob,
   jobPaymentTotals,
+  paymentDeleteShortfall,
   paymentsForJob,
 } from '../lib/payments';
 import { Button, Field, Modal } from './ui';
+import CreditModal, { type CreditMode } from './CreditModal';
 
 export default function PaymentModal({ job, onClose }: { job: Job; onClose: () => void }) {
   const { state, dispatch, money } = useShop();
   const totals = useMemo(
-    () => jobPaymentTotals(job, state.payments, state.taxRate),
-    [job, state.payments, state.taxRate],
+    () => jobPaymentTotals(job, state.payments, state.taxRate, state.creditMoves),
+    [job, state.payments, state.taxRate, state.creditMoves],
   );
   const receipts = paymentsForJob(state.payments, job.id);
+  const moves = creditMovesForJob(state.creditMoves, job.id);
   const customer = state.customers.find((entry) => entry.id === job.customerId);
+  const numberOf = (id?: string) =>
+    state.jobs.find((entry) => entry.id === id)?.number ?? '?';
 
   const [amount, setAmount] = useState(totals.balance > 0 ? totals.balance.toFixed(2) : '');
   const [method, setMethod] = useState<PaymentMethod>('cash');
   const [reference, setReference] = useState('');
   const [date, setDate] = useState(today());
+  const [moving, setMoving] = useState<CreditMode | null>(null);
 
   const parsed = Number(amount);
   const valid = Number.isFinite(parsed) && parsed > 0;
@@ -46,127 +53,218 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
   }
 
   return (
-    <Modal
-      title={`${totals.balance > 0 ? 'Payment' : 'Payments'} · #${job.number}`}
-      subtitle={customer?.name ?? 'Customer'}
-      onClose={onClose}
-      size="md"
-      footer={
-        <>
-          <span className="muted">
-            {totals.balance > 0
-              ? `${money(totals.balance)} still due`
-              : totals.credit > 0
-                ? `Balance settled · ${money(totals.credit)} credit`
-                : 'Balance settled'}
-          </span>
-          <div className="foot-actions">
-            <Button variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button onClick={save} disabled={!valid}>
-              Record payment
-            </Button>
-          </div>
-        </>
-      }
-    >
-      <div className="backup-summary">
-        <div>
-          <span className="cell-sub">Job total</span>
-          <strong>{money(totals.total)}</strong>
-        </div>
-        <div>
-          <span className="cell-sub">Paid</span>
-          <strong>{money(totals.paid)}</strong>
-        </div>
-        <div>
-          <span className="cell-sub">{totals.credit > 0 ? 'Credit' : 'Balance'}</span>
-          <strong className={totals.credit > 0 ? 'credit' : undefined}>
-            {money(Math.abs(totals.balance))}
-          </strong>
-        </div>
-      </div>
-
-      <div className="form-grid cols-2">
-        <Field label="Amount">
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            inputMode="decimal"
-            value={amount}
-            onChange={(event) => setAmount(event.target.value)}
-            placeholder="0.00"
-            autoFocus
-          />
-        </Field>
-        <Field label="Method">
-          <select
-            value={method}
-            onChange={(event) => setMethod(event.target.value as PaymentMethod)}
-          >
-            {PAYMENT_METHODS.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Reference" hint="Receipt number, GCash or bank reference">
-          <input
-            value={reference}
-            onChange={(event) => setReference(event.target.value)}
-            placeholder={method === 'cash' ? 'Optional' : 'e.g. GC-8841203'}
-            maxLength={60}
-          />
-        </Field>
-        <Field label="Payment date">
-          <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
-        </Field>
-      </div>
-
-      {overpay ? (
-        <p className="muted">
-          That is more than the {money(Math.max(0, totals.balance))} balance. The extra is kept as
-          a credit on this work order.
-        </p>
-      ) : null}
-
-      <div className="section-head">
-        <h3>Recorded payments</h3>
-        <span className="muted">{receipts.length} receipts</span>
-      </div>
-
-      {receipts.length === 0 ? (
-        <p className="muted">Nothing recorded yet. This will be the first payment on the job.</p>
-      ) : (
-        <div className="line-items">
-          {receipts.map((payment) => (
-            <div className="line-item" key={payment.id}>
-              <div className="line-main">
-                <span className="line-name">
-                  {PAYMENT_METHOD_LABEL[payment.method]}
-                  {payment.reference ? ` · ${payment.reference}` : ''}
-                </span>
-                <span className="line-meta">{prettyDate(payment.date)}</span>
-              </div>
-              <span className="line-total">{money(payment.amount)}</span>
-              <button
-                className="icon-btn small"
-                aria-label={`Delete payment of ${money(payment.amount)}`}
-                onClick={() => {
-                  if (window.confirm(`Delete this ${money(payment.amount)} payment?`)) {
-                    dispatch({ type: 'payment/delete', id: payment.id });
-                  }
-                }}
-              >
-                ×
-              </button>
+    <>
+      <Modal
+        title={`${totals.balance > 0 ? 'Payment' : 'Payments'} · #${job.number}`}
+        subtitle={customer?.name ?? 'Customer'}
+        onClose={onClose}
+        size="md"
+        footer={
+          <>
+            <span className="muted">
+              {totals.balance > 0
+                ? `${money(totals.balance)} still due`
+                : totals.credit > 0
+                  ? `Balance settled · ${money(totals.credit)} credit`
+                  : 'Balance settled'}
+            </span>
+            <div className="foot-actions">
+              <Button variant="ghost" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button onClick={save} disabled={!valid}>
+                Record payment
+              </Button>
             </div>
-          ))}
+          </>
+        }
+      >
+        <div className="backup-summary">
+          <div>
+            <span className="cell-sub">Job total</span>
+            <strong>{money(totals.total)}</strong>
+          </div>
+          <div>
+            <span className="cell-sub">Paid</span>
+            <strong>{money(totals.paid)}</strong>
+          </div>
+          <div>
+            <span className="cell-sub">{totals.credit > 0 ? 'Credit' : 'Balance'}</span>
+            <strong className={totals.credit > 0 ? 'credit' : undefined}>
+              {money(Math.abs(totals.balance))}
+            </strong>
+          </div>
         </div>
-      )}
-    </Modal>
+
+        {totals.credit > 0 ? (
+          <div className="credit-callout">
+            <div>
+              <span className="cell-sub">Credit from overpayment</span>
+              <strong className="credit">{money(totals.credit)}</strong>
+              <span className="muted"> ready to apply or refund</span>
+            </div>
+            <div className="foot-actions">
+              <Button variant="secondary" size="sm" onClick={() => setMoving('transfer')}>
+                Apply to job
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setMoving('refund')}>
+                Refund
+              </Button>
+            </div>
+          </div>
+        ) : null}
+
+        <div className="form-grid cols-2">
+          <Field label="Amount">
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              inputMode="decimal"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value)}
+              placeholder="0.00"
+              autoFocus
+            />
+          </Field>
+          <Field label="Method">
+            <select
+              value={method}
+              onChange={(event) => setMethod(event.target.value as PaymentMethod)}
+            >
+              {PAYMENT_METHODS.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Reference" hint="Receipt number, GCash or bank reference">
+            <input
+              value={reference}
+              onChange={(event) => setReference(event.target.value)}
+              placeholder={method === 'cash' ? 'Optional' : 'e.g. GC-8841203'}
+              maxLength={60}
+            />
+          </Field>
+          <Field label="Payment date">
+            <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+          </Field>
+        </div>
+
+        {overpay ? (
+          <p className="muted">
+            That is more than the {money(Math.max(0, totals.balance))} balance. The extra is kept as
+            a credit on this work order.
+          </p>
+        ) : null}
+
+        <div className="section-head">
+          <h3>Recorded payments</h3>
+          <span className="muted">{receipts.length} receipts</span>
+        </div>
+
+        {receipts.length === 0 ? (
+          <p className="muted">Nothing recorded yet. This will be the first payment on the job.</p>
+        ) : (
+          <div className="line-items">
+            {receipts.map((payment) => (
+              <div className="line-item" key={payment.id}>
+                <div className="line-main">
+                  <span className="line-name">
+                    {PAYMENT_METHOD_LABEL[payment.method]}
+                    {payment.reference ? ` · ${payment.reference}` : ''}
+                  </span>
+                  <span className="line-meta">{prettyDate(payment.date)}</span>
+                </div>
+                <span className="line-total">{money(payment.amount)}</span>
+                <button
+                  className="icon-btn small"
+                  aria-label={`Delete payment of ${money(payment.amount)}`}
+                  onClick={() => {
+                    const uncovered = paymentDeleteShortfall(
+                      job,
+                      state.payments,
+                      payment,
+                      state.taxRate,
+                      state.creditMoves,
+                    );
+                    if (uncovered > 0) {
+                      window.alert(
+                        `This payment covers ${money(uncovered)} of credit that already moved off this work order. Undo that credit move before deleting the payment.`,
+                      );
+                      return;
+                    }
+                    if (window.confirm(`Delete this ${money(payment.amount)} payment?`)) {
+                      dispatch({ type: 'payment/delete', id: payment.id });
+                    }
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {moves.length > 0 ? (
+          <>
+            <div className="section-head">
+              <h3>Credit activity</h3>
+              <span className="muted">
+                {totals.credit > 0 ? `${money(totals.credit)} left` : 'Fully used'}
+              </span>
+            </div>
+            <div className="line-items">
+              {moves.map((move) => {
+                const incoming = move.toJobId === job.id;
+                const label =
+                  move.kind === 'refund'
+                    ? `Refund · ${PAYMENT_METHOD_LABEL[move.method ?? 'cash']}`
+                    : incoming
+                      ? `Credit from #${numberOf(move.fromJobId)}`
+                      : `Credit applied to #${numberOf(move.toJobId)}`;
+                return (
+                  <div className="line-item" key={move.id}>
+                    <div className="line-main">
+                      <span className="line-name">{label}</span>
+                      <span className="line-meta">
+                        {prettyDate(move.date)}
+                        {move.reference ? ` · ${move.reference}` : ''}
+                      </span>
+                    </div>
+                    <span className={incoming ? 'line-total credit' : 'line-total'}>
+                      {incoming ? '+' : '-'}
+                      {money(move.amount)}
+                    </span>
+                    {move.fromJobId === job.id ? (
+                      <button
+                        className="icon-btn small"
+                        aria-label={`Undo credit move of ${money(move.amount)}`}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              `Undo this ${money(move.amount)} credit move? The credit returns to this work order.`,
+                            )
+                          ) {
+                            dispatch({ type: 'credit/delete', id: move.id });
+                          }
+                        }}
+                      >
+                        ×
+                      </button>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </>
+        ) : null}
+      </Modal>
+
+      {moving ? (
+        <CreditModal job={job} mode={moving} onClose={() => setMoving(null)} />
+      ) : null}
+    </>
   );
 }

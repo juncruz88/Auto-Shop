@@ -1,5 +1,5 @@
 import { seedState } from '../seed';
-import type { AppState, Payment, ShopSettings } from '../types';
+import type { AppState, CreditMove, Payment, ShopSettings } from '../types';
 import { migrateLegacyPayments } from './payments';
 
 export interface LoadedShopState {
@@ -60,8 +60,12 @@ export function loadStoredState(raw: string | null): LoadedShopState {
     const payments: Payment[] = Array.isArray(parsed.payments)
       ? parsed.payments
       : migrateLegacyPayments(state.jobs, state.taxRate);
+    // Saved shops from before credit moves simply have none.
+    const creditMoves: CreditMove[] = Array.isArray(parsed.creditMoves)
+      ? parsed.creditMoves
+      : [];
 
-    return { corrupt: false, state: { ...state, payments } };
+    return { corrupt: false, state: { ...state, payments, creditMoves } };
   } catch {
     return { state: seeded, corrupt: true };
   }

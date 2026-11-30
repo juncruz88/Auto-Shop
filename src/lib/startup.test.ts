@@ -30,6 +30,7 @@ describe('loadStoredState', () => {
     expect(loaded.state.settings).toEqual({ shopName: 'Saved Shop', currency: 'USD' });
     expect(loaded.state.customers).toEqual([]);
     expect(loaded.state.payments).toEqual([]);
+    expect(loaded.state.creditMoves).toEqual([]);
   });
 
   it('migrates a saved paid flag into a recorded payment', () => {
@@ -86,6 +87,33 @@ describe('loadStoredState', () => {
     expect(loaded.corrupt).toBe(false);
     expect(loaded.state.payments).toHaveLength(1);
     expect(loaded.state.payments[0].method).toBe('maya');
+  });
+
+  it('keeps credit moves as saved', () => {
+    const loaded = loadStoredState(
+      savedState({
+        creditMoves: [
+          {
+            id: 'cm-1',
+            fromJobId: 'job-1',
+            toJobId: 'job-2',
+            amount: 20,
+            kind: 'transfer',
+            reference: '',
+            date: '2026-02-04',
+            createdAt: '2026-02-04T00:00:00.000Z',
+          },
+        ],
+      }),
+    );
+
+    expect(loaded.corrupt).toBe(false);
+    expect(loaded.state.creditMoves).toHaveLength(1);
+    expect(loaded.state.creditMoves[0]).toMatchObject({
+      fromJobId: 'job-1',
+      toJobId: 'job-2',
+      amount: 20,
+    });
   });
 
   it('flags malformed JSON as corrupt', () => {

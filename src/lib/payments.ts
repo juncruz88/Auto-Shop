@@ -1,4 +1,4 @@
-import type { ID, Job, Payment, PaymentMethod } from '../types';
+import type { CreditMove, ID, Job, Payment, PaymentMethod } from '../types';
 import { jobTotals, today } from './format';
 
 export const PAYMENT_METHODS: { id: PaymentMethod; label: string }[] = [
@@ -26,51 +26,126 @@ export function paymentsForJob(payments: Payment[], jobId: ID): Payment[] {
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
 }
 
-export function jobPaymentTotals(job: Job, payments: Payment[], taxRate: number) {
+/** Credit moved into or out of one job, newest first. */
+export function creditMovesForJob(moves: CreditMove[], jobId: ID): CreditMove[] {
+  return moves
+    .filter((move) => move.fromJobId === jobId || move.toJobId === jobId)
+    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+}
+
+/**
+ * What a job has actually settled: direct receipts, plus credit applied from
+ * another job, minus credit moved away or refunded to the customer.
+ */
+export function jobPaymentTotals(
+  job: Job,
+  payments: Payment[],
+  taxRate: number,
+  creditMoves: CreditMove[] = [],
+) {
   const { total } = jobTotals(job, taxRate);
-  const paid = round2(
-    payments
-      .filter((payment) => payment.jobId === job.id)
-      .reduce((sum, payment) => sum + payment.amount, 0),
-  );
+  const received = payments
+    .filter((payment) => payment.jobId === job.id)
+    .reduce((sum, payment) => sum + payment.amount, 0);
+  const appliedHere = creditMoves
+    .filter((move) => move.toJobId === job.id)
+    .reduce((sum, move) => sum + move.amount, 0);
+  const movedAway = creditMoves
+    .filter((move) => move.fromJobId === job.id)
+    .reduce((sum, move) => sum + move.amount, 0);
+  const paid = round2(received + appliedHere - movedAway);
   const balance = round2(total - paid);
   const credit = balance < 0 ? round2(-balance) : 0;
   const status: PaymentStatus = paid <= 0 ? 'unpaid' : balance > 0 ? 'partial' : 'paid';
-  return { total, paid, balance, credit, status };
+  return { total, paid, credit, balance, status };
 }
 
-export function collectionsOn(payments: Payment[], date: string) {
+/**
+ * Credit that has already moved off a job must stay covered by a receipt.
+ * Deleting the receipt that paid for it would leave the job owing more than its
+ * own total, so the delete is refused while any credit would be unfunded.
+ * Returns the uncovered amount — zero means the receipt is safe to delete.
+ */
+export function paymentDeleteShortfall(
+  job: Job,
+  payments: Payment[],
+  payment: Payment,
+  taxRate: number,
+  creditMoves: CreditMove[] = [],
+): number {
+  const remaining = payments.filter((entry) => entry.id !== payment.id);
+  const { paid } = jobPaymentTotals(job, remaining, taxRate, creditMoves);
+  return paid < -0.004 ? round2(-paid) : 0;
+}
+
+/**
+ * Cash taken on a calendar day. Refunds paid out that day reduce the total, so
+ * the drawer matches what was collected. Credit moved between jobs is not cash
+ * and never appears here.
+ */
+export function collectionsOn(payments: Payment[], date: string, creditMoves: CreditMove[] = []) {
   const receipts = payments
     .filter((payment) => payment.date === date)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const refunds = creditMoves
+    .filter((move) => move.kind === 'refund' && move.date === date)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
   const byMethod = PAYMENT_METHODS.map((method) => {
     const matching = receipts.filter((payment) => payment.method === method.id);
+    const refunded = refunds.filter((move) => (move.method ?? 'cash') === method.id);
     return {
       ...method,
       count: matching.length,
-      amount: round2(matching.reduce((sum, payment) => sum + payment.amount, 0)),
+      refunds: refunded.length,
+      amount: round2(
+        matching.reduce((sum, payment) => sum + payment.amount, 0) -
+          refunded.reduce((sum, move) => sum + move.amount, 0),
+      ),
     };
   });
+
+  const receiptTotal = round2(receipts.reduce((sum, payment) => sum + payment.amount, 0));
+  const refundTotal = round2(refunds.reduce((sum, move) => sum + move.amount, 0));
 
   return {
     date,
     receipts,
+    refunds,
     count: receipts.length,
-    total: round2(receipts.reduce((sum, payment) => sum + payment.amount, 0)),
+    refundCount: refunds.length,
+    receiptTotal,
+    refundTotal,
+    total: round2(receiptTotal - refundTotal),
     byMethod,
   };
 }
 
-/** One row per day that has receipts, newest day first. */
-export function collectionDays(payments: Payment[]) {
-  const days = new Map<string, { date: string; total: number; count: number }>();
+/** One row per day that saw a receipt or a refund, newest day first. */
+export function collectionDays(payments: Payment[], creditMoves: CreditMove[] = []) {
+  const days = new Map<
+    string,
+    { date: string; total: number; count: number; refunds: number }
+  >();
+  const dayFor = (date: string) => {
+    const day = days.get(date) ?? { date, total: 0, count: 0, refunds: 0 };
+    days.set(date, day);
+    return day;
+  };
+
   payments.forEach((payment) => {
-    const day = days.get(payment.date) ?? { date: payment.date, total: 0, count: 0 };
+    const day = dayFor(payment.date);
     day.total = round2(day.total + payment.amount);
     day.count += 1;
-    days.set(payment.date, day);
   });
+  creditMoves
+    .filter((move) => move.kind === 'refund')
+    .forEach((move) => {
+      const day = dayFor(move.date);
+      day.total = round2(day.total - move.amount);
+      day.refunds += 1;
+    });
+
   return [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
 }
 

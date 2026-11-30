@@ -3,6 +3,7 @@ import type {
   ApptStatus,
   AppState,
   CatalogItem,
+  CreditMove,
   Customer,
   Job,
   JobStatus,
@@ -290,6 +291,50 @@ function paymentsFrom(
   return { items, skipped };
 }
 
+function creditMovesFrom(
+  input: unknown[],
+  jobIds: Set<string>,
+): { items: CreditMove[]; skipped: number } {
+  const seen = new Set<string>();
+  const items: CreditMove[] = [];
+  let skipped = 0;
+  for (const entry of input) {
+    if (!isObject(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const id = cleanText(entry.id, 64) || uid();
+    const fromJobId = cleanText(entry.fromJobId, 64);
+    const amount = clampNumber(entry.amount, 0, 0, MAX_PRICE);
+    const kind: 'transfer' | 'refund' | '' =
+      entry.kind === 'transfer' ? 'transfer' : entry.kind === 'refund' ? 'refund' : '';
+    const toJobId = cleanText(entry.toJobId, 64);
+    if (
+      seen.has(id) ||
+      !jobIds.has(fromJobId) ||
+      amount <= 0 ||
+      !kind ||
+      (kind === 'transfer' && (!toJobId || !jobIds.has(toJobId) || toJobId === fromJobId))
+    ) {
+      skipped += 1;
+      continue;
+    }
+    seen.add(id);
+    items.push({
+      id,
+      fromJobId,
+      ...(kind === 'transfer' ? { toJobId } : {}),
+      amount: Math.round(amount * 100) / 100,
+      kind,
+      ...(kind === 'refund' ? { method: oneOf(entry.method, PAYMENT_METHODS, 'cash') } : {}),
+      reference: cleanText(entry.reference, 60),
+      date: dateOr(entry.date, today()),
+      createdAt: isoOr(entry.createdAt),
+    });
+  }
+  return { items, skipped };
+}
+
 /** Older backups only had a paid/unpaid switch; keep that history as one payment. */
 function legacyPayments(rawJobs: unknown[], jobs: Job[], taxRate: number): Payment[] {
   const flagged = new Set<string>();
@@ -421,6 +466,10 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
   const migrated = legacyPayments(candidate.jobs as unknown[], jobs.items, taxRate).filter(
     (payment) => !recordedJobIds.has(payment.jobId),
   );
+  const moves = creditMovesFrom(
+    Array.isArray(candidate.creditMoves) ? (candidate.creditMoves as unknown[]) : [],
+    jobIds,
+  );
   const appointments = appointmentsFrom(
     candidate.appointments as unknown[],
     customerIds,
@@ -433,6 +482,7 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
   if (catalog.skipped) notes.push(`${plural(catalog.skipped, 'catalog item')} skipped`);
   if (jobs.skipped) notes.push(`${plural(jobs.skipped, 'work order')} skipped`);
   if (payments.skipped) notes.push(`${plural(payments.skipped, 'payment')} skipped`);
+  if (moves.skipped) notes.push(`${plural(moves.skipped, 'credit movement')} skipped`);
   if (appointments.skipped) notes.push(`${plural(appointments.skipped, 'appointment')} skipped`);
 
   const jobsList = jobs.items;
@@ -446,6 +496,7 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
       items: catalog.items,
       jobs: jobsList,
       payments: [...migrated, ...payments.items],
+      creditMoves: moves.items,
       appointments: appointments.items,
       settings: settingsFrom(candidate.settings, fallback),
       taxRate,

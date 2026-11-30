@@ -84,6 +84,23 @@ export interface Payment {
   createdAt: string;
 }
 
+/** Credit from an overpayment moved to another job, or refunded to the customer. */
+export interface CreditMove {
+  id: ID;
+  /** Work order whose overpayment funded this move. */
+  fromJobId: ID;
+  /** Work order that received the credit. Absent for a refund. */
+  toJobId?: ID;
+  amount: number;
+  kind: 'transfer' | 'refund';
+  /** How a refund was paid out. */
+  method?: PaymentMethod;
+  reference: string;
+  /** Calendar day the move happened, `YYYY-MM-DD`. */
+  date: string;
+  createdAt: string;
+}
+
 export interface Appointment {
   id: ID;
   customerId: ID;
@@ -102,6 +119,7 @@ export interface AppState {
   items: CatalogItem[];
   jobs: Job[];
   payments: Payment[];
+  creditMoves: CreditMove[];
   appointments: Appointment[];
   settings: ShopSettings;
   nextJobNumber: number;

@@ -1,0 +1,184 @@
+import { describe, expect, it } from 'vitest';
+import type { CreditMove, Job, Payment } from '../types';
+import {
+  collectionDays,
+  collectionsOn,
+  jobPaymentTotals,
+  paymentDeleteShortfall,
+} from './payments';
+
+const job = (id: string, price: number, number = 1000): Job => ({
+  id,
+  number,
+  customerId: 'c1',
+  vehicleId: 'v1',
+  status: 'in-progress',
+  technician: '',
+  promisedAt: '2026-01-01',
+  mileageIn: 0,
+  notes: '',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  items: [{ id: `line-${id}`, kind: 'labor', description: 'Work', qty: 1, unitPrice: price }],
+});
+
+const payment = (id: string, jobId: string, amount: number, date = '2026-01-02'): Payment => ({
+  id,
+  jobId,
+  amount,
+  method: 'cash',
+  reference: '',
+  date,
+  createdAt: `${date}T00:00:00.000Z`,
+});
+
+const move = (
+  id: string,
+  fromJobId: string,
+  amount: number,
+  extra: Partial<CreditMove> = {},
+): CreditMove => ({
+  id,
+  fromJobId,
+  amount,
+  kind: 'transfer',
+  reference: '',
+  date: '2026-01-03',
+  createdAt: '2026-01-03T00:00:00.000Z',
+  ...extra,
+});
+
+describe('jobPaymentTotals', () => {
+  it('carries an overpayment as credit', () => {
+    const totals = jobPaymentTotals(job('a', 100), [payment('p1', 'a', 120)], 0);
+
+    expect(totals).toMatchObject({
+      total: 100,
+      paid: 120,
+      balance: -20,
+      credit: 20,
+      status: 'paid',
+    });
+  });
+
+  it('moves credit to another job and settles the source', () => {
+    const source = job('a', 100);
+    const target = job('b', 80, 1001);
+    const payments = [payment('p1', 'a', 120)];
+    const transfer = move('m1', 'a', 20, { toJobId: 'b' });
+
+    expect(jobPaymentTotals(source, payments, 0, [transfer])).toMatchObject({
+      paid: 100,
+      balance: 0,
+      credit: 0,
+      status: 'paid',
+    });
+    expect(jobPaymentTotals(target, payments, 0, [transfer])).toMatchObject({
+      paid: 20,
+      balance: 60,
+      credit: 0,
+      status: 'partial',
+    });
+  });
+
+  it('keeps the unused part of a partial credit move as credit', () => {
+    const source = job('a', 100);
+    const payments = [payment('p1', 'a', 120)];
+
+    const totals = jobPaymentTotals(source, payments, 0, [
+      move('m1', 'a', 5, { toJobId: 'b' }),
+    ]);
+
+    expect(totals).toMatchObject({ paid: 115, balance: -15, credit: 15 });
+  });
+
+  it('clears credit when it is refunded', () => {
+    const source = job('a', 100);
+    const payments = [payment('p1', 'a', 120)];
+    const refund = move('m1', 'a', 20, { kind: 'refund', method: 'cash' });
+
+    expect(jobPaymentTotals(source, payments, 0, [refund])).toMatchObject({
+      paid: 100,
+      balance: 0,
+      credit: 0,
+      status: 'paid',
+    });
+  });
+});
+
+describe('collectionsOn', () => {
+  const payments = [payment('p1', 'a', 120)];
+  const transfer = move('m1', 'a', 20, { toJobId: 'b' });
+
+  it('does not treat a credit transfer as cash', () => {
+    const paymentDay = collectionsOn(payments, '2026-01-02', [transfer]);
+    const transferDay = collectionsOn(payments, '2026-01-03', [transfer]);
+
+    expect(paymentDay.total).toBe(120);
+    expect(transferDay).toMatchObject({ count: 0, refundCount: 0, total: 0 });
+    expect(transferDay.byMethod.every((method) => method.amount === 0)).toBe(true);
+  });
+
+  it('subtracts a refund from that day and its method', () => {
+    const refund = move('m2', 'a', 20, { kind: 'refund', method: 'cash' });
+    const day = collectionsOn(payments, '2026-01-03', [refund]);
+
+    expect(day).toMatchObject({
+      count: 0,
+      refundCount: 1,
+      receiptTotal: 0,
+      refundTotal: 20,
+      total: -20,
+    });
+    expect(day.byMethod.find((method) => method.id === 'cash')).toMatchObject({
+      count: 0,
+      refunds: 1,
+      amount: -20,
+    });
+  });
+});
+
+describe('paymentDeleteShortfall', () => {
+  it('refuses to delete the receipt that funded credit moved to another job', () => {
+    const source = job('a', 100);
+    const payments = [payment('p1', 'a', 120)];
+    const transfer = move('m1', 'a', 20, { toJobId: 'b' });
+
+    expect(paymentDeleteShortfall(source, payments, payments[0], 0, [transfer])).toBe(20);
+  });
+
+  it('refuses to delete the receipt that funded a refund', () => {
+    const source = job('a', 100);
+    const payments = [payment('p1', 'a', 120)];
+    const refund = move('m1', 'a', 20, { kind: 'refund', method: 'cash' });
+
+    expect(paymentDeleteShortfall(source, payments, payments[0], 0, [refund])).toBe(20);
+  });
+
+  it('allows the delete while another receipt still covers the credit', () => {
+    const source = job('a', 100);
+    const payments = [payment('p1', 'a', 120), payment('p2', 'a', 50, '2026-01-04')];
+    const transfer = move('m1', 'a', 20, { toJobId: 'b' });
+
+    expect(paymentDeleteShortfall(source, payments, payments[0], 0, [transfer])).toBe(0);
+  });
+
+  it('allows deleting a receipt when no credit has moved', () => {
+    const source = job('a', 100);
+    const payments = [payment('p1', 'a', 40)];
+
+    expect(paymentDeleteShortfall(source, payments, payments[0], 0)).toBe(0);
+  });
+});
+
+describe('collectionDays', () => {
+  it('nets refunds into the day total', () => {
+    const days = collectionDays(
+      [payment('p1', 'a', 120, '2026-01-02')],
+      [move('m1', 'a', 20, { kind: 'refund', method: 'cash' })],
+    );
+
+    expect(days).toHaveLength(2);
+    expect(days[0]).toMatchObject({ date: '2026-01-03', total: -20, count: 0, refunds: 1 });
+    expect(days[1]).toMatchObject({ date: '2026-01-02', total: 120, count: 1, refunds: 0 });
+  });
+});

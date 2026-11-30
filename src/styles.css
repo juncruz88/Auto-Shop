@@ -626,6 +626,29 @@ textarea {
   font-weight: 600;
 }
 
+.credit-callout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 12px 0 4px;
+  padding: 10px 14px;
+  border: 1px solid #cde9d6;
+  border-radius: 10px;
+  background: #f3fbf6;
+}
+
+.credit-callout strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 15px;
+}
+
+.line-total.credit {
+  color: #15803d;
+}
+
 .chip-row {
   display: flex;
   flex-wrap: wrap;
