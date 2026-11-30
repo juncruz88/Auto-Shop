@@ -1,5 +1,16 @@
-import type { AppState, Appointment, CatalogItem, Customer, Job, LineItem, Vehicle } from './types';
-import { addDays } from './lib/format';
+import type {
+  AppState,
+  Appointment,
+  CatalogItem,
+  Customer,
+  Job,
+  LineItem,
+  Payment,
+  Vehicle,
+} from './types';
+import { addDays, jobTotals } from './lib/format';
+
+const TAX_RATE = 0.0825;
 
 const daysAgo = (days: number) =>
   new Date(Date.now() - days * 86_400_000).toISOString();
@@ -105,7 +116,6 @@ export function seedState(): AppState {
       promisedAt: addDays(0),
       mileageIn: 31340,
       notes: 'Rear tire losing air — nail near the shoulder. Patching from the inside and balancing the wheel.',
-      paid: false,
       createdAt: daysAgo(0),
       items: [
         line('li-12', 'labor', 'Vulcanizing — tubeless patch repair', 1, 120.0, 'svc-vulc-patch'),
@@ -123,7 +133,6 @@ export function seedState(): AppState {
       promisedAt: addDays(0),
       mileageIn: 78420,
       notes: 'Customer asked us to check the squeak from the rear suspension while it is on the lift.',
-      paid: false,
       createdAt: daysAgo(1),
       items: [
         line('li-1', 'labor', 'Oil & filter change', 1, 49.95, 'svc-oil'),
@@ -141,7 +150,6 @@ export function seedState(): AppState {
       promisedAt: addDays(1),
       mileageIn: 142300,
       notes: 'Front pads at 2mm. Rotors measure within spec.',
-      paid: false,
       createdAt: daysAgo(0),
       items: [
         line('li-4', 'labor', 'Front brake pad replacement', 1, 189.0, 'svc-brakes'),
@@ -158,7 +166,6 @@ export function seedState(): AppState {
       promisedAt: addDays(1),
       mileageIn: 64110,
       notes: 'A/C blows warm at idle. Recharge and check for leaks.',
-      paid: false,
       createdAt: daysAgo(0),
       items: [
         line('li-6', 'labor', 'A/C recharge', 1, 159.0, 'svc-ac'),
@@ -175,7 +182,6 @@ export function seedState(): AppState {
       promisedAt: addDays(0),
       mileageIn: 31280,
       notes: 'Pull to the right corrected. Keys and tag in the lockbox.',
-      paid: false,
       createdAt: daysAgo(2),
       items: [
         line('li-8', 'labor', 'Wheel alignment', 1, 129.0, 'svc-align'),
@@ -192,12 +198,47 @@ export function seedState(): AppState {
       promisedAt: addDays(-2),
       mileageIn: 196100,
       notes: 'Misfire resolved after plug replacement.',
-      paid: true,
       createdAt: daysAgo(4),
       items: [
         line('li-10', 'labor', 'Diagnostic scan', 1, 119.0, 'svc-diag'),
         line('li-11', 'part', 'Iridium spark plug', 4, 12.5, 'part-plug'),
       ],
+    },
+  ];
+
+  const totalOf = (id: string) =>
+    jobTotals(
+      jobs.find((job) => job.id === id) ?? { items: [] },
+      TAX_RATE,
+    ).total;
+
+  const payments: Payment[] = [
+    {
+      id: 'pay-1',
+      jobId: 'job-1039',
+      amount: totalOf('job-1039'),
+      method: 'gcash',
+      reference: 'GC-8841203',
+      date: addDays(-4),
+      createdAt: daysAgo(4),
+    },
+    {
+      id: 'pay-2',
+      jobId: 'job-1040',
+      amount: 100,
+      method: 'cash',
+      reference: '',
+      date: addDays(0),
+      createdAt: daysAgo(0),
+    },
+    {
+      id: 'pay-3',
+      jobId: 'job-1043',
+      amount: 100,
+      method: 'bank',
+      reference: 'BPI-77215',
+      date: addDays(0),
+      createdAt: daysAgo(0),
     },
   ];
 
@@ -275,9 +316,10 @@ export function seedState(): AppState {
     vehicles,
     items,
     jobs,
+    payments,
     appointments,
     settings: { shopName: 'Ridgeline Auto Service', currency: 'PHP' },
     nextJobNumber: 1045,
-    taxRate: 0.0825,
+    taxRate: TAX_RATE,
   };
 }

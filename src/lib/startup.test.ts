@@ -29,6 +29,63 @@ describe('loadStoredState', () => {
     expect(loaded.corrupt).toBe(false);
     expect(loaded.state.settings).toEqual({ shopName: 'Saved Shop', currency: 'USD' });
     expect(loaded.state.customers).toEqual([]);
+    expect(loaded.state.payments).toEqual([]);
+  });
+
+  it('migrates a saved paid flag into a recorded payment', () => {
+    const loaded = loadStoredState(
+      savedState({
+        jobs: [
+          {
+            id: 'job-1',
+            number: 1005,
+            customerId: 'c1',
+            vehicleId: 'v1',
+            status: 'completed',
+            technician: '',
+            promisedAt: '2026-02-01',
+            mileageIn: 0,
+            notes: '',
+            paid: true,
+            createdAt: '2026-01-02T03:04:05.000Z',
+            items: [
+              { id: 'line-1', kind: 'labor', description: 'Oil change', qty: 1, unitPrice: 100 },
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect(loaded.corrupt).toBe(false);
+    expect(loaded.state.payments).toHaveLength(1);
+    expect(loaded.state.payments[0]).toMatchObject({
+      jobId: 'job-1',
+      amount: 110,
+      method: 'cash',
+      date: '2026-01-02',
+    });
+  });
+
+  it('keeps recorded payments as saved', () => {
+    const loaded = loadStoredState(
+      savedState({
+        payments: [
+          {
+            id: 'pay-1',
+            jobId: 'job-1',
+            amount: 50,
+            method: 'maya',
+            reference: 'MY-1',
+            date: '2026-02-02',
+            createdAt: '2026-02-02T00:00:00.000Z',
+          },
+        ],
+      }),
+    );
+
+    expect(loaded.corrupt).toBe(false);
+    expect(loaded.state.payments).toHaveLength(1);
+    expect(loaded.state.payments[0].method).toBe('maya');
   });
 
   it('flags malformed JSON as corrupt', () => {

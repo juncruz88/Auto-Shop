@@ -19,6 +19,7 @@ import type {
   ID,
   Job,
   JobStatus,
+  Payment,
   ShopSettings,
   Vehicle,
 } from './types';
@@ -40,7 +41,8 @@ export type Action =
   | { type: 'job/save'; job: Job }
   | { type: 'job/delete'; id: ID }
   | { type: 'job/setStatus'; id: ID; status: JobStatus }
-  | { type: 'job/togglePaid'; id: ID }
+  | { type: 'payment/add'; payment: Payment }
+  | { type: 'payment/delete'; id: ID }
   | { type: 'item/save'; item: CatalogItem }
   | { type: 'item/delete'; id: ID }
   | { type: 'item/adjustStock'; id: ID; delta: number }
@@ -143,6 +145,7 @@ function reducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         jobs: state.jobs.filter((j) => j.id !== action.id),
+        payments: state.payments.filter((payment) => payment.jobId !== action.id),
         items: applyStock(state.items, job, undefined),
       };
     }
@@ -153,10 +156,17 @@ function reducer(state: AppState, action: Action): AppState {
         jobs: state.jobs.map((j) => (j.id === action.id ? { ...j, status: action.status } : j)),
       };
 
-    case 'job/togglePaid':
+    case 'payment/add':
+      if (!state.jobs.some((job) => job.id === action.payment.jobId)) return state;
       return {
         ...state,
-        jobs: state.jobs.map((j) => (j.id === action.id ? { ...j, paid: !j.paid } : j)),
+        payments: [action.payment, ...state.payments],
+      };
+
+    case 'payment/delete':
+      return {
+        ...state,
+        payments: state.payments.filter((payment) => payment.id !== action.id),
       };
 
     case 'item/save': {

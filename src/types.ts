@@ -2,7 +2,15 @@ export type ID = string;
 
 export type JobStatus = 'estimate' | 'approved' | 'in-progress' | 'ready' | 'completed';
 export type ApptStatus = 'scheduled' | 'done' | 'no-show';
-export type TabId = 'dashboard' | 'jobs' | 'customers' | 'inventory' | 'schedule' | 'settings';
+export type PaymentMethod = 'cash' | 'gcash' | 'maya' | 'bank';
+export type TabId =
+  | 'dashboard'
+  | 'jobs'
+  | 'payments'
+  | 'customers'
+  | 'inventory'
+  | 'schedule'
+  | 'settings';
 export type Tone = 'slate' | 'blue' | 'amber' | 'green' | 'red' | 'orange';
 
 export interface ShopSettings {
@@ -60,9 +68,20 @@ export interface Job {
   promisedAt: string;
   mileageIn: number;
   notes: string;
-  paid: boolean;
   createdAt: string;
   items: LineItem[];
+}
+
+/** Money received against a work order. Jobs can be paid in several instalments. */
+export interface Payment {
+  id: ID;
+  jobId: ID;
+  amount: number;
+  method: PaymentMethod;
+  reference: string;
+  /** Calendar day the money was taken, `YYYY-MM-DD`. */
+  date: string;
+  createdAt: string;
 }
 
 export interface Appointment {
@@ -82,6 +101,7 @@ export interface AppState {
   vehicles: Vehicle[];
   items: CatalogItem[];
   jobs: Job[];
+  payments: Payment[];
   appointments: Appointment[];
   settings: ShopSettings;
   nextJobNumber: number;

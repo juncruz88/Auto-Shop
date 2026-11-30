@@ -14,6 +14,7 @@ function emptyState(shopName: string): AppState {
     vehicles: [],
     items: [],
     jobs: [],
+    payments: [],
     appointments: [],
     settings: { shopName, currency: 'PHP' },
     nextJobNumber: 1001,

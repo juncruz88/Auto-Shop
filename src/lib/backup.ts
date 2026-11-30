@@ -7,10 +7,12 @@ import type {
   Job,
   JobStatus,
   LineItem,
+  Payment,
+  PaymentMethod,
   ShopSettings,
   Vehicle,
 } from '../types';
-import { CURRENCIES, addDays, plural, today, uid } from './format';
+import { CURRENCIES, addDays, jobTotals, plural, today, uid } from './format';
 
 declare global {
   interface Window {
@@ -29,6 +31,7 @@ const JOB_STATUSES: readonly JobStatus[] = [
   'completed',
 ];
 const APPT_STATUSES: readonly ApptStatus[] = ['scheduled', 'done', 'no-show'];
+const PAYMENT_METHODS: readonly PaymentMethod[] = ['cash', 'gcash', 'maya', 'bank'];
 const CURRENCY_CODES = CURRENCIES.map((option) => option.code);
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -235,7 +238,6 @@ function jobsFrom(
       promisedAt: dateOr(entry.promisedAt, addDays(1)),
       mileageIn: wholeNumber(entry.mileageIn, vehicle.mileage, 0, 2_000_000),
       notes: cleanText(entry.notes, 2000),
-      paid: entry.paid === true,
       createdAt: isoOr(entry.createdAt),
       items: linesFrom(entry.items, itemIds),
     });
@@ -253,6 +255,68 @@ function jobsFrom(
   }
 
   return { items, skipped };
+}
+
+function paymentsFrom(
+  input: unknown[],
+  jobIds: Set<string>,
+): { items: Payment[]; skipped: number } {
+  const seen = new Set<string>();
+  const items: Payment[] = [];
+  let skipped = 0;
+  for (const entry of input) {
+    if (!isObject(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const id = cleanText(entry.id, 64) || uid();
+    const jobId = cleanText(entry.jobId, 64);
+    const amount = clampNumber(entry.amount, 0, 0, MAX_PRICE);
+    if (seen.has(id) || !jobIds.has(jobId) || amount <= 0) {
+      skipped += 1;
+      continue;
+    }
+    seen.add(id);
+    items.push({
+      id,
+      jobId,
+      amount: Math.round(amount * 100) / 100,
+      method: oneOf(entry.method, PAYMENT_METHODS, 'cash'),
+      reference: cleanText(entry.reference, 60),
+      date: dateOr(entry.date, today()),
+      createdAt: isoOr(entry.createdAt),
+    });
+  }
+  return { items, skipped };
+}
+
+/** Older backups only had a paid/unpaid switch; keep that history as one payment. */
+function legacyPayments(rawJobs: unknown[], jobs: Job[], taxRate: number): Payment[] {
+  const flagged = new Set<string>();
+  for (const entry of rawJobs) {
+    if (!isObject(entry) || entry.paid !== true) continue;
+    const id = cleanText(entry.id, 64);
+    if (id) flagged.add(id);
+  }
+  if (flagged.size === 0) return [];
+
+  return jobs.flatMap((job) => {
+    if (!flagged.has(job.id)) return [];
+    const { total } = jobTotals(job, taxRate);
+    if (total <= 0) return [];
+    const created = job.createdAt.slice(0, 10);
+    return [
+      {
+        id: `legacy-${job.id}`,
+        jobId: job.id,
+        amount: total,
+        method: 'cash' as const,
+        reference: 'Migrated from paid flag',
+        date: DATE.test(created) ? created : today(),
+        createdAt: job.createdAt,
+      },
+    ];
+  });
 }
 
 function appointmentsFrom(
@@ -347,6 +411,16 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
   const catalog = itemsFrom(candidate.items as unknown[]);
   const itemIds = new Set(catalog.items.map((item) => item.id));
   const jobs = jobsFrom(candidate.jobs as unknown[], customerIds, vehicleMap, itemIds);
+  const taxRate = clampNumber(candidate.taxRate, 0.0825, 0, 0.5);
+  const jobIds = new Set(jobs.items.map((job) => job.id));
+  const payments = paymentsFrom(
+    Array.isArray(candidate.payments) ? (candidate.payments as unknown[]) : [],
+    jobIds,
+  );
+  const recordedJobIds = new Set(payments.items.map((payment) => payment.jobId));
+  const migrated = legacyPayments(candidate.jobs as unknown[], jobs.items, taxRate).filter(
+    (payment) => !recordedJobIds.has(payment.jobId),
+  );
   const appointments = appointmentsFrom(
     candidate.appointments as unknown[],
     customerIds,
@@ -358,6 +432,7 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
   if (vehicles.skipped) notes.push(`${plural(vehicles.skipped, 'vehicle')} skipped`);
   if (catalog.skipped) notes.push(`${plural(catalog.skipped, 'catalog item')} skipped`);
   if (jobs.skipped) notes.push(`${plural(jobs.skipped, 'work order')} skipped`);
+  if (payments.skipped) notes.push(`${plural(payments.skipped, 'payment')} skipped`);
   if (appointments.skipped) notes.push(`${plural(appointments.skipped, 'appointment')} skipped`);
 
   const jobsList = jobs.items;
@@ -370,9 +445,10 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
       vehicles: vehicles.items,
       items: catalog.items,
       jobs: jobsList,
+      payments: [...migrated, ...payments.items],
       appointments: appointments.items,
       settings: settingsFrom(candidate.settings, fallback),
-      taxRate: clampNumber(candidate.taxRate, 0.0825, 0, 0.5),
+      taxRate,
       nextJobNumber: Math.max(
         wholeNumber(candidate.nextJobNumber, 1001, 1, 999_999_999),
         highestJob + 1,

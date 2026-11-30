@@ -13,6 +13,13 @@ const ICONS: Record<TabId, JSX.Element> = {
   jobs: (
     <path d="M14.6 6.4a4 4 0 0 0-5.3 5.3L3 18v3h3l6.3-6.3a4 4 0 0 0 5.3-5.3l-2.3 2.3-2-2 2.3-2.3Z" />
   ),
+  payments: (
+    <>
+      <rect x="2.5" y="6" width="19" height="12" rx="2" />
+      <circle cx="12" cy="12" r="2.5" />
+      <path d="M6 9.5v5M18 9.5v5" />
+    </>
+  ),
   customers: (
     <>
       <circle cx="9" cy="8" r="3.2" />
@@ -44,6 +51,7 @@ const ICONS: Record<TabId, JSX.Element> = {
 const NAV: { id: TabId; label: string }[] = [
   { id: 'dashboard', label: 'Overview' },
   { id: 'jobs', label: 'Work orders' },
+  { id: 'payments', label: 'Collections' },
   { id: 'customers', label: 'Customers' },
   { id: 'inventory', label: 'Inventory' },
   { id: 'schedule', label: 'Schedule' },

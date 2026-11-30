@@ -9,8 +9,20 @@ import {
   today,
   vehicleName,
 } from '../lib/format';
+import { jobPaymentTotals, type PaymentStatus } from '../lib/payments';
 import { Badge, Button, Empty, PageHeader } from './ui';
 import JobModal from './JobModal';
+import PaymentModal from './PaymentModal';
+
+const PAY_FLAG: Record<PaymentStatus, string> = {
+  paid: 'Paid',
+  partial: 'Partial',
+  unpaid: 'Unpaid',
+};
+
+function payFlagClass(status: PaymentStatus): string {
+  return `paid-flag ${status}`;
+}
 
 export default function Jobs() {
   const { state, dispatch, money } = useShop();
@@ -18,6 +30,7 @@ export default function Jobs() {
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<Job | null>(null);
   const [creating, setCreating] = useState(false);
+  const [paying, setPaying] = useState<Job | null>(null);
 
   const search = query.trim().toLowerCase();
   const jobs = [...state.jobs]
@@ -33,11 +46,20 @@ export default function Jobs() {
   const countFor = (status: JobStatus) =>
     state.jobs.filter((job) => job.status === status).length;
 
+  const openJobs = state.jobs.filter((job) => job.status !== 'completed');
+  const outstanding = state.jobs
+    .filter((job) => job.status !== 'estimate')
+    .reduce(
+      (sum, job) =>
+        sum + Math.max(0, jobPaymentTotals(job, state.payments, state.taxRate).balance),
+      0,
+    );
+
   return (
     <div className="page">
       <PageHeader
         title="Work orders"
-        subtitle={`${state.jobs.length} total · ${state.jobs.filter((j) => j.status !== 'completed').length} open`}
+        subtitle={`${state.jobs.length} total · ${openJobs.length} open · ${money(outstanding)} outstanding`}
         actions={
           <>
             <input
@@ -86,7 +108,8 @@ export default function Jobs() {
                   <th>Status</th>
                   <th className="hide-sm">Technician</th>
                   <th>Promised</th>
-                  <th className="right">Total</th>
+                  <th className="right hide-sm">Total</th>
+                  <th className="right">Balance</th>
                   <th aria-label="Actions" />
                 </tr>
               </thead>
@@ -94,6 +117,7 @@ export default function Jobs() {
                 {jobs.map((job) => {
                   const meta = JOB_STATUS[job.status];
                   const totals = jobTotals(job, state.taxRate);
+                  const pay = jobPaymentTotals(job, state.payments, state.taxRate);
                   const customer = state.customers.find((c) => c.id === job.customerId);
                   const vehicle = state.vehicles.find((v) => v.id === job.vehicleId);
                   const overdue = job.status !== 'completed' && job.promisedAt < today();
@@ -112,9 +136,10 @@ export default function Jobs() {
                       </td>
                       <td>
                         <Badge tone={meta.tone}>{meta.label}</Badge>
-                        {job.status === 'completed' ? (
-                          <span className={`paid-flag ${job.paid ? 'paid' : ''}`}>
-                            {job.paid ? 'Paid' : 'Unpaid'}
+                        {pay.status !== 'unpaid' || job.status === 'completed' ? (
+                          <span className={payFlagClass(pay.status)}>
+                            {PAY_FLAG[pay.status]}
+                            {pay.status === 'partial' ? ` · ${money(pay.balance)} due` : ''}
                           </span>
                         ) : null}
                       </td>
@@ -126,7 +151,14 @@ export default function Jobs() {
                           {prettyDate(job.promisedAt)}
                         </span>
                       </td>
-                      <td className="right amount">{money(totals.total)}</td>
+                      <td className="right amount hide-sm">{money(totals.total)}</td>
+                      <td className="right amount">
+                        {pay.balance > 0 ? (
+                          money(pay.balance)
+                        ) : (
+                          <span className="muted">Settled</span>
+                        )}
+                      </td>
                       <td className="right">
                         <div className="actions">
                           {meta.next ? (
@@ -144,13 +176,13 @@ export default function Jobs() {
                               {meta.action}
                             </Button>
                           ) : null}
-                          {job.status === 'completed' && !job.paid ? (
+                          {pay.balance > 0 ? (
                             <Button
                               variant="secondary"
                               size="sm"
-                              onClick={() => dispatch({ type: 'job/togglePaid', id: job.id })}
+                              onClick={() => setPaying(job)}
                             >
-                              Mark paid
+                              Record payment
                             </Button>
                           ) : null}
                           <Button variant="ghost" size="sm" onClick={() => setEditing(job)}>
@@ -180,6 +212,7 @@ export default function Jobs() {
               {jobs.map((job) => {
                 const meta = JOB_STATUS[job.status];
                 const totals = jobTotals(job, state.taxRate);
+                const pay = jobPaymentTotals(job, state.payments, state.taxRate);
                 const customer = state.customers.find((c) => c.id === job.customerId);
                 const vehicle = state.vehicles.find((v) => v.id === job.vehicleId);
                 const overdue = job.status !== 'completed' && job.promisedAt < today();
@@ -188,9 +221,9 @@ export default function Jobs() {
                     <div className="job-card-top">
                       <span className="job-num">#{job.number}</span>
                       <Badge tone={meta.tone}>{meta.label}</Badge>
-                      {job.status === 'completed' ? (
-                        <span className={`paid-flag ${job.paid ? 'paid' : ''}`}>
-                          {job.paid ? 'Paid' : 'Unpaid'}
+                      {pay.status !== 'unpaid' || job.status === 'completed' ? (
+                        <span className={payFlagClass(pay.status)}>
+                          {PAY_FLAG[pay.status]}
                         </span>
                       ) : null}
                       <span className="amount">{money(totals.total)}</span>
@@ -204,6 +237,11 @@ export default function Jobs() {
                       </span>
                       <span className={`row-sub${overdue ? ' overdue' : ''}`}>
                         Promised {prettyDate(job.promisedAt)}
+                      </span>
+                      <span className="row-sub">
+                        {pay.balance > 0
+                          ? `Balance ${money(pay.balance)} · paid ${money(pay.paid)}`
+                          : `Paid in full · ${money(pay.paid)}`}
                       </span>
                     </div>
                     <div className="job-card-actions">
@@ -222,13 +260,9 @@ export default function Jobs() {
                           {meta.action}
                         </Button>
                       ) : null}
-                      {job.status === 'completed' && !job.paid ? (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={() => dispatch({ type: 'job/togglePaid', id: job.id })}
-                        >
-                          Mark paid
+                      {pay.balance > 0 ? (
+                        <Button variant="secondary" size="sm" onClick={() => setPaying(job)}>
+                          Record payment
                         </Button>
                       ) : null}
                       <Button variant="ghost" size="sm" onClick={() => setEditing(job)}>
@@ -263,6 +297,8 @@ export default function Jobs() {
           }}
         />
       ) : null}
+
+      {paying ? <PaymentModal job={paying} onClose={() => setPaying(null)} /> : null}
     </div>
   );
 }

@@ -617,6 +617,10 @@ textarea {
   color: #15803d;
 }
 
+.paid-flag.partial {
+  color: #b45309;
+}
+
 .chip-row {
   display: flex;
   flex-wrap: wrap;
@@ -935,21 +939,6 @@ textarea {
 
 .span-2 {
   grid-column: span 2;
-}
-
-.paid-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 0;
-  font-size: 13.5px;
-  color: var(--ink-soft);
-}
-
-.paid-toggle input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--brand);
 }
 
 .section-head {

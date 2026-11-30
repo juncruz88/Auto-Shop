@@ -59,6 +59,7 @@ function fixture() {
         ],
       },
     ],
+    payments: [] as Record<string, unknown>[],
     appointments: [
       {
         id: 'appt-1',
@@ -208,7 +209,6 @@ describe('readBackup', () => {
 
     const repairedJob = preview.state.jobs[1];
     expect(repairedJob.status).toBe('estimate');
-    expect(repairedJob.paid).toBe(false);
     expect(repairedJob.mileageIn).toBe(0);
     expect(repairedJob.promisedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     expect(Number.isNaN(Date.parse(repairedJob.createdAt))).toBe(false);
@@ -219,5 +219,82 @@ describe('readBackup', () => {
     expect(preview.state.nextJobNumber).toBe(1007);
     expect(preview.state.settings).toEqual(FALLBACK);
     expect(preview.state.taxRate).toBe(0.5);
+    expect(preview.state.payments).toEqual([]);
+  });
+
+  it('restores payments and repairs bad ones', () => {
+    const raw = fixture();
+    raw.payments = [
+      {
+        id: 'pay-1',
+        jobId: 'job-1',
+        amount: 350,
+        method: 'gcash',
+        reference: 'GC-1',
+        date: '2026-02-03',
+        createdAt: CREATED,
+      },
+      { id: 'pay-2', jobId: 'missing-job', amount: 10, method: 'cash', date: '2026-02-03' },
+      { id: 'pay-3', jobId: 'job-1', amount: 0, method: 'cash', date: '2026-02-03' },
+      {
+        id: 'pay-4',
+        jobId: 'job-1',
+        amount: 50,
+        method: 'bitcoin',
+        reference: '',
+        date: 'bad',
+        createdAt: CREATED,
+      },
+    ];
+
+    const preview = readBackup(backup(raw), FALLBACK);
+
+    expect(preview.notes).toEqual(['2 payments skipped']);
+    expect(preview.state.payments).toHaveLength(2);
+    expect(preview.state.payments[0]).toMatchObject({
+      id: 'pay-1',
+      jobId: 'job-1',
+      amount: 350,
+      method: 'gcash',
+      reference: 'GC-1',
+      date: '2026-02-03',
+    });
+    expect(preview.state.payments[1]).toMatchObject({ method: 'cash', reference: '' });
+    expect(preview.state.payments[1].date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it('turns an old paid flag into a recorded payment', () => {
+    const raw = fixture();
+    raw.jobs[0].paid = true;
+
+    const preview = readBackup(backup(raw), FALLBACK);
+
+    expect(preview.state.payments).toHaveLength(1);
+    expect(preview.state.payments[0]).toMatchObject({
+      jobId: 'job-1',
+      amount: 770,
+      method: 'cash',
+    });
+  });
+
+  it('does not duplicate a legacy paid flag when payments exist', () => {
+    const raw = fixture();
+    raw.jobs[0].paid = true;
+    raw.payments = [
+      {
+        id: 'pay-1',
+        jobId: 'job-1',
+        amount: 400,
+        method: 'maya',
+        reference: 'MY-9',
+        date: '2026-02-03',
+        createdAt: CREATED,
+      },
+    ];
+
+    const preview = readBackup(backup(raw), FALLBACK);
+
+    expect(preview.state.payments).toHaveLength(1);
+    expect(preview.state.payments[0].method).toBe('maya');
   });
 });

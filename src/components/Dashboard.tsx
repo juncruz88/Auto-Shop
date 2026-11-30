@@ -1,6 +1,7 @@
 import type { TabId } from '../types';
 import { useShop } from '../store';
 import { JOB_STATUS, jobTotals, prettyTime, today, vehicleName } from '../lib/format';
+import { collectionsOn, jobPaymentTotals } from '../lib/payments';
 import { Badge, Button, Empty, PageHeader, Stat } from './ui';
 
 export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void }) {
@@ -10,12 +11,12 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
     .sort((a, b) => b.number - a.number);
   const inBay = state.jobs.filter((job) => job.status === 'in-progress').length;
   const ready = state.jobs.filter((job) => job.status === 'ready').length;
-  const unpaid = state.jobs
-    .filter((job) => !job.paid && job.status !== 'estimate')
-    .reduce((sum, job) => sum + jobTotals(job, state.taxRate).total, 0);
-  const collected = state.jobs
-    .filter((job) => job.paid)
-    .reduce((sum, job) => sum + jobTotals(job, state.taxRate).total, 0);
+  const billed = state.jobs.filter((job) => job.status !== 'estimate');
+  const balances = billed.map((job) => jobPaymentTotals(job, state.payments, state.taxRate));
+  const unpaid = balances.reduce((sum, entry) => sum + Math.max(0, entry.balance), 0);
+  const owing = balances.filter((entry) => entry.balance > 0).length;
+  const collected = state.payments.reduce((sum, payment) => sum + payment.amount, 0);
+  const todayCollections = collectionsOn(state.payments, today());
   const todays = state.appointments
     .filter((appt) => appt.date === today() && appt.status === 'scheduled')
     .sort((a, b) => a.time.localeCompare(b.time));
@@ -47,9 +48,13 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
         <Stat
           label="Unpaid balance"
           value={money(unpaid)}
-          hint="Approved and completed invoices"
+          hint={`${owing} work order${owing === 1 ? '' : 's'} with money due`}
         />
-        <Stat label="Collected all time" value={money(collected)} hint="Paid invoices" />
+        <Stat
+          label="Collected today"
+          value={money(todayCollections.total)}
+          hint={`${todayCollections.count} receipt${todayCollections.count === 1 ? '' : 's'} · ${money(collected)} all time`}
+        />
         <Stat
           label="Appointments today"
           value={String(todays.length)}

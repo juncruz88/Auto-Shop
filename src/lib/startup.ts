@@ -1,5 +1,6 @@
 import { seedState } from '../seed';
-import type { AppState, ShopSettings } from '../types';
+import type { AppState, Payment, ShopSettings } from '../types';
+import { migrateLegacyPayments } from './payments';
 
 export interface LoadedShopState {
   state: AppState;
@@ -41,22 +42,26 @@ export function loadStoredState(raw: string | null): LoadedShopState {
     ) {
       return { state: seeded, corrupt: true };
     }
-    return {
-      corrupt: false,
-      state: {
-        ...seeded,
-        ...parsed,
-        settings: parsed.settings ?? seeded.settings,
-        taxRate:
-          typeof parsed.taxRate === 'number' && Number.isFinite(parsed.taxRate)
-            ? parsed.taxRate
-            : seeded.taxRate,
-        nextJobNumber:
-          typeof parsed.nextJobNumber === 'number' && Number.isFinite(parsed.nextJobNumber)
-            ? parsed.nextJobNumber
-            : seeded.nextJobNumber,
-      } as AppState,
-    };
+    const state = {
+      ...seeded,
+      ...parsed,
+      settings: parsed.settings ?? seeded.settings,
+      taxRate:
+        typeof parsed.taxRate === 'number' && Number.isFinite(parsed.taxRate)
+          ? parsed.taxRate
+          : seeded.taxRate,
+      nextJobNumber:
+        typeof parsed.nextJobNumber === 'number' && Number.isFinite(parsed.nextJobNumber)
+          ? parsed.nextJobNumber
+          : seeded.nextJobNumber,
+    } as AppState;
+
+    // Shops saved before payments existed only had a paid flag per job.
+    const payments: Payment[] = Array.isArray(parsed.payments)
+      ? parsed.payments
+      : migrateLegacyPayments(state.jobs, state.taxRate);
+
+    return { corrupt: false, state: { ...state, payments } };
   } catch {
     return { state: seeded, corrupt: true };
   }

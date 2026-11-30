@@ -5,6 +5,7 @@ import Sidebar from './components/Sidebar';
 import InstallApp from './components/InstallApp';
 import Dashboard from './components/Dashboard';
 import Jobs from './components/Jobs';
+import Payments from './components/Payments';
 import Customers from './components/Customers';
 import Inventory from './components/Inventory';
 import Schedule from './components/Schedule';
@@ -39,6 +40,7 @@ function Shell() {
         ) : null}
         {tab === 'dashboard' ? <Dashboard navigate={setTab} /> : null}
         {tab === 'jobs' ? <Jobs /> : null}
+        {tab === 'payments' ? <Payments /> : null}
         {tab === 'customers' ? <Customers /> : null}
         {tab === 'inventory' ? <Inventory /> : null}
         {tab === 'schedule' ? <Schedule /> : null}

@@ -1,9 +1,18 @@
 import { useState } from 'react';
 import { useShop } from '../store';
 import type { CatalogItem, Job, LineItem } from '../types';
-import { JOB_STATUS, JOB_STATUS_ORDER, addDays, jobTotals, uid } from '../lib/format';
+import {
+  JOB_STATUS,
+  JOB_STATUS_ORDER,
+  addDays,
+  jobTotals,
+  prettyDate,
+  uid,
+} from '../lib/format';
+import { PAYMENT_METHOD_LABEL, jobPaymentTotals, paymentsForJob } from '../lib/payments';
 import { Button, Field, Modal } from './ui';
 import ScanModal from './ScanModal';
+import PaymentModal from './PaymentModal';
 
 function blankJob(defaultNumber: number, customerId: string, vehicleId: string, mileage: number): Job {
   return {
@@ -16,7 +25,6 @@ function blankJob(defaultNumber: number, customerId: string, vehicleId: string, 
     promisedAt: addDays(1),
     mileageIn: mileage,
     notes: '',
-    paid: false,
     createdAt: new Date().toISOString(),
     items: [],
   };
@@ -36,6 +44,7 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
     );
   });
   const [scanning, setScanning] = useState(false);
+  const [paying, setPaying] = useState(false);
   const [custom, setCustom] = useState({
     kind: 'labor' as 'labor' | 'part',
     description: '',
@@ -45,6 +54,12 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
 
   const vehicles = state.vehicles.filter((vehicle) => vehicle.customerId === form.customerId);
   const totals = jobTotals(form, state.taxRate);
+  // Payments always attach to the saved work order, not to unsaved edits above.
+  const savedJob = job ? state.jobs.find((entry) => entry.id === job.id) ?? null : null;
+  const jobPayments = savedJob ? paymentsForJob(state.payments, savedJob.id) : [];
+  const paymentTotals = savedJob
+    ? jobPaymentTotals(savedJob, state.payments, state.taxRate)
+    : null;
   const labor = state.items.filter((item) => item.kind === 'labor');
   const parts = state.items.filter((item) => item.kind === 'part');
   const technicians = Array.from(
@@ -323,20 +338,58 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
         </Button>
       </div>
 
-      <div className="form-grid cols-2">
-        <Field label="Invoice note">
-          <span className="paid-toggle">
-            <input
-              type="checkbox"
-              checked={form.paid}
-              onChange={(event) => patch({ paid: event.target.checked })}
-            />
-            Payment received
-          </span>
-        </Field>
+      <div className="section-head">
+        <h3>Payments</h3>
+        {paymentTotals ? (
+          <div className="section-actions">
+            <span className="muted">
+              {money(paymentTotals.paid)} paid · {money(paymentTotals.balance)} due
+            </span>
+            {paymentTotals.balance > 0 ? (
+              <Button variant="secondary" size="sm" onClick={() => setPaying(true)}>
+                Record payment
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
+      {!savedJob ? (
+        <p className="muted">Save this work order to start recording payments against it.</p>
+      ) : jobPayments.length === 0 ? (
+        <p className="muted">No payments recorded yet.</p>
+      ) : (
+        <div className="line-items">
+          {jobPayments.map((payment) => (
+            <div className="line-item" key={payment.id}>
+              <div className="line-main">
+                <span className="line-name">
+                  {PAYMENT_METHOD_LABEL[payment.method]}
+                  {payment.reference ? ` · ${payment.reference}` : ''}
+                </span>
+                <span className="line-meta">{prettyDate(payment.date)}</span>
+              </div>
+              <span className="line-total">{money(payment.amount)}</span>
+              <button
+                className="icon-btn small"
+                aria-label={`Delete payment of ${money(payment.amount)}`}
+                onClick={() => {
+                  if (window.confirm(`Delete this ${money(payment.amount)} payment?`)) {
+                    dispatch({ type: 'payment/delete', id: payment.id });
+                  }
+                }}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {scanning ? <ScanModal onClose={() => setScanning(false)} onPick={addItemLine} /> : null}
+      {paying && savedJob ? (
+        <PaymentModal job={savedJob} onClose={() => setPaying(false)} />
+      ) : null}
     </Modal>
   );
 }
