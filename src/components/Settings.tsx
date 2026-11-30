@@ -50,6 +50,7 @@ export default function Settings() {
   const [external, setExternal] = useState<ExternalBackupStatus>(() =>
     getExternalBackupStatus(),
   );
+  const lastConfigured = useRef(external.configured);
   const [folderError, setFolderError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   const noticeTimer = useRef<number | undefined>(undefined);
@@ -76,7 +77,12 @@ export default function Settings() {
     void reloadLocalBackups();
     const refresh = () => {
       void reloadLocalBackups();
-      setExternal(getExternalBackupStatus());
+      const next = getExternalBackupStatus();
+      if (!lastConfigured.current && next.configured) {
+        flash(`Automatic copies now go to ${next.label || 'the chosen folder'}.`);
+      }
+      lastConfigured.current = next.configured;
+      setExternal(next);
     };
     window.addEventListener('android-auto-backups-changed', refresh);
     return () => window.removeEventListener('android-auto-backups-changed', refresh);
@@ -368,17 +374,26 @@ export default function Settings() {
             <span className="muted">SSD, SD card or Google Drive</span>
           </div>
           <p className="muted settings-copy">
-            Copy each new snapshot to a folder you choose, in addition to shared Downloads. Use
-            Android's folder picker to select a folder on a USB SSD, SD card, or Google Drive. A
-            Google Drive folder needs a connection while the snapshot is written; the Drive app
-            can finish syncing afterward.
+            Choose a folder once and every snapshot is copied there automatically, in addition to
+            shared Downloads. Use Android's folder picker to pick a folder on Google Drive, an SD
+            card, a USB disk or your computer. A Google Drive folder needs a connection while the
+            snapshot is written; the Drive app can finish syncing afterward.
           </p>
           <div className="backup-folder">
-            <span className="cell-sub">Current folder</span>
-            <strong>{external.configured ? external.label : 'Not chosen'}</strong>
+            <span className="cell-sub">Automatic copies go to</span>
+            <strong>{external.configured ? external.label : 'No folder chosen'}</strong>
+            {external.configured && external.ready ? (
+              <span className="cell-sub">{offDevice.summary}</span>
+            ) : null}
+            {!external.configured ? (
+              <span className="cell-sub">
+                No automatic off-phone copy yet. Choose a folder once and every snapshot is
+                copied there about every five minutes while you work.
+              </span>
+            ) : null}
             {external.configured && !external.ready ? (
               <span className="form-error">
-                Access to this folder was lost. Choose it again to resume copies.
+                Access to this folder was lost. Choose it again to resume automatic copies.
               </span>
             ) : null}
           </div>
@@ -398,8 +413,9 @@ export default function Settings() {
             </p>
           ) : null}
           <p className="muted">
-            Choose Snapshot now above to copy the current shop immediately. To restore a file from
-            this folder, use Restore from file.
+            Snapshots are copied here automatically while you work. Choose Snapshot now above to
+            copy the current shop immediately. To restore a file from this folder, use Restore
+            from file.
           </p>
         </section>
       ) : null}

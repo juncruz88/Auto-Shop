@@ -3,6 +3,7 @@ import { ShopProvider, useShop } from './store';
 import type { TabId } from './types';
 import Sidebar from './components/Sidebar';
 import InstallApp from './components/InstallApp';
+import BackupFolderPrompt from './components/BackupFolderPrompt';
 import Dashboard from './components/Dashboard';
 import Jobs from './components/Jobs';
 import Payments from './components/Payments';
@@ -46,6 +47,7 @@ function Shell() {
         {tab === 'schedule' ? <Schedule /> : null}
         {tab === 'settings' ? <Settings /> : null}
       </main>
+      <BackupFolderPrompt />
       <InstallApp />
     </div>
   );
