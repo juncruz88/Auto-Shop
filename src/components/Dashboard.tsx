@@ -1,11 +1,17 @@
+import { useState } from 'react';
 import type { TabId } from '../types';
 import { useShop } from '../store';
+import { saveBackupFile } from '../lib/backup';
+import { useBackupHealth } from '../lib/useBackupHealth';
 import { JOB_STATUS, jobTotals, prettyTime, today, vehicleName } from '../lib/format';
 import { collectionsOn, jobPaymentTotals } from '../lib/payments';
 import { Badge, Button, Empty, PageHeader, Stat } from './ui';
 
 export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void }) {
   const { state, money } = useShop();
+  const offDevice = useBackupHealth();
+  const [savingBackup, setSavingBackup] = useState(false);
+  const [backupNotice, setBackupNotice] = useState('');
   const active = state.jobs
     .filter((job) => job.status !== 'completed')
     .sort((a, b) => b.number - a.number);
@@ -30,6 +36,23 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
     (item) => item.kind === 'part' && (item.stock ?? 0) <= (item.reorderAt ?? 0),
   );
 
+  async function saveOffDeviceBackup() {
+    setSavingBackup(true);
+    setBackupNotice('');
+    try {
+      const result = await saveBackupFile(state);
+      if (result === 'android') {
+        setBackupNotice('Choose where to keep the file — Drive, an SD card or a computer.');
+      } else if (result === 'saved' || result === 'download') {
+        setBackupNotice('Backup saved. Keep it somewhere other than this phone.');
+      }
+    } catch {
+      setBackupNotice('Could not save a backup file. Try again from Settings.');
+    } finally {
+      setSavingBackup(false);
+    }
+  }
+
   const customerOf = (id: string) => state.customers.find((customer) => customer.id === id);
   const vehicleOf = (id: string) => state.vehicles.find((vehicle) => vehicle.id === id);
 
@@ -44,6 +67,22 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
         })}
         actions={<Button onClick={() => navigate('jobs')}>Open work orders</Button>}
       />
+
+      {offDevice.state === 'ok' ? null : (
+        <section className="backup-alert" role="status">
+          <div>
+            <strong>This phone holds the only copy of the shop</strong>
+            <span>
+              {offDevice.summary} Save a copy to Google Drive, iCloud or a computer so a lost or
+              wiped phone does not take the records with it.
+            </span>
+            {backupNotice ? <span className="backup-alert-note">{backupNotice}</span> : null}
+          </div>
+          <Button onClick={() => void saveOffDeviceBackup()} disabled={savingBackup}>
+            {savingBackup ? 'Saving…' : 'Save backup'}
+          </Button>
+        </section>
+      )}
 
       <div className="stats">
         <Stat

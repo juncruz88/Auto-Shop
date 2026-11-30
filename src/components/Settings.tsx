@@ -13,6 +13,7 @@ import {
   type ExternalBackupStatus,
   type LocalBackupSummary,
 } from '../lib/localBackups';
+import { useBackupHealth } from '../lib/useBackupHealth';
 import { Button, Field, Modal, PageHeader } from './ui';
 
 const MAX_BACKUP_BYTES = 10 * 1024 * 1024;
@@ -37,6 +38,7 @@ function formatSavedAt(value: string): string {
 
 export default function Settings() {
   const { state, dispatch } = useShop();
+  const offDevice = useBackupHealth();
   const [shopName, setShopName] = useState(state.settings.shopName);
   const [currency, setCurrency] = useState(state.settings.currency);
   const [notice, setNotice] = useState('');
@@ -282,6 +284,16 @@ export default function Settings() {
           Downloads, an SD card or cloud storage — and the same file moves between the browser,
           the single-file app, iPhone and the Android app.
         </p>
+        <div className={`backup-health ${offDevice.state === 'ok' ? 'ok' : 'due'}`}>
+          <span className="cell-sub">Copy off this phone</span>
+          <strong>{offDevice.summary}</strong>
+          {offDevice.state === 'ok' ? null : (
+            <span className="backup-health-hint">
+              Save the file to Google Drive, iCloud, an SD card or a computer — somewhere a lost
+              phone cannot take with it.
+            </span>
+          )}
+        </div>
         <div className="settings-actions">
           <Button onClick={downloadBackup}>Download backup</Button>
           <Button variant="secondary" onClick={() => fileRef.current?.click()}>

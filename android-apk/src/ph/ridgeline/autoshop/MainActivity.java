@@ -278,6 +278,7 @@ public class MainActivity extends Activity {
                         out.flush();
                     }
                     toast("Backup saved");
+                    notifyBackupSaved();
                 } catch (Exception error) {
                     toast("Could not save the backup");
                 }
@@ -326,6 +327,15 @@ public class MainActivity extends Activity {
             pendingFileChooser.onReceiveValue(results);
             pendingFileChooser = null;
         }
+    }
+
+    /** The file picker finishes after the JS call returns, so confirm the save from here. */
+    private void notifyBackupSaved() {
+        if (webView == null) return;
+        webView.post(() -> webView.evaluateJavascript(
+                "window.dispatchEvent(new Event('android-backup-saved'))",
+                null
+        ));
     }
 
     private void notifyAutoBackupsChanged() {

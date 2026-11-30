@@ -1,5 +1,6 @@
 import type { AppState, ShopSettings } from '../types';
 import { readBackup } from './backup';
+import { markOffDeviceSave } from './backupHealth';
 
 const DB_NAME = 'ridgeline-autoshop';
 const STORE_NAME = 'local-backups';
@@ -303,6 +304,8 @@ export async function saveLocalBackup(state: AppState): Promise<LocalBackupSaveR
       external = 'failed';
       externalError = 'Could not write to the backup folder.';
     }
+    // A folder on Drive, an SD card or a USB disk is a real off-device copy.
+    if (external === 'saved') markOffDeviceSave();
   }
 
   if (storage === 'app') await saveIndexedDb(record);

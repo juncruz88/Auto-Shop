@@ -14,6 +14,7 @@ import type {
   Vehicle,
 } from '../types';
 import { CURRENCIES, addDays, jobTotals, plural, today, uid } from './format';
+import { markOffDeviceSave } from './backupHealth';
 
 declare global {
   interface Window {
@@ -559,6 +560,7 @@ export async function saveBackupFile(state: AppState): Promise<SaveResult> {
       const writable = await handle.createWritable();
       await writable.write(json);
       await writable.close();
+      markOffDeviceSave();
       return 'saved';
     } catch (error) {
       const name = error instanceof Error ? error.name : '';
@@ -582,5 +584,6 @@ export async function saveBackupFile(state: AppState): Promise<SaveResult> {
   if (href.startsWith('blob:')) {
     window.setTimeout(() => URL.revokeObjectURL(href), 2000);
   }
+  markOffDeviceSave();
   return 'download';
 }
