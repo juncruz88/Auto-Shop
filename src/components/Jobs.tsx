@@ -155,6 +155,8 @@ export default function Jobs() {
                       <td className="right amount">
                         {pay.balance > 0 ? (
                           money(pay.balance)
+                        ) : pay.credit > 0 ? (
+                          <span className="credit">{money(pay.credit)} credit</span>
                         ) : (
                           <span className="muted">Settled</span>
                         )}
@@ -183,6 +185,10 @@ export default function Jobs() {
                               onClick={() => setPaying(job)}
                             >
                               Record payment
+                            </Button>
+                          ) : pay.paid > 0 ? (
+                            <Button variant="ghost" size="sm" onClick={() => setPaying(job)}>
+                              Payments
                             </Button>
                           ) : null}
                           <Button variant="ghost" size="sm" onClick={() => setEditing(job)}>
@@ -241,7 +247,9 @@ export default function Jobs() {
                       <span className="row-sub">
                         {pay.balance > 0
                           ? `Balance ${money(pay.balance)} · paid ${money(pay.paid)}`
-                          : `Paid in full · ${money(pay.paid)}`}
+                          : pay.credit > 0
+                            ? `Paid in full · ${money(pay.paid)} · ${money(pay.credit)} credit`
+                            : `Paid in full · ${money(pay.paid)}`}
                       </span>
                     </div>
                     <div className="job-card-actions">
@@ -263,6 +271,10 @@ export default function Jobs() {
                       {pay.balance > 0 ? (
                         <Button variant="secondary" size="sm" onClick={() => setPaying(job)}>
                           Record payment
+                        </Button>
+                      ) : pay.paid > 0 ? (
+                        <Button variant="ghost" size="sm" onClick={() => setPaying(job)}>
+                          Payments
                         </Button>
                       ) : null}
                       <Button variant="ghost" size="sm" onClick={() => setEditing(job)}>

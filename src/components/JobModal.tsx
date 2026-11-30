@@ -343,7 +343,12 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
         {paymentTotals ? (
           <div className="section-actions">
             <span className="muted">
-              {money(paymentTotals.paid)} paid · {money(paymentTotals.balance)} due
+              {money(paymentTotals.paid)} paid ·{' '}
+              {paymentTotals.balance > 0
+                ? `${money(paymentTotals.balance)} due`
+                : paymentTotals.credit > 0
+                  ? `${money(paymentTotals.credit)} credit`
+                  : 'settled'}
             </span>
             {paymentTotals.balance > 0 ? (
               <Button variant="secondary" size="sm" onClick={() => setPaying(true)}>

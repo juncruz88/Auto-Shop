@@ -621,6 +621,11 @@ textarea {
   color: #b45309;
 }
 
+.credit {
+  color: #15803d;
+  font-weight: 600;
+}
+
 .chip-row {
   display: flex;
   flex-wrap: wrap;

@@ -34,8 +34,9 @@ export function jobPaymentTotals(job: Job, payments: Payment[], taxRate: number)
       .reduce((sum, payment) => sum + payment.amount, 0),
   );
   const balance = round2(total - paid);
+  const credit = balance < 0 ? round2(-balance) : 0;
   const status: PaymentStatus = paid <= 0 ? 'unpaid' : balance > 0 ? 'partial' : 'paid';
-  return { total, paid, balance, status };
+  return { total, paid, balance, credit, status };
 }
 
 export function collectionsOn(payments: Payment[], date: string) {

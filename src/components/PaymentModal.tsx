@@ -47,14 +47,18 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
 
   return (
     <Modal
-      title={`Payment · #${job.number}`}
+      title={`${totals.balance > 0 ? 'Payment' : 'Payments'} · #${job.number}`}
       subtitle={customer?.name ?? 'Customer'}
       onClose={onClose}
       size="md"
       footer={
         <>
           <span className="muted">
-            {totals.balance > 0 ? `${money(totals.balance)} still due` : 'Balance settled'}
+            {totals.balance > 0
+              ? `${money(totals.balance)} still due`
+              : totals.credit > 0
+                ? `Balance settled · ${money(totals.credit)} credit`
+                : 'Balance settled'}
           </span>
           <div className="foot-actions">
             <Button variant="ghost" onClick={onClose}>
@@ -77,8 +81,10 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
           <strong>{money(totals.paid)}</strong>
         </div>
         <div>
-          <span className="cell-sub">Balance</span>
-          <strong>{money(totals.balance)}</strong>
+          <span className="cell-sub">{totals.credit > 0 ? 'Credit' : 'Balance'}</span>
+          <strong className={totals.credit > 0 ? 'credit' : undefined}>
+            {money(Math.abs(totals.balance))}
+          </strong>
         </div>
       </div>
 
