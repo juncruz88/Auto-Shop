@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useShop } from '../store';
 import type { Job, PaymentMethod } from '../types';
-import { prettyDate, today, uid } from '../lib/format';
+import { plural, prettyDate, today, uid } from '../lib/format';
 import {
   PAYMENT_METHODS,
   PAYMENT_METHOD_LABEL,
@@ -161,7 +161,7 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
 
         <div className="section-head">
           <h3>Recorded payments</h3>
-          <span className="muted">{receipts.length} receipts</span>
+          <span className="muted">{plural(receipts.length, 'receipt')}</span>
         </div>
 
         {receipts.length === 0 ? (
