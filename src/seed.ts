@@ -318,6 +318,7 @@ export function seedState(): AppState {
     jobs,
     payments,
     creditMoves: [],
+    dayCloses: [],
     appointments,
     settings: { shopName: 'Ridgeline Auto Service', currency: 'PHP' },
     nextJobNumber: 1045,

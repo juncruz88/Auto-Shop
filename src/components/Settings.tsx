@@ -310,8 +310,8 @@ export default function Settings() {
           <span className="muted">JSON file</span>
         </div>
         <p className="muted settings-copy">
-          A backup holds customers, vehicles, work orders, inventory, the schedule and shop
-          settings. You choose where it is saved — on Android the system dialog can write to
+          A backup holds customers, vehicles, work orders, inventory, the schedule, closed cash-up
+          days and shop settings. You choose where it is saved — on Android the system dialog can write to
           Downloads, an SD card or cloud storage — and the same file moves between the browser,
           the single-file app, iPhone and the Android app.
         </p>

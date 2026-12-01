@@ -1896,6 +1896,70 @@ textarea {
   }
 }
 
+/* ---------- Cash-up ---------- */
+
+.cash-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cash-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cash-figure {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fbfcfd;
+}
+
+.cash-figure strong {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+.cash-figure.ok strong {
+  color: #15803d;
+}
+
+.cash-figure.over strong {
+  color: #b45309;
+}
+
+.cash-figure.short strong {
+  color: #b42318;
+}
+
+.cash-note {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fbfcfd;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cash-locked-note {
+  margin: -6px 0 14px;
+}
+
+@media (max-width: 520px) {
+  .cash-figures {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* ---------- Screen lock ---------- */
 
 .lock-screen {

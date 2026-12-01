@@ -10,6 +10,7 @@ import {
   paymentDeleteShortfall,
   paymentsForJob,
 } from '../lib/payments';
+import { isDayClosed } from '../lib/cashUp';
 import { Button, Field, Modal } from './ui';
 import CreditModal, { type CreditMode } from './CreditModal';
 
@@ -31,12 +32,14 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
   const [date, setDate] = useState(today());
   const [moving, setMoving] = useState<CreditMode | null>(null);
 
+  const closedDay = isDayClosed(state.dayCloses, date);
+
   const parsed = Number(amount);
   const valid = Number.isFinite(parsed) && parsed > 0;
   const overpay = valid && parsed - totals.balance > 0.004;
 
   function save() {
-    if (!valid) return;
+    if (!valid || closedDay) return;
     dispatch({
       type: 'payment/add',
       payment: {
@@ -72,7 +75,7 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
               <Button variant="ghost" onClick={onClose}>
                 Cancel
               </Button>
-              <Button onClick={save} disabled={!valid}>
+              <Button onClick={save} disabled={!valid || closedDay}>
                 Record payment
               </Button>
             </div>
@@ -152,6 +155,13 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
           </Field>
         </div>
 
+        {closedDay ? (
+          <p className="form-error" role="alert">
+            {prettyDate(date)} is closed in Cash-up. Reopen the day there to record a payment on
+            it, or pick another date.
+          </p>
+        ) : null}
+
         {overpay ? (
           <p className="muted">
             That is more than the {money(Math.max(0, totals.balance))} balance. The extra is kept as
@@ -181,6 +191,12 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
                 <button
                   className="icon-btn small"
                   aria-label={`Delete payment of ${money(payment.amount)}`}
+                  disabled={isDayClosed(state.dayCloses, payment.date)}
+                  title={
+                    isDayClosed(state.dayCloses, payment.date)
+                      ? 'This day is closed. Reopen it in Cash-up to change receipts.'
+                      : undefined
+                  }
                   onClick={() => {
                     const uncovered = paymentDeleteShortfall(
                       job,
@@ -241,6 +257,12 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
                       <button
                         className="icon-btn small"
                         aria-label={`Undo credit move of ${money(move.amount)}`}
+                        disabled={isDayClosed(state.dayCloses, move.date)}
+                        title={
+                          isDayClosed(state.dayCloses, move.date)
+                            ? 'This day is closed. Reopen it in Cash-up to change refunds.'
+                            : undefined
+                        }
                         onClick={() => {
                           if (
                             window.confirm(

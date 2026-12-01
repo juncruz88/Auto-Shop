@@ -7,6 +7,7 @@ export type TabId =
   | 'dashboard'
   | 'jobs'
   | 'payments'
+  | 'cashup'
   | 'customers'
   | 'inventory'
   | 'schedule'
@@ -113,6 +114,27 @@ export interface Appointment {
   notes: string;
 }
 
+/**
+ * A trading day counted and locked. The expected totals are kept as they were at
+ * closing time, so later corrections elsewhere cannot rewrite the cash-up.
+ */
+export interface DayClose {
+  id: ID;
+  /** Trading day closed, `YYYY-MM-DD`. */
+  date: string;
+  /** Cash counted in the drawer. */
+  countedCash: number;
+  expectedCash: number;
+  expectedGcash: number;
+  expectedMaya: number;
+  expectedBank: number;
+  expectedTotal: number;
+  /** Counted cash minus expected cash. Positive is over, negative is short. */
+  variance: number;
+  note: string;
+  closedAt: string;
+}
+
 export interface AppState {
   customers: Customer[];
   vehicles: Vehicle[];
@@ -120,6 +142,7 @@ export interface AppState {
   jobs: Job[];
   payments: Payment[];
   creditMoves: CreditMove[];
+  dayCloses: DayClose[];
   appointments: Appointment[];
   settings: ShopSettings;
   nextJobNumber: number;

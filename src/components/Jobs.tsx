@@ -10,6 +10,7 @@ import {
   vehicleName,
 } from '../lib/format';
 import { jobPaymentTotals, type PaymentStatus } from '../lib/payments';
+import { jobClosedDay } from '../lib/cashUp';
 import { Badge, Button, Empty, PageHeader } from './ui';
 import JobModal from './JobModal';
 import PaymentModal from './PaymentModal';
@@ -31,6 +32,19 @@ export default function Jobs() {
   const [editing, setEditing] = useState<Job | null>(null);
   const [creating, setCreating] = useState(false);
   const [paying, setPaying] = useState<Job | null>(null);
+
+  function deleteJob(job: Job) {
+    const closed = jobClosedDay(job.id, state.payments, state.creditMoves, state.dayCloses);
+    if (closed) {
+      window.alert(
+        `Work order #${job.number} has money recorded on ${prettyDate(closed)}, which is closed in Cash-up. Reopen that day before deleting the work order.`,
+      );
+      return;
+    }
+    if (window.confirm(`Delete work order #${job.number}?`)) {
+      dispatch({ type: 'job/delete', id: job.id });
+    }
+  }
 
   const search = query.trim().toLowerCase();
   const jobs = [...state.jobs]
@@ -197,11 +211,7 @@ export default function Jobs() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => {
-                              if (window.confirm(`Delete work order #${job.number}?`)) {
-                                dispatch({ type: 'job/delete', id: job.id });
-                              }
-                            }}
+                            onClick={() => deleteJob(job)}
                           >
                             Delete
                           </Button>
@@ -283,11 +293,7 @@ export default function Jobs() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => {
-                          if (window.confirm(`Delete work order #${job.number}?`)) {
-                            dispatch({ type: 'job/delete', id: job.id });
-                          }
-                        }}
+                        onClick={() => deleteJob(job)}
                       >
                         Delete
                       </Button>

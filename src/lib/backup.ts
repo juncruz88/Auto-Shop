@@ -5,6 +5,7 @@ import type {
   CatalogItem,
   CreditMove,
   Customer,
+  DayClose,
   Job,
   JobStatus,
   LineItem,
@@ -406,6 +407,45 @@ function appointmentsFrom(
   return { items, skipped };
 }
 
+function dayClosesFrom(input: unknown[]): { items: DayClose[]; skipped: number } {
+  const seen = new Set<string>();
+  const items: DayClose[] = [];
+  let skipped = 0;
+  for (const entry of input) {
+    if (!isObject(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const date = dateOr(entry.date, '');
+    if (!date || seen.has(date)) {
+      skipped += 1;
+      continue;
+    }
+    seen.add(date);
+    const countedCash = Math.round(clampNumber(entry.countedCash, 0, 0, MAX_PRICE) * 100) / 100;
+    const expectedCash = Math.round(clampNumber(entry.expectedCash, 0, 0, MAX_PRICE) * 100) / 100;
+    items.push({
+      id: cleanText(entry.id, 64) || uid(),
+      date,
+      countedCash,
+      expectedCash,
+      expectedGcash:
+        Math.round(clampNumber(entry.expectedGcash, 0, 0, MAX_PRICE) * 100) / 100,
+      expectedMaya:
+        Math.round(clampNumber(entry.expectedMaya, 0, 0, MAX_PRICE) * 100) / 100,
+      expectedBank:
+        Math.round(clampNumber(entry.expectedBank, 0, 0, MAX_PRICE) * 100) / 100,
+      expectedTotal:
+        Math.round(clampNumber(entry.expectedTotal, 0, -MAX_PRICE, MAX_PRICE) * 100) / 100,
+      // Recompute the difference so a restored file cannot carry a false one.
+      variance: Math.round((countedCash - expectedCash) * 100) / 100,
+      note: cleanText(entry.note, 300),
+      closedAt: isoOr(entry.closedAt),
+    });
+  }
+  return { items, skipped };
+}
+
 function settingsFrom(value: unknown, fallback: ShopSettings): ShopSettings {
   const entry = isObject(value) ? value : {};
   return {
@@ -476,6 +516,9 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
     customerIds,
     vehicleMap,
   );
+  const dayCloses = dayClosesFrom(
+    Array.isArray(candidate.dayCloses) ? (candidate.dayCloses as unknown[]) : [],
+  );
 
   const notes: string[] = [];
   if (customers.skipped) notes.push(`${plural(customers.skipped, 'customer')} skipped`);
@@ -485,6 +528,7 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
   if (payments.skipped) notes.push(`${plural(payments.skipped, 'payment')} skipped`);
   if (moves.skipped) notes.push(`${plural(moves.skipped, 'credit movement')} skipped`);
   if (appointments.skipped) notes.push(`${plural(appointments.skipped, 'appointment')} skipped`);
+  if (dayCloses.skipped) notes.push(`${plural(dayCloses.skipped, 'closed day')} skipped`);
 
   const jobsList = jobs.items;
   const highestJob = jobsList.reduce((highest, job) => Math.max(highest, job.number), 1000);
@@ -498,6 +542,7 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
       jobs: jobsList,
       payments: [...migrated, ...payments.items],
       creditMoves: moves.items,
+      dayCloses: dayCloses.items,
       appointments: appointments.items,
       settings: settingsFrom(candidate.settings, fallback),
       taxRate,

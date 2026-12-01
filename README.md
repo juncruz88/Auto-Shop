@@ -48,6 +48,12 @@ npm test
 
 Runs the backup-normalisation, startup-recovery, local-backup and release-tag parser tests with Vitest. The same command runs in CI before either build job.
 
+## End-of-day cash-up
+
+The **Cash-up** tab counts the drawer and closes the trading day. Enter the cash you counted; the page compares it with the expected cash for that date and shows the GCash, Maya and bank totals from the day's receipts (and refunds). A difference needs a note before the day can be locked, which keeps the reason next to the number. Locking stores the expected totals as they were at that moment, so the cash-up always matches what was counted.
+
+A closed day is frozen: receipts and refunds dated that day cannot be added, edited or deleted, and a work order holding money from that day cannot be deleted until the day is reopened. Reopening asks for the word `REOPEN` and removes the close record, so reopen deliberately and take a fresh count before locking again.
+
 ## Automatic backups
 
 On Android, every automatic snapshot is also written to `Downloads/Ridgeline Auto Shop` and the newest 10 are kept. These files are outside the app's private data, so they remain after clearing the app's storage; the Settings page lists them for restore. Android 10 and newer uses MediaStore and needs no storage permission. Android 6–9 asks for the legacy storage permission the first time it saves to shared Downloads and falls back to IndexedDB if permission is denied.

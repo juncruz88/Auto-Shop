@@ -15,8 +15,9 @@ import type {
   Appointment,
   ApptStatus,
   CatalogItem,
-  CreditMove,
+    CreditMove,
   Customer,
+  DayClose,
   ID,
   Job,
   JobStatus,
@@ -27,6 +28,7 @@ import type {
 import { seedState } from './seed';
 import { formatMoney } from './lib/format';
 import { jobPaymentTotals, paymentDeleteShortfall } from './lib/payments';
+import { jobClosedDay } from './lib/cashUp';
 import {
   AUTO_BACKUP_INTERVAL_MS,
   ensureLocalBackup,
@@ -47,6 +49,8 @@ export type Action =
   | { type: 'payment/delete'; id: ID }
   | { type: 'credit/move'; move: CreditMove }
   | { type: 'credit/delete'; id: ID }
+  | { type: 'day/close'; close: DayClose }
+  | { type: 'day/reopen'; date: string }
   | { type: 'item/save'; item: CatalogItem }
   | { type: 'item/delete'; id: ID }
   | { type: 'item/adjustStock'; id: ID; delta: number }
@@ -85,6 +89,10 @@ function applyStock(items: CatalogItem[], before?: Job, after?: Job): CatalogIte
 }
 
 export function reducer(state: AppState, action: Action): AppState {
+  // A closed day's money is frozen until the day is reopened in Cash-up.
+  const closedDay = (date: string) =>
+    state.dayCloses.some((close) => close.date === date);
+
   switch (action.type) {
     case 'customer/save': {
       const exists = state.customers.some((c) => c.id === action.customer.id);
@@ -146,6 +154,8 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'job/delete': {
       const job = state.jobs.find((j) => j.id === action.id);
       if (!job) return state;
+      // The delete also removes receipts, so a closed day cannot lose money to it.
+      if (jobClosedDay(job.id, state.payments, state.creditMoves, state.dayCloses)) return state;
       return {
         ...state,
         jobs: state.jobs.filter((j) => j.id !== action.id),
@@ -165,6 +175,7 @@ export function reducer(state: AppState, action: Action): AppState {
 
     case 'payment/add':
       if (!state.jobs.some((job) => job.id === action.payment.jobId)) return state;
+      if (closedDay(action.payment.date)) return state;
       return {
         ...state,
         payments: [action.payment, ...state.payments],
@@ -173,6 +184,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'payment/delete': {
       const payment = state.payments.find((entry) => entry.id === action.id);
       if (!payment) return state;
+      if (closedDay(payment.date)) return state;
       const job = state.jobs.find((entry) => entry.id === payment.jobId);
       // A receipt that already paid for credit moved elsewhere has to stay, or
       // the job would end up owing more than its total.
@@ -190,6 +202,7 @@ export function reducer(state: AppState, action: Action): AppState {
 
     case 'credit/move': {
       const move = action.move;
+      if (closedDay(move.date)) return state;
       const fromJob = state.jobs.find((job) => job.id === move.fromJobId);
       const amount = Math.round(move.amount * 100) / 100;
       if (!fromJob || !Number.isFinite(amount) || amount <= 0) return state;
@@ -208,10 +221,26 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, creditMoves: [{ ...move, amount }, ...state.creditMoves] };
     }
 
-    case 'credit/delete':
+    case 'credit/delete': {
+      const move = state.creditMoves.find((entry) => entry.id === action.id);
+      if (!move || closedDay(move.date)) return state;
       return {
         ...state,
-        creditMoves: state.creditMoves.filter((move) => move.id !== action.id),
+        creditMoves: state.creditMoves.filter((entry) => entry.id !== action.id),
+      };
+    }
+
+    case 'day/close': {
+      const { close } = action;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(close.date)) return state;
+      if (closedDay(close.date)) return state;
+      return { ...state, dayCloses: [close, ...state.dayCloses] };
+    }
+
+    case 'day/reopen':
+      return {
+        ...state,
+        dayCloses: state.dayCloses.filter((close) => close.date !== action.date),
       };
 
     case 'item/save': {

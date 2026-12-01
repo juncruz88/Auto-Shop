@@ -8,12 +8,14 @@ import {
   jobPaymentTotals,
   paymentDeleteShortfall,
 } from '../lib/payments';
-import { Button, Empty, PageHeader, Stat } from './ui';
+import { isDayClosed } from '../lib/cashUp';
+import { Badge, Button, Empty, PageHeader, Stat } from './ui';
 
 export default function Payments() {
   const { state, dispatch, money } = useShop();
   const [date, setDate] = useState(today());
 
+  const closed = isDayClosed(state.dayCloses, date);
   const summary = collectionsOn(state.payments, date, state.creditMoves);
   const days = collectionDays(state.payments, state.creditMoves).slice(0, 8);
   const refunds = state.creditMoves.filter((move) => move.kind === 'refund');
@@ -92,9 +94,12 @@ export default function Payments() {
         <section className="card">
           <div className="card-head">
             <h2>By payment method</h2>
-            <span className="muted">
-              {prettyDate(date)}
-              {summary.refundCount > 0 ? ` · ${money(summary.refundTotal)} refunded` : ''}
+            <span className="section-actions">
+              <span className="muted">
+                {prettyDate(date)}
+                {summary.refundCount > 0 ? ` · ${money(summary.refundTotal)} refunded` : ''}
+              </span>
+              {closed ? <Badge tone="green">Day closed</Badge> : null}
             </span>
           </div>
           <div className="table-wrap">
@@ -151,6 +156,7 @@ export default function Payments() {
                       <span className="row-sub">
                         {plural(day.count, 'receipt')}
                         {day.refunds > 0 ? ` · ${plural(day.refunds, 'refund')}` : ''}
+                        {isDayClosed(state.dayCloses, day.date) ? ' · closed' : ''}
                       </span>
                     </span>
                     <span className="row-side">
@@ -169,6 +175,11 @@ export default function Payments() {
           <h2>Receipts and refunds on {prettyDate(date)}</h2>
           <span className="muted">{money(summary.total)}</span>
         </div>
+        {closed ? (
+          <p className="muted cash-locked-note">
+            This day is closed in Cash-up. Reopen it there to add, edit or delete receipts.
+          </p>
+        ) : null}
         {summary.receipts.length === 0 && summary.refunds.length === 0 ? (
           <Empty
             title="No payments on this date"
@@ -197,6 +208,12 @@ export default function Payments() {
                     <Button
                       variant="ghost"
                       size="sm"
+                      disabled={closed}
+                      title={
+                        closed
+                          ? 'This day is closed. Reopen it in Cash-up to change receipts.'
+                          : undefined
+                      }
                       onClick={() => {
                         if (job) {
                           const uncovered = paymentDeleteShortfall(

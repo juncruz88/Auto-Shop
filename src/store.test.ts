@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { reducer } from './store';
-import type { AppState, CreditMove, Job, Payment } from './types';
+import type { AppState, CreditMove, DayClose, Job, Payment } from './types';
 import { jobPaymentTotals } from './lib/payments';
 
 const job = (id: string, number: number, price: number): Job => ({
@@ -43,7 +43,25 @@ const move = (
   ...extra,
 });
 
-function shopState(payments: Payment[], creditMoves: CreditMove[]): AppState {
+const close = (date: string, countedCash = 100, expectedCash = 100): DayClose => ({
+  id: `close-${date}`,
+  date,
+  countedCash,
+  expectedCash,
+  expectedGcash: 0,
+  expectedMaya: 0,
+  expectedBank: 0,
+  expectedTotal: expectedCash,
+  variance: countedCash - expectedCash,
+  note: '',
+  closedAt: `${date}T20:00:00.000Z`,
+});
+
+function shopState(
+  payments: Payment[],
+  creditMoves: CreditMove[],
+  dayCloses: DayClose[] = [],
+): AppState {
   return {
     customers: [],
     vehicles: [],
@@ -51,6 +69,7 @@ function shopState(payments: Payment[], creditMoves: CreditMove[]): AppState {
     jobs: [job('a', 1044, 100), job('b', 1041, 80)],
     payments,
     creditMoves,
+    dayCloses,
     appointments: [],
     settings: { shopName: 'Ridgeline Auto Service', currency: 'PHP' },
     nextJobNumber: 1045,
@@ -114,5 +133,76 @@ describe('payment/delete', () => {
       balance: 70,
       status: 'partial',
     });
+  });
+});
+
+describe('closed days', () => {
+  const closed = close('2026-01-02');
+  const payments = [payment('p1', 'a', 100, '2026-01-02')];
+  const state = shopState(payments, [], [closed]);
+
+  it('records a close once and refuses a second close of the same day', () => {
+    const open = shopState(payments, []);
+    const next = reducer(open, { type: 'day/close', close: closed });
+
+    expect(next.dayCloses).toEqual([closed]);
+    expect(reducer(next, { type: 'day/close', close: close('2026-01-02', 90, 100) })).toBe(next);
+  });
+
+  it('ignores a close with an impossible date', () => {
+    const open = shopState(payments, []);
+    expect(reducer(open, { type: 'day/close', close: close('not-a-date') })).toBe(open);
+  });
+
+  it('refuses a receipt dated inside a closed day', () => {
+    const next = reducer(state, { type: 'payment/add', payment: payment('p2', 'a', 50, '2026-01-02') });
+
+    expect(next).toBe(state);
+  });
+
+  it('accepts a receipt on a day that is still open', () => {
+    const next = reducer(state, {
+      type: 'payment/add',
+      payment: payment('p2', 'a', 50, '2026-01-06'),
+    });
+
+    expect(next.payments).toHaveLength(2);
+  });
+
+  it('refuses deleting a receipt from a closed day', () => {
+    expect(reducer(state, { type: 'payment/delete', id: 'p1' })).toBe(state);
+  });
+
+  it('refuses a refund dated inside a closed day', () => {
+    const withCredit = shopState([payment('p1', 'a', 120, '2026-01-02')], [], [closed]);
+    const next = reducer(withCredit, {
+      type: 'credit/move',
+      move: move('m2', 'a', 20, { kind: 'refund', method: 'cash', date: '2026-01-02' }),
+    });
+
+    expect(next).toBe(withCredit);
+  });
+
+  it('refuses undoing a refund dated inside a closed day', () => {
+    const refund = move('m1', 'a', 20, {
+      kind: 'refund',
+      method: 'cash',
+      date: '2026-01-02',
+    });
+    const withRefund = shopState([payment('p1', 'a', 120, '2026-01-02')], [refund], [closed]);
+
+    expect(reducer(withRefund, { type: 'credit/delete', id: 'm1' })).toBe(withRefund);
+  });
+
+  it('refuses deleting a work order that holds money from a closed day', () => {
+    expect(reducer(state, { type: 'job/delete', id: 'a' })).toBe(state);
+  });
+
+  it('allows the delete again once the day is reopened', () => {
+    const reopened = reducer(state, { type: 'day/reopen', date: '2026-01-02' });
+
+    expect(reopened.dayCloses).toHaveLength(0);
+    expect(reducer(reopened, { type: 'payment/delete', id: 'p1' }).payments).toHaveLength(0);
+    expect(reducer(reopened, { type: 'job/delete', id: 'a' }).jobs).toHaveLength(1);
   });
 });
