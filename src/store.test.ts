@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { reducer } from './store';
 import type { AppState, CreditMove, DayClose, Job, Payment } from './types';
 import { jobPaymentTotals } from './lib/payments';
+import { dayCloseOn, isDayClosed } from './lib/cashUp';
 
 const job = (id: string, number: number, price: number): Job => ({
   id,
@@ -201,8 +202,34 @@ describe('closed days', () => {
   it('allows the delete again once the day is reopened', () => {
     const reopened = reducer(state, { type: 'day/reopen', date: '2026-01-02' });
 
-    expect(reopened.dayCloses).toHaveLength(0);
+    expect(reopened.dayCloses).toHaveLength(1);
+    expect(reopened.dayCloses[0].reopenedAt).toBeTruthy();
+    expect(isDayClosed(reopened.dayCloses, '2026-01-02')).toBe(false);
     expect(reducer(reopened, { type: 'payment/delete', id: 'p1' }).payments).toHaveLength(0);
     expect(reducer(reopened, { type: 'job/delete', id: 'a' }).jobs).toHaveLength(1);
+  });
+
+  it('keeps the earlier counted cash and variance when a reopened day is locked again', () => {
+    const first = close('2026-01-02', 90, 100);
+    const firstState = shopState(payments, [], [first]);
+    const reopened = reducer(firstState, { type: 'day/reopen', date: '2026-01-02' });
+    const second = { ...close('2026-01-02', 98, 100), id: 'close-2' };
+    const relocked = reducer(reopened, { type: 'day/close', close: second });
+
+    expect(relocked.dayCloses).toHaveLength(2);
+    const original = relocked.dayCloses.find((entry) => entry.id === first.id);
+    expect(original).toMatchObject({ countedCash: 90, expectedCash: 100, variance: -10 });
+    expect(original?.reopenedAt).toBeTruthy();
+    expect(dayCloseOn(relocked.dayCloses, '2026-01-02')).toMatchObject({
+      id: 'close-2',
+      countedCash: 98,
+      variance: -2,
+    });
+    expect(
+      reducer(relocked, {
+        type: 'payment/add',
+        payment: payment('p2', 'a', 10, '2026-01-02'),
+      }),
+    ).toBe(relocked);
   });
 });

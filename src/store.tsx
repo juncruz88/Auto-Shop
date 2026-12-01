@@ -28,7 +28,7 @@ import type {
 import { seedState } from './seed';
 import { formatMoney } from './lib/format';
 import { jobPaymentTotals, paymentDeleteShortfall } from './lib/payments';
-import { jobClosedDay } from './lib/cashUp';
+import { dayCloseOn, isDayClosed, jobClosedDay } from './lib/cashUp';
 import {
   AUTO_BACKUP_INTERVAL_MS,
   ensureLocalBackup,
@@ -90,8 +90,7 @@ function applyStock(items: CatalogItem[], before?: Job, after?: Job): CatalogIte
 
 export function reducer(state: AppState, action: Action): AppState {
   // A closed day's money is frozen until the day is reopened in Cash-up.
-  const closedDay = (date: string) =>
-    state.dayCloses.some((close) => close.date === date);
+  const closedDay = (date: string) => isDayClosed(state.dayCloses, date);
 
   switch (action.type) {
     case 'customer/save': {
@@ -233,15 +232,22 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'day/close': {
       const { close } = action;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(close.date)) return state;
-      if (closedDay(close.date)) return state;
+      if (dayCloseOn(state.dayCloses, close.date)) return state;
       return { ...state, dayCloses: [close, ...state.dayCloses] };
     }
 
-    case 'day/reopen':
+    case 'day/reopen': {
+      const open = dayCloseOn(state.dayCloses, action.date);
+      if (!open) return state;
+      const reopenedAt = new Date().toISOString();
+      // The count and variance stay on record; only its lock is released.
       return {
         ...state,
-        dayCloses: state.dayCloses.filter((close) => close.date !== action.date),
+        dayCloses: state.dayCloses.map((close) =>
+          close.id === open.id ? { ...close, reopenedAt } : close,
+        ),
       };
+    }
 
     case 'item/save': {
       const exists = state.items.some((i) => i.id === action.item.id);

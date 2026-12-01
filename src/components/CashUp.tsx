@@ -27,7 +27,13 @@ export default function CashUp() {
 
   const expected = expectedForDay(state.payments, date, state.creditMoves);
   const closed = dayCloseOn(state.dayCloses, date);
-  const closes = [...state.dayCloses].sort((a, b) => b.date.localeCompare(a.date));
+  const earlierCounts = state.dayCloses.filter(
+    (entry) => entry.date === date && entry.reopenedAt,
+  );
+  const closes = [...state.dayCloses].sort(
+    (a, b) => b.date.localeCompare(a.date) || b.closedAt.localeCompare(a.closedAt),
+  );
+  const closedDayCount = new Set(state.dayCloses.map((entry) => entry.date)).size;
 
   const countedValue = counted.trim() === '' ? Number.NaN : Number(counted);
   const countedValid = Number.isFinite(countedValue) && countedValue >= 0;
@@ -143,6 +149,13 @@ export default function CashUp() {
               ) : (
                 <p className="muted">The drawer matched. No difference was recorded.</p>
               )}
+              {earlierCounts.map((entry) => (
+                <p className="muted" key={entry.id}>
+                  Earlier count: {money(entry.countedCash)} counted,{' '}
+                  {varianceLabel(entry.variance, money).toLowerCase()}, reopened{' '}
+                  {closedAtLabel(entry.reopenedAt!)}.
+                </p>
+              ))}
               <p className="muted">
                 Closed {closedAtLabel(closed.closedAt)}. Receipts and refunds dated this day can no
                 longer be added, edited or deleted until the day is reopened.
@@ -279,7 +292,7 @@ export default function CashUp() {
       <section className="card">
         <div className="card-head">
           <h2>Closed days</h2>
-          <span className="muted">{plural(closes.length, 'day')}</span>
+          <span className="muted">{plural(closedDayCount, 'day')}</span>
         </div>
         {closes.length === 0 ? (
           <Empty
@@ -297,7 +310,10 @@ export default function CashUp() {
                 >
                   <span className="row-main">
                     <span className="row-title">{prettyDate(entry.date)}</span>
-                    <span className="row-sub">{entry.note || 'No difference noted'}</span>
+                    <span className="row-sub">
+                      {entry.reopenedAt ? 'Reopened · ' : ''}
+                      {entry.note || 'No difference noted'}
+                    </span>
                   </span>
                   <span className="row-side">
                     <Badge tone={varianceTone(entry.variance) === 'ok' ? 'green' : 'amber'}>
@@ -328,8 +344,8 @@ export default function CashUp() {
           }}
         >
           <p className="muted">
-            The close record and its counted cash are removed. Lock the day again once you have
-            recounted.
+            The counted cash and variance stay on record as they were taken. Lock the day again
+            once you have recounted.
           </p>
         </TypedConfirm>
       ) : null}

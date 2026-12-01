@@ -52,13 +52,23 @@ export function varianceLabel(variance: number, money: (value: number) => string
   return `${money(Math.abs(variance))} ${tone}`;
 }
 
-/** The close recorded for one trading day, if it has been locked. */
+/**
+ * The close that currently locks one trading day. A reopened count is kept on
+ * record but no longer locks anything, so it is not returned here.
+ */
 export function dayCloseOn(closes: DayClose[], date: string): DayClose | undefined {
-  return closes.find((close) => close.date === date);
+  return closes.find((close) => close.date === date && !close.reopenedAt);
 }
 
 export function isDayClosed(closes: DayClose[], date: string): boolean {
-  return closes.some((close) => close.date === date);
+  return dayCloseOn(closes, date) !== undefined;
+}
+
+/** Every count recorded for a day, newest first, including reopened ones. */
+export function dayCloseHistory(closes: DayClose[], date: string): DayClose[] {
+  return closes
+    .filter((close) => close.date === date)
+    .sort((a, b) => b.closedAt.localeCompare(a.closedAt));
 }
 
 /**
@@ -105,7 +115,9 @@ export function jobClosedDay(
   creditMoves: CreditMove[],
   closes: DayClose[],
 ): string | null {
-  const locked = new Set(closes.map((close) => close.date));
+  const locked = new Set(
+    closes.filter((close) => !close.reopenedAt).map((close) => close.date),
+  );
   const payment = payments.find((entry) => entry.jobId === jobId && locked.has(entry.date));
   if (payment) return payment.date;
   const move = creditMoves.find(

@@ -417,15 +417,17 @@ function dayClosesFrom(input: unknown[]): { items: DayClose[]; skipped: number }
       continue;
     }
     const date = dateOr(entry.date, '');
-    if (!date || seen.has(date)) {
+    const id = cleanText(entry.id, 64) || uid();
+    // A reopened day keeps every count it has had, so only ids are unique.
+    if (!date || seen.has(id)) {
       skipped += 1;
       continue;
     }
-    seen.add(date);
+    seen.add(id);
     const countedCash = Math.round(clampNumber(entry.countedCash, 0, 0, MAX_PRICE) * 100) / 100;
     const expectedCash = Math.round(clampNumber(entry.expectedCash, 0, 0, MAX_PRICE) * 100) / 100;
     items.push({
-      id: cleanText(entry.id, 64) || uid(),
+      id,
       date,
       countedCash,
       expectedCash,
@@ -441,6 +443,9 @@ function dayClosesFrom(input: unknown[]): { items: DayClose[]; skipped: number }
       variance: Math.round((countedCash - expectedCash) * 100) / 100,
       note: cleanText(entry.note, 300),
       closedAt: isoOr(entry.closedAt),
+      ...(typeof entry.reopenedAt === 'string'
+        ? { reopenedAt: isoOr(entry.reopenedAt) }
+        : {}),
     });
   }
   return { items, skipped };

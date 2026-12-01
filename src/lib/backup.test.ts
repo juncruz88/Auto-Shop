@@ -299,6 +299,52 @@ describe('readBackup', () => {
     expect(preview.state.payments[0].method).toBe('maya');
   });
 
+  it('keeps every count recorded for a reopened day', () => {
+    const raw = fixture();
+    (raw as Record<string, unknown>).dayCloses = [
+      {
+        id: 'dc-1',
+        date: '2026-02-03',
+        countedCash: 90,
+        expectedCash: 100,
+        expectedGcash: 0,
+        expectedMaya: 0,
+        expectedBank: 0,
+        expectedTotal: 100,
+        variance: -10,
+        note: 'First count',
+        closedAt: '2026-02-03T18:00:00.000Z',
+        reopenedAt: '2026-02-03T19:00:00.000Z',
+      },
+      {
+        id: 'dc-2',
+        date: '2026-02-03',
+        countedCash: 98,
+        expectedCash: 100,
+        expectedGcash: 0,
+        expectedMaya: 0,
+        expectedBank: 0,
+        expectedTotal: 100,
+        variance: 0,
+        note: 'Recount',
+        closedAt: '2026-02-03T20:00:00.000Z',
+      },
+    ];
+
+    const preview = readBackup(backup(raw), FALLBACK);
+
+    expect(preview.state.dayCloses).toHaveLength(2);
+    expect(preview.state.dayCloses[0]).toMatchObject({
+      id: 'dc-1',
+      countedCash: 90,
+      variance: -10,
+      note: 'First count',
+      reopenedAt: '2026-02-03T19:00:00.000Z',
+    });
+    expect(preview.state.dayCloses[1]).toMatchObject({ id: 'dc-2', countedCash: 98 });
+    expect(preview.state.dayCloses[1].reopenedAt).toBeUndefined();
+  });
+
   it('restores credit moves and skips ones that point nowhere', () => {
     const raw = fixture();
     raw.jobs.push({ ...raw.jobs[0], id: 'job-2', number: 1007, items: [] } as never);

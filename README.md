@@ -52,7 +52,7 @@ Runs the backup-normalisation, startup-recovery, local-backup and release-tag pa
 
 The **Cash-up** tab counts the drawer and closes the trading day. Enter the cash you counted; the page compares it with the expected cash for that date and shows the GCash, Maya and bank totals from the day's receipts (and refunds). A difference needs a note before the day can be locked, which keeps the reason next to the number. Locking stores the expected totals as they were at that moment, so the cash-up always matches what was counted.
 
-A closed day is frozen: receipts and refunds dated that day cannot be added, edited or deleted, and a work order holding money from that day cannot be deleted until the day is reopened. Reopening asks for the word `REOPEN` and removes the close record, so reopen deliberately and take a fresh count before locking again.
+A closed day is frozen: receipts and refunds dated that day cannot be added, edited or deleted, and a work order holding money from that day cannot be deleted until the day is reopened. Reopening asks for the word `REOPEN` and releases the lock, but keeps the count, variance and note on record. Locking the day again adds a fresh count beside the earlier ones, so the history still shows what was originally counted.
 
 ## Automatic backups
 

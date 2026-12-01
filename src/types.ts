@@ -133,6 +133,8 @@ export interface DayClose {
   variance: number;
   note: string;
   closedAt: string;
+  /** Set when the day was reopened. The count stays on record as it was taken. */
+  reopenedAt?: string;
 }
 
 export interface AppState {

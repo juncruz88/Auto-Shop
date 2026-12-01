@@ -3,6 +3,7 @@ import type { CreditMove, DayClose, Payment } from '../types';
 import {
   buildDayClose,
   cashVariance,
+  dayCloseHistory,
   dayCloseOn,
   expectedForDay,
   isDayClosed,
@@ -184,5 +185,38 @@ describe('closed days', () => {
 
   it('blocks the delete when a refund on a closed day came from the job', () => {
     expect(jobClosedDay('job-1', [], [refund(50, 'cash')], closes)).toBe('2026-02-03');
+  });
+
+  it('ignores a reopened count when deciding whether a day is locked', () => {
+    const reopened = {
+      ...close('2026-02-03', 1000, 990),
+      reopenedAt: '2026-02-03T21:00:00.000Z',
+    };
+
+    expect(dayCloseOn([reopened], '2026-02-03')).toBeUndefined();
+    expect(isDayClosed([reopened], '2026-02-03')).toBe(false);
+    expect(
+      jobClosedDay('job-1', [payment('p1', 990, 'cash')], [], [reopened]),
+    ).toBeNull();
+  });
+
+  it('lists every count for a day, newest first', () => {
+    const first = {
+      ...close('2026-02-03', 90, 100),
+      id: 'first',
+      closedAt: '2026-02-03T18:00:00.000Z',
+      reopenedAt: '2026-02-03T19:00:00.000Z',
+    };
+    const second = {
+      ...close('2026-02-03', 98, 100),
+      id: 'second',
+      closedAt: '2026-02-03T20:00:00.000Z',
+    };
+
+    expect(dayCloseHistory([first, second], '2026-02-03').map((entry) => entry.id)).toEqual([
+      'second',
+      'first',
+    ]);
+    expect(dayCloseHistory([first, second], '2026-02-04')).toEqual([]);
   });
 });
