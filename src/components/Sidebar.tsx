@@ -55,15 +55,15 @@ const ICONS: Record<TabId, JSX.Element> = {
   ),
 };
 
-const NAV: { id: TabId; label: string }[] = [
-  { id: 'dashboard', label: 'Overview' },
-  { id: 'jobs', label: 'Work orders' },
-  { id: 'payments', label: 'Collections' },
-  { id: 'cashup', label: 'Cash-up' },
-  { id: 'customers', label: 'Customers' },
-  { id: 'inventory', label: 'Inventory' },
-  { id: 'schedule', label: 'Schedule' },
-  { id: 'settings', label: 'Shop' },
+const NAV: { id: TabId; label: string; short: string }[] = [
+  { id: 'dashboard', label: 'Overview', short: 'Home' },
+  { id: 'jobs', label: 'Work orders', short: 'Jobs' },
+  { id: 'payments', label: 'Collections', short: 'Payments' },
+  { id: 'cashup', label: 'Cash-up', short: 'Cash-up' },
+  { id: 'customers', label: 'Customers', short: 'Clients' },
+  { id: 'inventory', label: 'Inventory', short: 'Stock' },
+  { id: 'schedule', label: 'Schedule', short: 'Schedule' },
+  { id: 'settings', label: 'Shop', short: 'Shop' },
 ];
 
 export default function Sidebar({
@@ -93,6 +93,7 @@ export default function Sidebar({
             key={item.id}
             className={`nav-item${tab === item.id ? ' active' : ''}`}
             onClick={() => onChange(item.id)}
+            aria-label={item.label}
             aria-current={tab === item.id ? 'page' : undefined}
           >
             <svg
@@ -107,7 +108,10 @@ export default function Sidebar({
             >
               {ICONS[item.id]}
             </svg>
-            <span>{item.label}</span>
+            <span className="nav-label">{item.label}</span>
+            <span className="nav-short" aria-hidden="true">
+              {item.short}
+            </span>
             {item.id === 'jobs' && openJobs > 0 ? <em className="nav-count">{openJobs}</em> : null}
           </button>
         ))}

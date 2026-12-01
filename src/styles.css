@@ -114,6 +114,10 @@ textarea {
   gap: 4px;
 }
 
+.nav-short {
+  display: none;
+}
+
 .nav-item {
   display: flex;
   align-items: center;
@@ -1408,10 +1412,18 @@ textarea {
     justify-content: center;
     gap: 3px;
     padding: 8px 1px 6px;
-    font-size: 10px;
+    font-size: 9px;
     line-height: 1.2;
     text-align: center;
     white-space: nowrap;
+  }
+
+  .nav-label {
+    display: none;
+  }
+
+  .nav-short {
+    display: inline;
   }
 
   .nav-icon {
