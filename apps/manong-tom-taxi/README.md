@@ -27,11 +27,31 @@ Version with `MANONG_VERSION_NAME` and `MANONG_VERSION_CODE`:
 MANONG_VERSION_NAME=1.0.1 MANONG_VERSION_CODE=1000001 npm run build:apk:manongtom
 ```
 
-The APK is debug-signed with `android-apk/debug.keystore` for sideloading. It
-needs the Android SDK build-tools 34.0.0 and platform 34 (see the error the
-script prints for the install command). The WebView only intercepts
-`app.local`; Supabase and the CDN stay on the network, so sign-in and sync need
-internet. Local records still work offline.
+By default the APK is debug-signed with `android-apk/debug.keystore` for
+sideloading. It needs the Android SDK build-tools 34.0.0 and platform 34 (see
+the error the script prints for the install command).
+
+To sign a build you share or update, point the script at a release key kept
+outside the repository. The release keystore and passwords are read from the
+environment, never from a committed file:
+
+```bash
+MANONG_KEYSTORE=/secure/manongtom-release.jks \
+MANONG_KEY_ALIAS=manongtom \
+MANONG_KEYSTORE_PASSWORD='your-store-password' \
+MANONG_KEY_PASSWORD='your-key-password' \
+  npm run build:apk:manongtom
+```
+
+`MANONG_KEY_PASSWORD` can be omitted when it matches the store password. Never
+commit the keystore or its passwords; the ignore rules cover new `.jks` and
+`.keystore` files.
+
+If you switch from the debug key to a release key, uninstall the debug build
+first, because Android rejects an update signed by a different key.
+
+The WebView only intercepts `app.local`; Supabase and the CDN stay on the
+network, so sign-in and sync need internet. Local records still work offline.
 
 The wrapper supplies what the page expects from a browser: `alert` and
 `confirm` appear as native dialogs (so Clear local data asks before wiping),

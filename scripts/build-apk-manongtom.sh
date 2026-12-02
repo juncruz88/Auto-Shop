@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Builds downloads/manong-tom-taxi.apk from the staged PWA. Independent of the
-# Ridgeline APK: its own package, label, icons and output file.
+# Ridgeline APK: its own package, label, icons and output file. Signs with the
+# debug keystore by default; set MANONG_KEYSTORE (plus alias and passwords) to
+# sign with a release key kept outside the repository.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -20,6 +22,30 @@ case "$VERSION_CODE" in
   ''|*[!0-9]*) echo "MANONG_VERSION_CODE must be a positive integer"; exit 1 ;;
 esac
 [ "$VERSION_CODE" -gt 0 ] || { echo "MANONG_VERSION_CODE must be a positive integer"; exit 1; }
+
+# Signing configuration. Passwords are read by apksigner from the environment,
+# so they never appear in the command line or the repository.
+if [ -n "${MANONG_KEYSTORE:-}" ]; then
+  KEYSTORE="$MANONG_KEYSTORE"
+  [ -f "$KEYSTORE" ] || { echo "MANONG_KEYSTORE not found: $KEYSTORE"; exit 1; }
+  [ -n "${MANONG_KEY_ALIAS:-}" ] || { echo "Set MANONG_KEY_ALIAS with MANONG_KEYSTORE"; exit 1; }
+  [ -n "${MANONG_KEYSTORE_PASSWORD:-}" ] || { echo "Set MANONG_KEYSTORE_PASSWORD with MANONG_KEYSTORE"; exit 1; }
+  KEY_ALIAS="$MANONG_KEY_ALIAS"
+  KEYSTORE_PASS="env:MANONG_KEYSTORE_PASSWORD"
+  if [ -n "${MANONG_KEY_PASSWORD:-}" ]; then
+    KEY_PASS="env:MANONG_KEY_PASSWORD"
+  else
+    KEY_PASS="env:MANONG_KEYSTORE_PASSWORD"
+  fi
+  SIGNING_MODE="release"
+else
+  KEYSTORE="$ROOT/android-apk/debug.keystore"
+  [ -f "$KEYSTORE" ] || { echo "Missing debug keystore: $KEYSTORE"; exit 1; }
+  KEY_ALIAS="androiddebugkey"
+  KEYSTORE_PASS="pass:android"
+  KEY_PASS="pass:android"
+  SIGNING_MODE="debug"
+fi
 
 for tool in "$BUILD_TOOLS/aapt2" "$BUILD_TOOLS/d8" "$BUILD_TOOLS/zipalign" "$BUILD_TOOLS/apksigner"; do
   [ -x "$tool" ] || {
@@ -66,17 +92,13 @@ cp "$BUILD/app-unsigned.apk" "$BUILD/app-dex.apk"
 (cd "$BUILD" && zip -q -j app-dex.apk classes.dex)
 "$BUILD_TOOLS/zipalign" -f -p 4 "$BUILD/app-dex.apk" "$BUILD/app-aligned.apk"
 
-echo "6/7 Signing"
-KEYSTORE="$ROOT/android-apk/debug.keystore"
-if [ ! -f "$KEYSTORE" ]; then
-  echo "Missing debug keystore: $KEYSTORE"
-  exit 1
-fi
+echo "6/7 Signing ($SIGNING_MODE key)"
 mkdir -p "$ROOT/downloads"
 "$BUILD_TOOLS/apksigner" sign \
   --ks "$KEYSTORE" \
-  --ks-pass pass:android --key-pass pass:android \
-  --ks-key-alias androiddebugkey \
+  --ks-key-alias "$KEY_ALIAS" \
+  --ks-pass "$KEYSTORE_PASS" \
+  --key-pass "$KEY_PASS" \
   --out "$OUT" \
   "$BUILD/app-aligned.apk"
 

@@ -1,4 +1,5 @@
-const CACHE = 'manong-tom-taxi-shell-v1';
+const CACHE_PREFIX = 'manong-tom-taxi-';
+const CACHE = `${CACHE_PREFIX}shell-v1`;
 const SHELL = [
   './',
   './index.html',
@@ -22,7 +23,14 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))
+      // Only remove this app's old shells; other apps may share the origin.
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE)
+            .map((key) => caches.delete(key)),
+        ),
+      )
       .then(() => self.clients.claim()),
   );
 });
