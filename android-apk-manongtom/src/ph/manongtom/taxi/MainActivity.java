@@ -3,10 +3,9 @@ package ph.manongtom.taxi;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
-import android.view.inputmethod.EditorInfo;
 import android.webkit.JavascriptInterface;
-import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
@@ -14,7 +13,6 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.EditText;
 import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
@@ -52,7 +50,6 @@ public class MainActivity extends Activity {
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
-        settings.setDatabaseEnabled(true);
         settings.setSupportZoom(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -119,33 +116,6 @@ public class MainActivity extends Activity {
                 return true;
             }
 
-            @Override
-            public boolean onJsPrompt(
-                    WebView view,
-                    String url,
-                    String message,
-                    String defaultValue,
-                    final JsPromptResult result
-            ) {
-                final EditText input = new EditText(MainActivity.this);
-                input.setSingleLine(true);
-                input.setImeOptions(EditorInfo.IME_ACTION_DONE);
-                input.setText(defaultValue == null ? "" : defaultValue);
-                input.setSelection(input.getText().length());
-
-                new AlertDialog.Builder(MainActivity.this)
-                        .setTitle("Manong Tom Taxi")
-                        .setMessage(message)
-                        .setView(input)
-                        .setPositiveButton(
-                                android.R.string.ok,
-                                (dialog, which) -> result.confirm(input.getText().toString())
-                        )
-                        .setNegativeButton(android.R.string.cancel, (dialog, which) -> result.cancel())
-                        .setOnCancelListener(dialog -> result.cancel())
-                        .show();
-                return true;
-            }
         });
 
         if (savedInstanceState == null) {
@@ -160,9 +130,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void save(final String filename, final String content) {
             if (content == null) return;
-            pendingCsvName = csvName(filename);
-            pendingCsvContent = content;
+            final String name = csvName(filename);
             runOnUiThread(() -> {
+                if (!isLocalPage()) return;
+                pendingCsvName = name;
+                pendingCsvContent = content;
                 Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
                 intent.addCategory(Intent.CATEGORY_OPENABLE);
                 intent.setType("text/csv");
@@ -174,6 +146,11 @@ public class MainActivity extends Activity {
                 }
             });
         }
+    }
+
+    private boolean isLocalPage() {
+        String url = webView == null ? null : webView.getUrl();
+        return url != null && "app.local".equals(Uri.parse(url).getHost());
     }
 
     private static String csvName(String filename) {

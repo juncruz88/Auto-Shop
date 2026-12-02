@@ -36,12 +36,30 @@ if (!source) {
 }
 
 const HEAD_TAGS = [
-  '<link rel="manifest" href="./manifest.webmanifest">',
-  '<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">',
-  '<meta name="mobile-web-app-capable" content="yes">',
-  '<meta name="apple-mobile-web-app-capable" content="yes">',
-  '<meta name="apple-mobile-web-app-status-bar-style" content="default">',
-  '<meta name="apple-mobile-web-app-title" content="Manong Tom Taxi">',
+  {
+    test: /rel\s*=\s*["']manifest["']/i,
+    tag: '<link rel="manifest" href="./manifest.webmanifest">',
+  },
+  {
+    test: /rel\s*=\s*["']apple-touch-icon["']/i,
+    tag: '<link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">',
+  },
+  {
+    test: /name\s*=\s*["']mobile-web-app-capable["']/i,
+    tag: '<meta name="mobile-web-app-capable" content="yes">',
+  },
+  {
+    test: /name\s*=\s*["']apple-mobile-web-app-capable["']/i,
+    tag: '<meta name="apple-mobile-web-app-capable" content="yes">',
+  },
+  {
+    test: /name\s*=\s*["']apple-mobile-web-app-status-bar-style["']/i,
+    tag: '<meta name="apple-mobile-web-app-status-bar-style" content="default">',
+  },
+  {
+    test: /name\s*=\s*["']apple-mobile-web-app-title["']/i,
+    tag: '<meta name="apple-mobile-web-app-title" content="Manong Tom Taxi">',
+  },
 ];
 
 const WORKER = [
@@ -53,19 +71,25 @@ const WORKER = [
 ].join('\n');
 
 let html = await readFile(source, 'utf8');
-const headAt = html.toLowerCase().lastIndexOf('</head>');
-if (headAt === -1) {
-  console.error(`${path.relative(root, source)} has no </head> to add the install tags to.`);
-  process.exit(1);
-}
-if (!html.includes('rel="manifest"')) html = html.slice(0, headAt) + HEAD_TAGS.join('\n') + '\n' + html.slice(headAt);
 
-const bodyAt = html.toLowerCase().lastIndexOf('</body>');
-if (bodyAt === -1) {
-  console.error(`${path.relative(root, source)} has no </body> to add the service worker to.`);
-  process.exit(1);
+const headAdditions = HEAD_TAGS.filter((item) => !item.test.test(html)).map((item) => item.tag);
+if (headAdditions.length > 0) {
+  const headAt = html.toLowerCase().lastIndexOf('</head>');
+  if (headAt === -1) {
+    console.error(`${path.relative(root, source)} has no </head> to add the install tags to.`);
+    process.exit(1);
+  }
+  html = html.slice(0, headAt) + headAdditions.join('\n') + '\n' + html.slice(headAt);
 }
-if (!html.includes('sw.js')) html = html.slice(0, bodyAt) + WORKER + '\n' + html.slice(bodyAt);
+
+if (!/navigator\.serviceWorker\.register\s*\(/.test(html)) {
+  const bodyAt = html.toLowerCase().lastIndexOf('</body>');
+  if (bodyAt === -1) {
+    console.error(`${path.relative(root, source)} has no </body> to add the service worker to.`);
+    process.exit(1);
+  }
+  html = html.slice(0, bodyAt) + WORKER + '\n' + html.slice(bodyAt);
+}
 
 await rm(out, { recursive: true, force: true });
 await mkdir(path.join(out, 'icons'), { recursive: true });

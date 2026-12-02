@@ -33,8 +33,8 @@ script prints for the install command). The WebView only intercepts
 `app.local`; Supabase and the CDN stay on the network, so sign-in and sync need
 internet. Local records still work offline.
 
-The wrapper supplies what the page expects from a browser: `alert`, `confirm`
-and `prompt` appear as native dialogs (so Clear local data asks before wiping),
+The wrapper supplies what the page expects from a browser: `alert` and
+`confirm` appear as native dialogs (so Clear local data asks before wiping),
 and Export CSV reads the blob in the page and opens the system save dialog as
 a `.csv` file.
 
