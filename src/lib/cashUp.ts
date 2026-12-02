@@ -64,13 +64,6 @@ export function isDayClosed(closes: DayClose[], date: string): boolean {
   return dayCloseOn(closes, date) !== undefined;
 }
 
-/** Every count recorded for a day, newest first, including reopened ones. */
-export function dayCloseHistory(closes: DayClose[], date: string): DayClose[] {
-  return closes
-    .filter((close) => close.date === date)
-    .sort((a, b) => b.closedAt.localeCompare(a.closedAt));
-}
-
 /**
  * Freezes the day with the totals the shop just checked against, so later
  * changes to receipts cannot rewrite what was counted.

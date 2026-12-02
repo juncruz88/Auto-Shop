@@ -3,7 +3,6 @@ import type { CreditMove, DayClose, Payment } from '../types';
 import {
   buildDayClose,
   cashVariance,
-  dayCloseHistory,
   dayCloseOn,
   expectedForDay,
   isDayClosed,
@@ -198,25 +197,5 @@ describe('closed days', () => {
     expect(
       jobClosedDay('job-1', [payment('p1', 990, 'cash')], [], [reopened]),
     ).toBeNull();
-  });
-
-  it('lists every count for a day, newest first', () => {
-    const first = {
-      ...close('2026-02-03', 90, 100),
-      id: 'first',
-      closedAt: '2026-02-03T18:00:00.000Z',
-      reopenedAt: '2026-02-03T19:00:00.000Z',
-    };
-    const second = {
-      ...close('2026-02-03', 98, 100),
-      id: 'second',
-      closedAt: '2026-02-03T20:00:00.000Z',
-    };
-
-    expect(dayCloseHistory([first, second], '2026-02-03').map((entry) => entry.id)).toEqual([
-      'second',
-      'first',
-    ]);
-    expect(dayCloseHistory([first, second], '2026-02-04')).toEqual([]);
   });
 });
