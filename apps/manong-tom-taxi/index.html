@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#eaf5ee">
+<title>Manong Tom Taxi</title>
+<style>
+:root{--green:#26734d;--green2:#dff0e5;--ink:#183329;--muted:#66776e;--bg:#f4f8f5;--white:#fff;--line:#e3ebe5;--red:#b33b35}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{background:var(--white);border-bottom:1px solid var(--line);padding:15px 20px;display:flex;align-items:center;justify-content:space-between;gap:12px;position:sticky;top:0;z-index:5;min-height:73px}
+.brand{display:flex;align-items:center;gap:11px;min-width:0;flex:1}.brand>div:last-child{min-width:0;overflow:hidden}.brand h1{font-size:18px;line-height:22px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.brand small{display:block;line-height:1.35}.logo{width:42px;height:42px;border-radius:13px;background:var(--green);color:white;display:grid;place-items:center;font-weight:800;font-size:20px}.brand h1{font-size:18px;margin:0}.brand small{color:var(--muted)}
+button,input,select,textarea{font:inherit}button{border:0;border-radius:10px;padding:11px 15px;background:var(--green);color:white;font-weight:650;cursor:pointer}button.secondary{background:var(--green2);color:var(--green)}button.ghost{background:#f0f4f1;color:var(--ink)}button.danger{background:#fae9e7;color:var(--red)}
+.layout{display:grid;grid-template-columns:220px 1fr;min-height:calc(100vh - 73px)}nav{background:#fff;border-right:1px solid var(--line);padding:18px 12px}nav button{display:block;width:100%;min-height:40px;height:auto;box-sizing:border-box;text-align:left;margin:4px 0;padding:10px 12px;font-size:14px;line-height:1.25;font-weight:600;white-space:normal;transform:none;scale:none;transition:none;background:transparent;color:var(--muted)}nav button.active,nav button:hover{background:var(--green2);color:var(--green);font-size:14px;font-weight:600;padding:10px 12px;transform:none;scale:none}nav button:focus{outline:2px solid #8bbba0;outline-offset:1px}
+main{padding:25px;max-width:1400px;width:100%;margin:0 auto;align-self:start;min-height:0}
+main>.page{display:block;width:100%;margin:0;padding:0}.topline{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px}h2{margin:0 0 5px;font-size:25px}.sub{color:var(--muted);font-size:14px}.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:18px 0}.card,.panel{background:white;border:1px solid var(--line);border-radius:15px;padding:17px}.card small{color:var(--muted)}.value{font-size:27px;font-weight:800;margin-top:7px}.grid2{display:grid;grid-template-columns:1.2fr .8fr;gap:15px}.panel h3{margin:0 0 13px;font-size:16px}.actions{display:flex;gap:8px;flex-wrap:wrap}.quick{min-height:82px;flex:1 1 140px;text-align:left;background:#f1f7f3;color:var(--green);border:1px solid var(--line)}.quick b{display:block;font-size:15px}.quick span{font-size:12px;font-weight:450;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:11px 8px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:650}.badge{display:inline-block;padding:4px 8px;border-radius:30px;background:var(--green2);color:var(--green);font-size:12px;font-weight:700}.badge.gray{background:#eef1ef;color:#68756e}
+.formgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}.field label{display:block;font-size:13px;font-weight:650;margin-bottom:5px}.field input,.field select,.field textarea{width:100%;padding:11px;border:1px solid #d8e2db;border-radius:9px;background:#fff;color:var(--ink)}.field.full{grid-column:1/-1}.formactions{display:flex;gap:8px;margin-top:15px}.hidden{display:none!important}.empty{color:var(--muted);padding:22px;text-align:center}.notice{padding:12px 14px;border-radius:10px;background:#fff8df;color:#70591d;font-size:13px;margin-bottom:16px}
+@media(max-width:850px){.layout{grid-template-columns:1fr}nav{display:flex;flex-wrap:nowrap;align-items:stretch;overflow-x:auto;overflow-y:hidden;border-right:0;border-bottom:1px solid var(--line);padding:8px}nav button{flex:0 0 auto;white-space:nowrap;width:auto;min-height:40px;height:40px;margin:0 3px;padding:10px 12px;font-size:14px}.cards{grid-template-columns:repeat(2,1fr)}.grid2{grid-template-columns:1fr}main{padding:17px}}
+@media(max-width:480px){.brand h1{font-size:16px;line-height:20px}.brand small{font-size:11px}header{min-height:68px}.cards{grid-template-columns:1fr 1fr}.value{font-size:22px}.formgrid{grid-template-columns:1fr}.field.full{grid-column:auto}header{padding:12px}}
+
+/* Stable navigation panel: prevent the sidebar from stretching with taller pages. */
+.layout{align-items:start}
+.layout>nav{
+  align-self:start;
+  height:calc(100vh - 73px);
+  min-height:0;
+  overflow-y:auto;
+  overflow-x:hidden;
+  position:sticky;
+  top:73px;
+}
+nav button,
+nav button.active,
+nav button:hover,
+nav button:focus{
+  box-sizing:border-box!important;
+  min-height:40px!important;
+  height:40px!important;
+  max-height:40px!important;
+  padding:10px 12px!important;
+  margin:4px 0!important;
+  line-height:20px!important;
+  font-size:14px!important;
+  font-weight:600!important;
+  transform:none!important;
+  scale:none!important;
+}
+@media(max-width:850px){
+  .layout{align-items:start}
+  .layout>nav{
+    align-self:start;
+    position:relative;
+    top:auto;
+    height:56px;
+    min-height:56px;
+    max-height:56px;
+    width:100%;
+    overflow-x:auto;
+    overflow-y:hidden;
+  }
+  nav button,
+  nav button.active,
+  nav button:hover,
+  nav button:focus{
+    flex:0 0 auto!important;
+    width:auto!important;
+    min-height:40px!important;
+    height:40px!important;
+    max-height:40px!important;
+    margin:0 3px!important;
+    white-space:nowrap!important;
+  }
+}
+
+
+/* Uniform page-heading sizing across every menu option. */
+header{
+  height:73px!important;
+  min-height:73px!important;
+  max-height:73px!important;
+  padding:12px 20px!important;
+  overflow:hidden!important;
+}
+.brand{height:48px!important;min-height:48px!important;max-height:48px!important}
+.brand>div:last-child{min-width:0!important;max-width:100%!important}
+.brand h1,
+header .brand h1,
+#pageTitle{
+  display:block!important;
+  height:22px!important;
+  min-height:22px!important;
+  max-height:22px!important;
+  margin:0!important;
+  padding:0!important;
+  font-size:18px!important;
+  line-height:22px!important;
+  font-weight:700!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+.brand small{
+  height:18px!important;
+  line-height:18px!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+main .topline{
+  min-height:30px!important;
+  align-items:center!important;
+}
+main .topline>div:first-child{min-width:0!important}
+main .topline h2{
+  display:block!important;
+  height:30px!important;
+  min-height:30px!important;
+  max-height:30px!important;
+  margin:0 0 5px!important;
+  padding:0!important;
+  font-size:25px!important;
+  line-height:30px!important;
+  font-weight:700!important;
+  white-space:nowrap!important;
+  overflow:hidden!important;
+  text-overflow:ellipsis!important;
+}
+@media(max-width:480px){
+  header{
+    height:68px!important;
+    min-height:68px!important;
+    max-height:68px!important;
+    padding:10px 12px!important;
+  }
+  .brand h1,header .brand h1,#pageTitle{
+    font-size:16px!important;
+    line-height:20px!important;
+    height:20px!important;
+    min-height:20px!important;
+    max-height:20px!important;
+  }
+  .brand small{
+    font-size:11px!important;
+    height:16px!important;
+    line-height:16px!important;
+  }
+  main .topline h2{
+    font-size:22px!important;
+    line-height:27px!important;
+    height:27px!important;
+    min-height:27px!important;
+    max-height:27px!important;
+  }
+}
+
+
+/* V9 mobile layout correction: use a simple vertical flow instead of CSS Grid.
+   This prevents the page content from being vertically displaced below the menu. */
+@media(max-width:850px){
+  .layout{
+    display:flex!important;
+    flex-direction:column!important;
+    align-items:stretch!important;
+    min-height:0!important;
+    height:auto!important;
+  }
+  .layout>nav{
+    display:flex!important;
+    flex:0 0 56px!important;
+    width:100%!important;
+    height:56px!important;
+    min-height:56px!important;
+    max-height:56px!important;
+    position:relative!important;
+    top:auto!important;
+    margin:0!important;
+  }
+  .layout>main{
+    display:block!important;
+    flex:1 0 auto!important;
+    align-self:stretch!important;
+    width:100%!important;
+    max-width:none!important;
+    min-height:0!important;
+    height:auto!important;
+    margin:0!important;
+    padding:17px!important;
+    position:static!important;
+    top:auto!important;
+    transform:none!important;
+  }
+  .layout>main>.page{
+    display:block;
+    position:static!important;
+    width:100%!important;
+    margin:0!important;
+    padding:0!important;
+    transform:none!important;
+  }
+}
+</style></head>
+<body>
+<header><div class="brand"><div class="logo">MT</div><div><h1 id="pageTitle">Dashboard</h1><small>Manong Tom Taxi · Taxi & Tricycle Fleet Management</small></div></div><div><span class="badge" id="syncStatus">Local mode</span></div></header>
+<div class="layout">
+<nav id="nav">
+<button class="active" data-page="dashboard">▦ &nbsp; Dashboard</button>
+<button data-page="vehicles">🚕 &nbsp; Vehicles</button>
+<button data-page="drivers">👤 &nbsp; Drivers</button>
+<button data-page="assignments">⇄ &nbsp; Assignments & Agreements</button>
+<button data-page="trips">🧾 &nbsp; Trips & Collections</button>
+<button data-page="settlements">₱ &nbsp; Driver Settlements</button>
+<button data-page="expenses">₱ &nbsp; Expenses</button>
+<button data-page="maintenance">🔧 &nbsp; Maintenance</button>
+<button data-page="reports">▤ &nbsp; Reports</button>
+<button data-page="settings">⚙ &nbsp; Settings</button>
+</nav>
+<main>
+<section id="dashboard" class="page">
+<div class="topline"><div><h2>Fleet Dashboard</h2><div class="sub" id="today"></div></div><button onclick="showPage('trips')">＋ Record trip</button></div>
+<div class="notice" id="cloudNotice">Your entries are saved on this device. Sign in under Settings to securely synchronize your fleet records with the Manong Tom Taxi cloud database.</div>
+<div class="cards">
+<div class="card"><small>Total vehicles</small><div class="value" id="vehicleCount">0</div></div>
+<div class="card"><small>Active drivers</small><div class="value" id="driverCount">0</div></div>
+<div class="card"><small>Today's collections</small><div class="value" id="collectionTotal">₱0.00</div></div>
+<div class="card"><small>Today's expenses</small><div class="value" id="expenseTotal">₱0.00</div></div>
+</div>
+<div class="grid2"><div class="panel"><h3>Quick actions</h3><div class="actions">
+<button class="quick" onclick="showPage('vehicles')"><b>＋ Add vehicle</b><span>Register taxi or tricycle</span></button>
+<button class="quick" onclick="showPage('drivers')"><b>＋ Add driver</b><span>Manage driver details</span></button>
+<button class="quick" onclick="showPage('assignments')"><b>⇄ Assign driver</b><span>Set vehicle and payment terms</span></button>
+<button class="quick" onclick="showPage('expenses')"><b>₱ Add expense</b><span>Fuel, repairs and other costs</span></button>
+</div></div><div class="panel"><h3>Fleet mix</h3><div id="fleetMix" class="empty">No vehicles registered yet.</div></div></div>
+<div class="panel" style="margin-top:15px"><h3>Recent activity</h3><div id="recentActivity" class="empty">No activity recorded yet.</div></div>
+</section>
+<section id="vehicles" class="page hidden"><div class="topline"><div><h2>Vehicles</h2><div class="sub">Register and track taxis and tricycles.</div></div><button onclick="openForm('vehicle')">＋ Add vehicle</button></div><div class="panel"><div id="vehicleTable"></div></div></section>
+<section id="drivers" class="page hidden"><div class="topline"><div><h2>Drivers</h2><div class="sub">Driver contact details and status.</div></div><button onclick="openForm('driver')">＋ Add driver</button></div><div class="panel"><div id="driverTable"></div></div></section>
+<section id="assignments" class="page hidden"><div class="topline"><div><h2>Assignments & Agreements</h2><div class="sub">Assign drivers and define payment arrangements.</div></div><button onclick="openForm('assignment')">＋ New assignment</button></div><div class="panel"><div id="assignmentTable"></div></div></section>
+<section id="trips" class="page hidden"><div class="topline"><div><h2>Trips & Collections</h2><div class="sub">Record income collected from operations.</div></div><button onclick="openForm('trip')">＋ Record collection</button></div><div class="panel"><div id="tripTable"></div></div></section>
+<section id="settlements" class="page hidden"><div class="topline"><div><h2>Driver Settlements</h2><div class="sub">Estimate driver and operator shares from recorded collections and payment agreements.</div></div><button onclick="openForm('settlement')">＋ Record payment</button></div><div class="notice">Settlement calculations are estimates based on the active agreement and selected date range. Confirm actual amounts with your drivers before recording payment.</div><div class="panel"><h3>Calculate settlement</h3><div class="formgrid"><div class="field"><label>Driver</label><select id="settleDriver"><option value="">Choose driver</option></select></div><div class="field"><label>From date</label><input type="date" id="settleFrom"></div><div class="field"><label>To date</label><input type="date" id="settleTo"></div></div><div class="formactions"><button onclick="calculateSettlement()">Calculate</button></div><div id="settlementResult"></div></div><div class="panel" style="margin-top:15px"><h3>Recorded driver payments</h3><div id="settlementTable"></div></div></section>
+<section id="expenses" class="page hidden"><div class="topline"><div><h2>Expenses</h2><div class="sub">Track fuel, repairs, fees and operating costs.</div></div><button onclick="openForm('expense')">＋ Add expense</button></div><div class="panel"><div id="expenseTable"></div></div></section>
+<section id="maintenance" class="page hidden"><div class="topline"><div><h2>Maintenance</h2><div class="sub">Service records and upcoming maintenance.</div></div><button onclick="openForm('maintenance')">＋ Add record</button></div><div class="panel"><div id="maintenanceTable"></div></div></section>
+<section id="reports" class="page hidden"><div class="topline"><div><h2>Reports</h2><div class="sub">Review collections and expenses. Export your records as CSV.</div></div><button onclick="exportCSV()">Export CSV</button></div><div class="cards"><div class="card"><small>All-time collections</small><div class="value" id="allCollections">₱0</div></div><div class="card"><small>All-time expenses</small><div class="value" id="allExpenses">₱0</div></div><div class="card"><small>Net operating amount</small><div class="value" id="netAmount">₱0</div></div><div class="card"><small>Recorded trips</small><div class="value" id="tripCount">0</div></div></div><div class="panel"><h3>Reporting period</h3><p class="sub">Daily, weekly and monthly summaries will be expanded in the next development stage.</p><div id="reportSummary"></div></div></section>
+<section id="settings" class="page hidden"><div class="topline"><div><h2>Settings</h2><div class="sub">Regional preferences and application setup.</div></div></div><div class="panel"><h3>Administrator account & cloud sync</h3>
+<div class="notice" id="authStatus">Not signed in. Your records remain saved on this device until you sign in.</div>
+<div id="authForm" class="formgrid">
+<div class="field"><label>Administrator email</label><input id="authEmail" type="email" value="juncruz88@gmail.com" readonly></div>
+<div class="field"><label>Password</label><input id="authPassword" type="password" autocomplete="current-password" placeholder="Enter your password"></div>
+</div>
+<div class="actions" style="margin-top:12px" id="authActions">
+<button onclick="mtSignIn()">Sign in</button><button class="secondary" onclick="mtSignUp()">Create administrator account</button><button class="ghost" onclick="mtResetPassword()">Forgot password</button>
+</div>
+<div class="actions hidden" style="margin-top:12px" id="signedInActions"><button class="secondary" onclick="mtSyncNow()">Sync now</button><button class="ghost" onclick="mtSignOut()">Sign out</button></div>
+<p class="sub">Use your own password here. Never send it in chat. Supabase may email a confirmation link before the first sign-in is allowed.</p>
+<hr style="border:0;border-top:1px solid var(--line);margin:20px 0"><h3>Philippine settings</h3><div class="formgrid"><div class="field"><label>Currency</label><input value="Philippine Peso (₱)" disabled></div><div class="field"><label>Time zone</label><input value="Asia/Manila" disabled></div><div class="field"><label>Date format</label><input value="DD/MM/YYYY" disabled></div><div class="field"><label>Distance</label><input value="Kilometers (km)" disabled></div><div class="field"><label>Language</label><input value="English" disabled></div><div class="field"><label>Business name</label><input value="Manong Tom Taxi" disabled></div></div><hr style="border:0;border-top:1px solid var(--line);margin:20px 0"><h3>Data tools</h3><div class="actions"><button class="secondary" onclick="exportCSV()">Export CSV backup</button><button class="danger" onclick="clearData()">Clear local data</button></div><p class="sub">Cloud records are protected by Supabase sign-in and row-level security. Offline entries stay on this device and are uploaded after you sign in and sync.</p></div></section>
+</main></div>
+<div id="modal" class="hidden" style="position:fixed;inset:0;background:#10251dcc;z-index:10;overflow:auto;padding:20px"><div style="background:white;max-width:620px;margin:5vh auto;border-radius:16px;padding:20px"><div class="topline"><h2 id="modalTitle">Add record</h2><button class="ghost" onclick="closeForm()">✕</button></div><form id="recordForm"><div id="formFields" class="formgrid"></div><div class="formactions"><button type="submit">Save record</button><button type="button" class="ghost" onclick="closeForm()">Cancel</button></div></form></div></div>
+<script>
+const keys={vehicle:'mtt_vehicles',driver:'mtt_drivers',assignment:'mtt_assignments',trip:'mtt_trips',expense:'mtt_expenses',maintenance:'mtt_maintenance',settlement:'mtt_settlements'};
+const fields={
+vehicle:[['type','Vehicle type','select',['Taxi','Tricycle']],['plate','Plate / franchise number','text'],['make','Make / model','text'],['capacity','Seating capacity','number'],['status','Status','select',['Active','Under maintenance','Inactive']]],
+driver:[['name','Driver full name','text'],['phone','Mobile number (+63)','tel'],['license','Driver license number','text'],['status','Status','select',['Active','Inactive']],['notes','Notes','text']],
+assignment:[['driver','Driver','selectDrivers'],['vehicle','Vehicle','selectVehicles'],['payment','Payment arrangement','select',['Daily boundary','Percentage sharing','Daily rental','Custom']],['amount','Amount / boundary (₱)','number'],['percentage','Driver/operator share (%)','number'],['start','Start date','date'],['notes','Agreement details','text']],
+trip:[['date','Date','date'],['vehicle','Vehicle','selectVehicles'],['driver','Driver','selectDrivers'],['amount','Collection amount (₱)','number'],['notes','Notes','text']],
+expense:[['date','Date','date'],['category','Expense category','select',['Fuel','Maintenance','Toll / parking','Permit / registration','Other']],['vehicle','Vehicle','selectVehicles'],['amount','Amount (₱)','number'],['notes','Details','text']],
+maintenance:[['date','Service date','date'],['vehicle','Vehicle','selectVehicles'],['service','Service performed','text'],['cost','Cost (₱)','number'],['next','Next service date','date'],['notes','Notes','text']],
+settlement:[['date','Payment date','date'],['driver','Driver','selectDrivers'],['amount','Amount paid (₱)','number'],['method','Payment method','select',['Cash','GCash','Bank transfer','Other']],['reference','Reference / receipt number','text'],['notes','Notes','text']]
+};
+let data={};Object.keys(keys).forEach(k=>data[k]=JSON.parse(localStorage.getItem(keys[k])||'[]'));
+const peso=n=>'₱'+Number(n||0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
+const todayISO=()=>new Date().toISOString().slice(0,10);
+function save(){Object.keys(keys).forEach(k=>localStorage.setItem(keys[k],JSON.stringify(data[k])));render();if(window.mtCloud&&window.mtCloud.user)window.mtCloud.syncAll().catch(window.mtCloud.showError)}
+function showPage(id){
+ const page=document.getElementById(id);
+ if(!page || !page.classList.contains('page'))return;
+ document.querySelectorAll('.page').forEach(x=>x.classList.add('hidden'));
+ page.classList.remove('hidden');
+ document.querySelectorAll('#nav button[data-page]').forEach(b=>{
+   const selected=b.dataset.page===id;
+   b.classList.toggle('active',selected);
+   if(selected)b.setAttribute('aria-current','page');
+   else b.removeAttribute('aria-current');
+ });
+ // Keep the app header synchronized with the heading of every selected page.
+ const title=document.getElementById('pageTitle');
+ const pageHeading=page.querySelector('.topline h2');
+ if(title)title.textContent=pageHeading ? pageHeading.textContent.trim() : id;
+ render();
+ // Always show the selected page from its top, rather than retaining the
+ // previous page's scroll position.
+ window.scrollTo(0,0);
+ document.documentElement.scrollTop=0;
+ document.body.scrollTop=0;
+}
+document.getElementById('nav').addEventListener('click',event=>{
+ const button=event.target.closest('button[data-page]');
+ if(button)showPage(button.dataset.page);
+});
+// Set the correct header and active menu when the app first opens.
+const initiallyVisiblePage=document.querySelector('.page:not(.hidden)');
+if(initiallyVisiblePage)showPage(initiallyVisiblePage.id);
+function openForm(type){let html='';fields[type].forEach(([name,label,kind,opts])=>{let control='';if(kind==='select'||kind==='selectDrivers'||kind==='selectVehicles'){let list=kind==='selectDrivers'?data.driver.map(x=>x.name):kind==='selectVehicles'?data.vehicle.map(x=>x.plate+' · '+x.type):opts;control=`<select name="${name}" required><option value="">Select...</option>${list.map(x=>`<option>${esc(x)}</option>`).join('')}</select>`}else control=`<input name="${name}" type="${kind}" ${kind==='number'?'min="0" step="0.01"':''} ${['date','number'].includes(kind)?'':'placeholder="'+label+'"'} ${['date','number'].includes(kind)?'':'required'}>`;html+=`<div class="field"><label>${label}</label>${control}</div>`});document.getElementById('formFields').innerHTML=html;document.getElementById('modalTitle').textContent='Add '+type;document.getElementById('recordForm').dataset.type=type;document.getElementById('modal').classList.remove('hidden');let d=document.querySelector('#formFields input[type=date]');if(d)d.value=todayISO()}
+function closeForm(){document.getElementById('modal').classList.add('hidden')}
+document.getElementById('recordForm').onsubmit=e=>{e.preventDefault();let f=new FormData(e.target),obj={id:Date.now(),created:new Date().toISOString()};for(let [k,v] of f)obj[k]=v;let type=e.target.dataset.type;data[type].unshift(obj);save();closeForm();e.target.reset()};
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function table(id,rows,cols){let el=document.getElementById(id);if(!rows.length){el.innerHTML='<div class="empty">No records yet. Use the button above to add your first record.</div>';return}el.innerHTML='<div style="overflow:auto"><table><thead><tr>'+cols.map(c=>'<th>'+c[1]+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(c=>'<td>'+esc(r[c[0]]||'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'}
+function render(){table('vehicleTable',data.vehicle,[['type','Type'],['plate','Plate / franchise'],['make','Model'],['status','Status']]);table('driverTable',data.driver,[['name','Driver'],['phone','Mobile'],['license','License'],['status','Status']]);table('assignmentTable',data.assignment,[['driver','Driver'],['vehicle','Vehicle'],['payment','Arrangement'],['amount','Amount ₱'],['percentage','Share %'],['start','Start date']]);table('tripTable',data.trip,[['date','Date'],['vehicle','Vehicle'],['driver','Driver'],['amount','Collection ₱'],['notes','Notes']]);table('expenseTable',data.expense,[['date','Date'],['category','Category'],['vehicle','Vehicle'],['amount','Amount ₱'],['notes','Details']]);table('maintenanceTable',data.maintenance,[['date','Service date'],['vehicle','Vehicle'],['service','Service'],['cost','Cost ₱'],['next','Next service']]);table('settlementTable',data.settlement,[['date','Payment date'],['driver','Driver'],['amount','Amount paid ₱'],['method','Method'],['reference','Reference']]);
+let sum=(arr,key)=>arr.reduce((s,x)=>s+Number(x[key]||0),0),today=todayISO(),tc=data.trip.filter(x=>x.date===today),te=data.expense.filter(x=>x.date===today);
+document.getElementById('vehicleCount').textContent=data.vehicle.length;document.getElementById('driverCount').textContent=data.driver.filter(x=>x.status==='Active').length;document.getElementById('collectionTotal').textContent=peso(sum(tc,'amount'));document.getElementById('expenseTotal').textContent=peso(sum(te,'amount'));
+let taxis=data.vehicle.filter(x=>x.type==='Taxi').length,trikes=data.vehicle.filter(x=>x.type==='Tricycle').length;document.getElementById('fleetMix').innerHTML=data.vehicle.length?`<p>🚕 Taxi <b>${taxis}</b></p><p>🛺 Tricycle <b>${trikes}</b></p>`:'No vehicles registered yet.';
+let recent=[...data.trip.map(x=>({...x,label:'Collection',val:x.amount})),...data.expense.map(x=>({...x,label:'Expense',val:x.amount}))].sort((a,b)=>b.id-a.id).slice(0,5);document.getElementById('recentActivity').innerHTML=recent.length?'<table><tbody>'+recent.map(x=>`<tr><td>${esc(x.date)}</td><td>${x.label}</td><td>${peso(x.val)}</td></tr>`).join('')+'</tbody></table>':'No activity recorded yet.';
+let c=sum(data.trip,'amount'),ex=sum(data.expense,'amount');document.getElementById('allCollections').textContent=peso(c);document.getElementById('allExpenses').textContent=peso(ex);document.getElementById('netAmount').textContent=peso(c-ex);document.getElementById('tripCount').textContent=data.trip.length;document.getElementById('reportSummary').textContent=`${data.trip.length} collection records and ${data.expense.length} expense records currently saved on this device.`}
+function calculateSettlement(){
+ const driver=document.getElementById('settleDriver').value,from=document.getElementById('settleFrom').value,to=document.getElementById('settleTo').value;
+ const box=document.getElementById('settlementResult');
+ if(!driver||!from||!to||from>to){box.innerHTML='<p class="sub">Choose a driver and a valid date range.</p>';return}
+ const agreement=data.assignment.find(a=>a.driver===driver);
+ const trips=data.trip.filter(t=>t.driver===driver&&t.date>=from&&t.date<=to);
+ const gross=trips.reduce((s,t)=>s+Number(t.amount||0),0);
+ if(!agreement){box.innerHTML='<p class="sub">No payment agreement found for this driver. Create an assignment first.</p>';return}
+ let driverShare=0,operatorShare=0,detail='';
+ const rate=Number(agreement.amount||0),pct=Number(agreement.percentage||0);
+ if(agreement.payment==='Percentage sharing'){driverShare=gross*pct/100;operatorShare=gross-driverShare;detail=`Driver share ${pct}%; operator share ${100-pct}%.`}
+ else if(agreement.payment==='Daily boundary'||agreement.payment==='Daily rental'){driverShare=Math.max(0,gross-rate*daysInclusive(from,to));operatorShare=Math.min(gross,rate*daysInclusive(from,to));detail=`Agreed daily amount: ${peso(rate)} × ${daysInclusive(from,to)} day(s).`}
+ else {driverShare=gross;operatorShare=0;detail='Custom agreement: verify the split and adjust the actual payment manually.'}
+ const already=data.settlement.filter(s=>s.driver===driver&&s.date>=from&&s.date<=to).reduce((s,x)=>s+Number(x.amount||0),0);
+ box.innerHTML=`<hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><p><b>${esc(driver)}</b> · ${esc(from)} to ${esc(to)}</p><p>Agreement: <b>${esc(agreement.payment)}</b> — ${esc(detail)}</p><div class="cards"><div class="card"><small>Gross collections</small><div class="value">${peso(gross)}</div></div><div class="card"><small>Estimated driver share</small><div class="value">${peso(driverShare)}</div></div><div class="card"><small>Estimated operator share</small><div class="value">${peso(operatorShare)}</div></div><div class="card"><small>Payments already recorded</small><div class="value">${peso(already)}</div></div></div><p><b>Estimated driver balance:</b> ${peso(Math.max(0,driverShare-already))}</p>`;
+}
+function daysInclusive(a,b){return Math.max(1,Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000)+1)}
+function fillSettlementDrivers(){const s=document.getElementById('settleDriver');if(s)s.innerHTML='<option value="">Choose driver</option>'+data.driver.map(d=>`<option>${esc(d.name)}</option>`).join('')}
+function exportCSV(){let lines=['RecordType,Date,NameOrVehicle,Category,Amount'];Object.entries(data).forEach(([k,arr])=>arr.forEach(x=>lines.push([k,x.date||'',x.name||x.plate||x.vehicle||x.driver||'',x.category||x.payment||'',x.amount||x.cost||''].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(','))));let blob=new Blob([lines.join('\n')],{type:'text/csv'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='manong-tom-taxi-backup.csv';a.click();URL.revokeObjectURL(a.href)}
+function clearData(){if(confirm('Delete all Manong Tom Taxi records saved on this device? This cannot be undone.')){Object.keys(data).forEach(k=>data[k]=[]);save()}}
+fillSettlementDrivers();document.getElementById('today').textContent=new Date().toLocaleDateString('en-PH',{weekday:'long',year:'numeric',month:'long',day:'numeric',timeZone:'Asia/Manila'});render();
+window.mtData=data;window.mtKeys=keys;window.mtRender=render;window.mtPersistLocal=()=>Object.keys(keys).forEach(k=>localStorage.setItem(keys[k],JSON.stringify(data[k])));
+</script>
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.89.0/+esm';
+const SUPABASE_URL='https://xswboedpxciqhtvrpaor.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY='sb_publishable_-chaKi-bWMiICiKOHBbg0w_2ny2GTVh';
+const supabase=createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+const tables=['vehicle','driver','assignment','trip','expense','maintenance','settlement'];
+const tableName={vehicle:'mtt_vehicles',driver:'mtt_drivers',assignment:'mtt_assignments',trip:'mtt_trips',expense:'mtt_expenses',maintenance:'mtt_maintenance',settlement:'mtt_settlements'};
+let user=null,busy=false,lastError='';
+const $=id=>document.getElementById(id);
+function status(text,good=false){$('syncStatus').textContent=text;$('syncStatus').className='badge'+(good?'':' gray');$('authStatus').textContent=text;}
+function setSignedIn(u){user=u;$('authActions').classList.toggle('hidden',!!u);$('signedInActions').classList.toggle('hidden',!u);$('authPassword').value='';if(u){status('Signed in: '+u.email,true);$('cloudNotice').textContent='Cloud sync is connected. New records are saved locally first and synchronized to your private cloud account.'}else{status('Local mode');$('cloudNotice').textContent='Signed out. Entries remain on this device; sign in under Settings to synchronize.'}}
+function localRef(row){return String(row.id)}
+function vehicleLabel(v){return `${v.plate_number} · ${v.vehicle_type}`}
+function buildMaps(rows){return {drivers:new Map(rows.driver.map(x=>[x.full_name,x])),vehicles:new Map(rows.vehicle.map(x=>[vehicleLabel(x),x]))}}
+async function upsert(kind,records,ownerId,maps){
+ const t=tableName[kind],payload=[];
+ for(const r of records){const base={owner_id:ownerId,local_ref:localRef(r)};let x={};
+ if(kind==='vehicle')x={vehicle_type:r.type,plate_number:r.plate,make_model:r.make||null,seating_capacity:r.capacity?Number(r.capacity):null,status:r.status||'Active'};
+ if(kind==='driver')x={full_name:r.name,mobile_number:r.phone||null,license_number:r.license||null,status:r.status||'Active',notes:r.notes||null};
+ if(kind==='assignment'){const d=maps.drivers.get(r.driver),v=maps.vehicles.get(r.vehicle);if(!d||!v)continue;x={driver_id:d.id,vehicle_id:v.id,payment_arrangement:r.payment,amount_php:Number(r.amount||0),driver_share_percent:r.percentage===''?null:Number(r.percentage||0),start_date:r.start||new Date().toISOString().slice(0,10),agreement_details:r.notes||null};}
+ if(kind==='trip'){const d=maps.drivers.get(r.driver),v=maps.vehicles.get(r.vehicle);x={trip_date:r.date||new Date().toISOString().slice(0,10),driver_id:d?.id||null,vehicle_id:v?.id||null,collection_php:Number(r.amount||0),notes:r.notes||null};}
+ if(kind==='expense'){const v=maps.vehicles.get(r.vehicle);x={expense_date:r.date||new Date().toISOString().slice(0,10),category:r.category||'Other',vehicle_id:v?.id||null,amount_php:Number(r.amount||0),details:r.notes||null};}
+ if(kind==='maintenance'){const v=maps.vehicles.get(r.vehicle);x={service_date:r.date||new Date().toISOString().slice(0,10),vehicle_id:v?.id||null,service_performed:r.service||'Service',cost_php:Number(r.cost||0),next_service_date:r.next||null,notes:r.notes||null};}
+ if(kind==='settlement'){const d=maps.drivers.get(r.driver);if(!d)continue;x={payment_date:r.date||new Date().toISOString().slice(0,10),driver_id:d.id,amount_paid_php:Number(r.amount||0),payment_method:r.method||'Cash',reference_number:r.reference||null,notes:r.notes||null};}
+ payload.push({...base,...x});}
+ if(payload.length){const {error}=await supabase.from(t).upsert(payload,{onConflict:'owner_id,local_ref'});if(error)throw error;}
+}
+async function fetchAll(){const out={};for(const k of tables){const {data,error}=await supabase.from(tableName[k]).select('*').order('created_at',{ascending:true});if(error)throw error;out[k]=data||[]}return out}
+function cloudToLocal(rows){
+ const dById=new Map(rows.driver.map(x=>[x.id,x.name||x.full_name]));
+ const vById=new Map(rows.vehicle.map(x=>[x.id,x.plate+' · '+x.type]));
+ const mapped={
+ vehicle:rows.vehicle.map(x=>({id:x.local_ref||x.id,created:x.created_at,type:x.vehicle_type,plate:x.plate_number,make:x.make_model||'',capacity:x.seating_capacity||'',status:x.status})),
+ driver:rows.driver.map(x=>({id:x.local_ref||x.id,created:x.created_at,name:x.full_name,phone:x.mobile_number||'',license:x.license_number||'',status:x.status,notes:x.notes||''})),
+ assignment:rows.assignment.map(x=>({id:x.local_ref||x.id,created:x.created_at,driver:dById.get(x.driver_id)||'',vehicle:vById.get(x.vehicle_id)||'',payment:x.payment_arrangement,amount:String(x.amount_php??0),percentage:String(x.driver_share_percent??''),start:x.start_date,notes:x.agreement_details||''})),
+ trip:rows.trip.map(x=>({id:x.local_ref||x.id,created:x.created_at,date:x.trip_date,vehicle:vById.get(x.vehicle_id)||'',driver:dById.get(x.driver_id)||'',amount:String(x.collection_php??0),notes:x.notes||''})),
+ expense:rows.expense.map(x=>({id:x.local_ref||x.id,created:x.created_at,date:x.expense_date,category:x.category,vehicle:vById.get(x.vehicle_id)||'',amount:String(x.amount_php??0),notes:x.details||''})),
+ maintenance:rows.maintenance.map(x=>({id:x.local_ref||x.id,created:x.created_at,date:x.service_date,vehicle:vById.get(x.vehicle_id)||'',service:x.service_performed,cost:String(x.cost_php??0),next:x.next_service_date||'',notes:x.notes||''})),
+ settlement:rows.settlement.map(x=>({id:x.local_ref||x.id,created:x.created_at,date:x.payment_date,driver:dById.get(x.driver_id)||'',amount:String(x.amount_paid_php??0),method:x.payment_method,reference:x.reference_number||'',notes:x.notes||''}))
+ };return mapped;
+}
+async function syncAll(){if(!user||busy)return;busy=true;status('Syncing cloud records…');try{
+ const previousOwner=localStorage.getItem('mtt_cloud_owner');
+ if(previousOwner&&previousOwner!==user.id){for(const k of tables)window.mtData[k]=[];}
+ // Push local records in dependency order; local_ref prevents duplicate uploads on repeat syncs.
+ const vehicleRows=window.mtData.vehicle,driverRows=window.mtData.driver;
+ await upsert('vehicle',vehicleRows,user.id,{});await upsert('driver',driverRows,user.id,{});
+ const maps=buildMaps({vehicle:vehicleRows.map(x=>({id:x.id,plate_number:x.plate,vehicle_type:x.type})),driver:driverRows.map(x=>({id:x.id,full_name:x.name}))});
+ // Resolve database UUIDs for parent rows before uploading child records.
+ const parentRows={};{const {data,error}=await supabase.from(tableName.vehicle).select('id,local_ref,plate_number,vehicle_type').eq('owner_id',user.id);if(error)throw error;parentRows.vehicle=data||[]}{const {data,error}=await supabase.from(tableName.driver).select('id,local_ref,full_name').eq('owner_id',user.id);if(error)throw error;parentRows.driver=data||[]}
+ const dbMaps={drivers:new Map(parentRows.driver.map(x=>[String(x.local_ref),x])),vehicles:new Map(parentRows.vehicle.map(x=>[`${x.plate_number} · ${x.vehicle_type}`,x]))};
+ const remap={drivers:new Map([...dbMaps.drivers.values()].map(x=>[window.mtData.driver.find(r=>String(r.id)===String(x.local_ref))?.name,x])),vehicles:dbMaps.vehicles};
+ // Child records refer to local display values; maps are converted to the corresponding cloud UUIDs.
+ const childMaps={drivers:new Map(),vehicles:new Map()};for(const r of window.mtData.driver){const x=dbMaps.drivers.get(String(r.id));if(x)childMaps.drivers.set(r.name,x)}for(const r of window.mtData.vehicle){const x=dbMaps.vehicles.get(`${r.plate} · ${r.type}`);if(x)childMaps.vehicles.set(`${r.plate} · ${r.type}`,x)}
+ await upsert('assignment',window.mtData.assignment,user.id,childMaps);await upsert('trip',window.mtData.trip,user.id,childMaps);await upsert('expense',window.mtData.expense,user.id,childMaps);await upsert('maintenance',window.mtData.maintenance,user.id,childMaps);await upsert('settlement',window.mtData.settlement,user.id,childMaps);
+ const remote=await fetchAll();const fresh=cloudToLocal(remote);for(const k of tables)window.mtData[k]=fresh[k];window.mtPersistLocal();window.mtRender();localStorage.setItem('mtt_cloud_owner',user.id);status('Cloud synced ✓',true);lastError='';
+ }catch(e){lastError=e.message||String(e);status('Sync issue: '+lastError);throw e;}finally{busy=false;}}
+function showError(e){console.error('Manong Tom Taxi cloud sync:',e);status('Sync issue: '+(e.message||'Check your connection'));}
+async function signIn(){const email=$('authEmail').value.trim(),password=$('authPassword').value;if(!password){status('Enter your password to sign in');return}const {data,error}=await supabase.auth.signInWithPassword({email,password});if(error){status(error.message);return}setSignedIn(data.user);await syncAll();}
+async function signUp(){const email=$('authEmail').value.trim(),password=$('authPassword').value;if(password.length<8){status('Create a password with at least 8 characters');return}const {data,error}=await supabase.auth.signUp({email,password});if(error){status(error.message);return}if(data.session){setSignedIn(data.user);await syncAll()}else status('Account request submitted. Check '+email+' for the confirmation email, then return here and sign in.');}
+async function resetPassword(){const email=$('authEmail').value.trim();const {error}=await supabase.auth.resetPasswordForEmail(email);status(error?error.message:'Password reset email requested. Check your inbox and follow the instructions.');}
+async function signOut(){const {error}=await supabase.auth.signOut();if(error){status(error.message);return}setSignedIn(null);}
+async function restore(){const {data,error}=await supabase.auth.getSession();if(error){status(error.message);return}if(data.session){setSignedIn(data.session.user);try{await syncAll()}catch(e){showError(e)}}else setSignedIn(null)}
+window.mtCloud={get user(){return user},syncAll,showError};window.mtSignIn=()=>signIn().catch(showError);window.mtSignUp=()=>signUp().catch(showError);window.mtResetPassword=()=>resetPassword().catch(showError);window.mtSignOut=()=>signOut().catch(showError);window.mtSyncNow=()=>syncAll().catch(showError);
+supabase.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT')setSignedIn(null);else if(session&&!user){setSignedIn(session.user);setTimeout(()=>syncAll().catch(showError),0)}});restore();
+</script></body></html>
