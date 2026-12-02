@@ -11,7 +11,10 @@
     "build:single": "node scripts/build-single-file.mjs",
     "build:apk": "bash scripts/build-apk.sh",
     "deploy:sites": "node scripts/deploy-sites.mjs",
-    "deploy:verify": "node scripts/deploy-sites.mjs --verify"
+    "deploy:verify": "node scripts/deploy-sites.mjs --verify",
+    "prepare:manongtom": "node scripts/prepare-manong-tom-pwa.mjs",
+    "icons:manongtom": "node scripts/make-manong-tom-icons.mjs",
+    "build:apk:manongtom": "bash scripts/build-apk-manongtom.sh"
   },
   "dependencies": {
     "@zxing/browser": "^0.1.5",

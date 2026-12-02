@@ -4,6 +4,8 @@ public/downloads/
 .wrangler/
 .singlefile-build/
 .apk-build/
+.manongtom-apk-build/
+dist-manongtom/
 artifacts/
 *.idsig
 .DS_Store
