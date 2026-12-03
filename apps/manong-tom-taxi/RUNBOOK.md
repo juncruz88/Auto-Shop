@@ -227,10 +227,45 @@ repository secrets:
 - `STAGING_SUPABASE_DB_URL`
 - `STAGING_DB_HOST`
 
+Add both under Settings → Secrets and variables → Actions → **Repository
+secrets**. The job declares no `environment:`, so environment secrets never
+reach it, and Dependabot secrets only reach the Dependabot pull requests this
+job skips.
+
+`STAGING_SUPABASE_DB_URL` must be a `postgres://` or `postgresql://` URI for a
+staging database that has all seven `mtt_*` tables. Prefer the session pooler
+URI (`<project-ref>.pooler.supabase.com:5432`); the direct
+`db.<project-ref>.supabase.co` host is IPv6-only, which a GitHub runner may not
+reach.
+
+`STAGING_DB_HOST` is that URI's host with no scheme, user or port. The dry-run
+script compares it with the URL host and refuses to run on any difference, so
+copy it from the URI verbatim.
+
+Repository secrets are read when the job starts, so adding them needs no
+commit: re-run the failed job from the Actions run page.
+
 It installs `psql`, runs the Stage 2-4 dry run and executes the shared readiness
 guard. A false readiness row fails the job. The default branch requires this
 check, with enforcement applying to admins too. Keep it required in branch
 protection. Never point the dry-run script at production.
+
+### Checks that skip by design
+
+These skips are expected, not failures to fix:
+
+- **Manong Tom Taxi Stage 2-4 staging dry run** skips pull requests from forks
+  and from Dependabot. Neither receives repository secrets, so the staging
+  guard cannot pass there. A Dependabot pull request stays skipped even after a
+  human pushes to its branch, because the job tests the pull request author,
+  not the actor.
+- **Web and single-file build** and **Android APK** skip pull requests by
+  design (`if: github.event_name != 'pull_request'`) and run on branch pushes.
+- **Supabase Preview** skips pull requests while per-PR preview branches are
+  disabled in the Supabase project. Only the default-branch run exercises it.
+  Enabling per-PR previews would also give each pull request an empty preview
+  database, which is the empty-database path Stage 1 skips.
+- **Publish GitHub Release** runs only for `v*` tags.
 
 The separate **Workflow lint** workflow runs `actionlint` over
 `.github/workflows` on every push and pull request.
