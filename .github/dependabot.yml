@@ -1,0 +1,8 @@
+# Keep the action pins used by .github/workflows current, so they do not drift
+# onto a deprecated runner runtime between manual bumps.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
