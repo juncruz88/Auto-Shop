@@ -38,9 +38,9 @@ Stage 2, Stage 3 and Stage 4 are drafted but unapplied:
 Apply Stage 2 before Stage 3. Apply Stage 3 only after its
 data and compatibility gates pass. Apply Stage 4 as the technical gate, but keep
 the old APK retired as a manual release decision; SQL cannot detect which
-installed APK builds are still writing. The
-[Stage 2-4 runbook](RUNBOOK.md) has the exact preflight queries, a rollback-safe
-dry-run script and rollback steps.
+installed APK builds are still writing. The Stage 2-4 runbook
+(`RUNBOOK.md`, added with Stage 1) has the exact preflight queries, a
+rollback-safe dry-run script and rollback steps.
 
 On each device the first launch performs the local additive migration:
 
