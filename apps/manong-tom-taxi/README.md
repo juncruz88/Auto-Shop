@@ -21,16 +21,6 @@ as integer centavos alongside the legacy peso fields. This is an additive migrat
 existing numeric `id` values and the old `amount`, `cost` and `percentage` fields
 stay in place for the sideloaded old APK.
 
-Apply the cloud migration first, then install this client build:
-
-```sql
--- In the Supabase SQL editor, run:
--- supabase/migrations/20261203000100_manong_tom_taxi_refs_and_money.sql
-```
-
-The Stage 1 migration adds nullable columns, backfills them from the existing rows
-and adds triggers. It does not add constraints or drop legacy columns.
-
 Stage 2, Stage 3 and Stage 4 are drafted but unapplied:
 
 - `supabase/migrations/20261203000150_manong_tom_taxi_local_ref_unique_indexes.sql`
@@ -45,7 +35,7 @@ Stage 2, Stage 3 and Stage 4 are drafted but unapplied:
   creates a read-only readiness view. It deliberately does not drop tables,
   columns, triggers or constraints.
 
-Apply Stage 2 after Stage 1 and before Stage 3. Apply Stage 3 only after its
+Apply Stage 2 before Stage 3. Apply Stage 3 only after its
 data and compatibility gates pass. Apply Stage 4 as the technical gate, but keep
 the old APK retired as a manual release decision; SQL cannot detect which
 installed APK builds are still writing.
