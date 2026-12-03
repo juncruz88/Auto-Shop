@@ -5,13 +5,40 @@
 -- needed before the old APK and its legacy columns can be considered for
 -- retirement.
 --
+-- A fresh Supabase preview branch applies the migrations to an empty database
+-- that has none of the legacy tables; the readiness view needs all seven, so
+-- such a database skips this file and a partial schema fails loudly.
+--
 -- Actual old-APK decommissioning is a manual release decision: SQL cannot see
 -- which installed APK builds are still writing to the cloud.
 
 begin;
 
-create schema if not exists mtt_private;
+do $stage4$
+declare
+  missing_tables integer;
+begin
+  select count(*)
+  into missing_tables
+  from (values
+    ('mtt_vehicles'), ('mtt_drivers'), ('mtt_assignments'),
+    ('mtt_trips'), ('mtt_expenses'), ('mtt_maintenance'), ('mtt_settlements')
+  ) as tables(table_name)
+  where to_regclass(format('public.%I', table_name)) is null;
 
+  if missing_tables = 7 then
+    raise notice 'Stage 4 gate skipped: this database has none of the legacy Manong Tom Taxi tables';
+    return;
+  end if;
+
+  if missing_tables > 0 then
+    raise exception 'Stage 4 gate: % of the 7 legacy tables are missing, so the schema is partial',
+      missing_tables;
+  end if;
+
+  execute 'create schema if not exists mtt_private';
+
+  execute $ddl$
 create or replace view mtt_private.mtt_stage4_retirement_readiness as
 select
   'canonical_ids'::text as gate,
@@ -143,23 +170,24 @@ select
         'driver_share_percent'
       )
   ),
-  'Legacy money and percentage columns must still exist'::text;
+  'Legacy money and percentage columns must still exist'::text
+  $ddl$;
 
-revoke all on table mtt_private.mtt_stage4_retirement_readiness from public;
+  execute 'revoke all on table mtt_private.mtt_stage4_retirement_readiness from public';
 
-do $$
-begin
-  if exists (select 1 from pg_roles where rolname = 'anon') then
-    execute 'revoke all on table mtt_private.mtt_stage4_retirement_readiness from anon';
-  end if;
+  begin
+    if exists (select 1 from pg_roles where rolname = 'anon') then
+      execute 'revoke all on table mtt_private.mtt_stage4_retirement_readiness from anon';
+    end if;
 
-  if exists (select 1 from pg_roles where rolname = 'authenticated') then
-    execute 'revoke all on table mtt_private.mtt_stage4_retirement_readiness from authenticated';
-  end if;
+    if exists (select 1 from pg_roles where rolname = 'authenticated') then
+      execute 'revoke all on table mtt_private.mtt_stage4_retirement_readiness from authenticated';
+    end if;
+  end;
+
+  execute 'comment on view mtt_private.mtt_stage4_retirement_readiness is
+    ''Read-only Stage 4 gate in the mtt_private schema. All true means the schema is ready to discuss retiring the old APK; it does not prove that no old APK is installed.''';
 end;
-$$;
-
-comment on view mtt_private.mtt_stage4_retirement_readiness is
-  'Read-only Stage 4 gate in the mtt_private schema. All true means the schema is ready to discuss retiring the old APK; it does not prove that no old APK is installed.';
+$stage4$;
 
 commit;

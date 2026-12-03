@@ -197,6 +197,49 @@ async function databaseWithWrongUniqueIndex(kind) {
 }
 
 describe('Manong Tom Taxi Supabase migration', () => {
+  it('applies every stage without creating anything on an empty database', async () => {
+    const db = new PGlite();
+    try {
+      await db.exec(migrationSql);
+      await db.exec(stage2Sql);
+      await db.exec(stage3Sql);
+      await db.exec(stage4Sql);
+
+      const leftovers = await oneRow(db, `
+        select
+          to_regclass('public.mtt_vehicles')::text as vehicles,
+          to_regclass('mtt_private.mtt_stage3_nullability_baseline')::text as baseline,
+          to_regclass('mtt_private.mtt_stage4_retirement_readiness')::text as readiness,
+          to_regprocedure('public.mtt_try_centavos(text)')::text as helper
+      `);
+      expect(leftovers).toEqual({
+        vehicles: null,
+        baseline: null,
+        readiness: null,
+        helper: null,
+      });
+    } finally {
+      await db.close();
+    }
+  });
+
+  it('fails Stage 1 on a partial schema instead of skipping it', async () => {
+    const db = new PGlite();
+    try {
+      await db.exec(`
+        create table public.mtt_vehicles (id uuid primary key, owner_id uuid);
+        create table public.mtt_drivers (id uuid primary key, owner_id uuid);
+        create table public.mtt_assignments (id uuid primary key, owner_id uuid);
+      `);
+
+      await expect(db.exec(migrationSql)).rejects.toThrow(
+        /Stage 1 gate: 4 of the 7 legacy tables are missing/,
+      );
+    } finally {
+      await db.close();
+    }
+  });
+
   it('runs on a disposable Postgres and backfills existing rows', async () => {
     const db = await disposableDatabase();
     try {
