@@ -251,7 +251,8 @@ main .topline h2{
 </div>
 <div class="actions hidden" style="margin-top:12px" id="signedInActions"><button class="secondary" onclick="mtSyncNow()">Sync now</button><button class="ghost" onclick="mtSignOut()">Sign out</button></div>
 <p class="sub">Use your own password here. Never send it in chat. Supabase may email a confirmation link before the first sign-in is allowed.</p>
-<hr style="border:0;border-top:1px solid var(--line);margin:20px 0"><h3>Philippine settings</h3><div class="formgrid"><div class="field"><label>Currency</label><input value="Philippine Peso (₱)" disabled></div><div class="field"><label>Time zone</label><input value="Asia/Manila" disabled></div><div class="field"><label>Date format</label><input value="DD/MM/YYYY" disabled></div><div class="field"><label>Distance</label><input value="Kilometers (km)" disabled></div><div class="field"><label>Language</label><input value="English" disabled></div><div class="field"><label>Business name</label><input value="Manong Tom Taxi" disabled></div></div><hr style="border:0;border-top:1px solid var(--line);margin:20px 0"><h3>Data tools</h3><div class="actions"><button class="secondary" onclick="exportCSV()">Export CSV backup</button><button class="danger" onclick="clearData()">Clear local data</button></div><p class="sub">Cloud records are protected by Supabase sign-in and row-level security. Offline entries stay on this device and are uploaded after you sign in and sync.</p></div></section>
+<hr style="border:0;border-top:1px solid var(--line);margin:20px 0"><h3>Philippine settings</h3><div class="formgrid"><div class="field"><label>Currency</label><input value="Philippine Peso (₱)" disabled></div><div class="field"><label>Time zone</label><input value="Asia/Manila" disabled></div><div class="field"><label>Date format</label><input value="DD/MM/YYYY" disabled></div><div class="field"><label>Distance</label><input value="Kilometers (km)" disabled></div><div class="field"><label>Language</label><input value="English" disabled></div><div class="field"><label>Business name</label><input value="Manong Tom Taxi" disabled></div></div><hr style="border:0;border-top:1px solid var(--line);margin:20px 0"><h3>Data tools</h3><div class="notice hidden" id="migrationNotice"></div>
+<div class="actions"><button class="secondary" onclick="exportCSV()">Export records (CSV extract)</button><button class="danger" onclick="clearData()">Clear local data</button></div><p class="sub">Cloud records are protected by Supabase sign-in and row-level security. Offline entries stay on this device and are uploaded after you sign in and sync. The CSV export is a records extract, not a full backup or restore.</p></div></section>
 </main></div>
 <div id="modal" class="hidden" style="position:fixed;inset:0;background:#10251dcc;z-index:10;overflow:auto;padding:20px"><div style="background:white;max-width:620px;margin:5vh auto;border-radius:16px;padding:20px"><div class="topline"><h2 id="modalTitle">Add record</h2><button class="ghost" onclick="closeForm()">✕</button></div><form id="recordForm"><div id="formFields" class="formgrid"></div><div class="formactions"><button type="submit">Save record</button><button type="button" class="ghost" onclick="closeForm()">Cancel</button></div></form></div></div>
 <script>
@@ -266,9 +267,145 @@ maintenance:[['date','Service date','date'],['vehicle','Vehicle','selectVehicles
 settlement:[['date','Payment date','date'],['driver','Driver','selectDrivers'],['amount','Amount paid (₱)','number'],['method','Payment method','select',['Cash','GCash','Bank transfer','Other']],['reference','Reference / receipt number','text'],['notes','Notes','text']]
 };
 let data={};Object.keys(keys).forEach(k=>data[k]=JSON.parse(localStorage.getItem(keys[k])||'[]'));
-const peso=n=>'₱'+Number(n||0).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2});
 const todayISO=()=>new Date().toISOString().slice(0,10);
-function save(){Object.keys(keys).forEach(k=>localStorage.setItem(keys[k],JSON.stringify(data[k])));render();if(window.mtCloud&&window.mtCloud.user)window.mtCloud.syncAll().catch(window.mtCloud.showError)}
+const SCHEMA_VERSION='2';
+/* MTT_MODEL_BEGIN */
+const recordKinds=['vehicle','driver','assignment','trip','expense','maintenance','settlement'];
+const moneyPairs={assignment:{legacy:'amount',cents:'amount_centavos'},trip:{legacy:'amount',cents:'amount_centavos'},expense:{legacy:'amount',cents:'amount_centavos'},maintenance:{legacy:'cost',cents:'cost_centavos'},settlement:{legacy:'amount',cents:'amount_centavos'}};
+function makeLocalRef(){return String((globalThis.crypto&&globalThis.crypto.randomUUID)?globalThis.crypto.randomUUID():'mtt-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10))}
+function parseCentavos(value){
+ if(value===undefined||value===null||value==='')return null;
+ const text=String(value).replace(/[₱,\s]/g,'');
+ if(!/^-?\d+(\.\d+)?$/.test(text))return null;
+ const number=Number(text);
+ if(!Number.isFinite(number)||number<0)return null;
+ return Math.round(number*100);
+}
+function centsToPeso(cents){return (Number(cents||0)/100).toFixed(2)}
+function pesoFromCentavos(cents){return '₱'+(Number(cents||0)/100).toLocaleString('en-PH',{minimumFractionDigits:2,maximumFractionDigits:2})}
+function parseBasisPoints(value){
+ if(value===undefined||value===null||value==='')return null;
+ const text=String(value).replace(/[%\s]/g,'');
+ if(!/^\d+(\.\d+)?$/.test(text))return null;
+ const number=Number(text);
+ if(!Number.isFinite(number)||number<0||number>100)return null;
+ return Math.round(number*100);
+}
+function bpToPercent(bp){return (Number(bp||0)/100).toFixed(2)}
+function finiteNumber(value){return value===null||value===undefined||value===''?NaN:Number(value)}
+function localRef(row){return String(row.local_ref||row.id||'')}
+function vehicleLabel(row){return `${row.plate||''} · ${row.type||''}`}
+function uniqueRef(records,kind,label){
+ const matches=(records&&records[kind]?records[kind]:[]).filter(row=>kind==='vehicle'?vehicleLabel(row)===label:String(row.name||'')===label);
+ return matches.length===1?localRef(matches[0]):null;
+}
+function normalizeLocalRecord(kind,row,ownerId,records){
+ if(!row||typeof row!=='object')return row;
+ if(!row.id&&!row.local_ref)row.id=makeLocalRef();
+ if(!row.local_ref)row.local_ref=String(row.id);
+ row.record_id=row.record_id||row.local_ref;
+ if(ownerId&&!row.owner_id)row.owner_id=String(ownerId);
+ let issue=false;
+ const pair=moneyPairs[kind];
+ if(pair){
+   let cents=finiteNumber(row[pair.cents]);
+   if(!Number.isFinite(cents)){
+     const parsed=parseCentavos(row[pair.legacy]);
+     if(parsed!==null)row[pair.cents]=parsed;
+     else if(row[pair.legacy]===undefined||row[pair.legacy]===null||row[pair.legacy]==='')row[pair.cents]=0;
+     else{
+       row[pair.cents]=null;
+       issue=true;
+     }
+   }else row[pair.cents]=Math.max(0,Math.round(cents));
+   if((row[pair.legacy]===undefined||row[pair.legacy]===null||row[pair.legacy]==='')&&Number.isFinite(row[pair.cents]))row[pair.legacy]=centsToPeso(row[pair.cents]);
+ }
+ if(kind==='assignment'){
+   let bp=finiteNumber(row.driver_share_bp);
+   if(!Number.isFinite(bp)){
+     const parsed=parseBasisPoints(row.percentage);
+     if(parsed!==null)row.driver_share_bp=parsed;
+     else if(row.percentage===undefined||row.percentage===null||row.percentage==='')row.driver_share_bp=0;
+     else{
+       row.driver_share_bp=null;
+       issue=true;
+     }
+   }else row.driver_share_bp=Math.max(0,Math.round(bp));
+   if((row.percentage===undefined||row.percentage===null||row.percentage==='')&&Number.isFinite(row.driver_share_bp))row.percentage=bpToPercent(row.driver_share_bp);
+ }
+ const needsDriver=['assignment','trip','settlement'].includes(kind);
+ const needsVehicle=['assignment','trip','expense','maintenance'].includes(kind);
+ if(needsDriver&&row.driver&&!row.driver_ref)row.driver_ref=uniqueRef(records,'driver',row.driver);
+ if(needsVehicle&&row.vehicle&&!row.vehicle_ref)row.vehicle_ref=uniqueRef(records,'vehicle',row.vehicle);
+ if(needsDriver&&!row.driver_ref)issue=true;
+ if(needsVehicle&&!row.vehicle_ref)issue=true;
+ row.needs_review=!!issue;
+ return row;
+}
+function migrateLocalData(source,ownerId){
+ for(const kind of recordKinds){
+   if(!Array.isArray(source[kind]))source[kind]=[];
+   source[kind].forEach(row=>normalizeLocalRecord(kind,row,ownerId,source));
+ }
+ return source;
+}
+function mergeLocalWithRemote(local,remote){
+ const merged={};
+ for(const kind of recordKinds){
+   const remoteRows=Array.isArray(remote[kind])?remote[kind]:[];
+   const remoteKeys=new Set(remoteRows.map(localRef));
+   const localRows=Array.isArray(local[kind])?local[kind]:[];
+   merged[kind]=remoteRows.concat(localRows.filter(row=>!remoteKeys.has(localRef(row))));
+ }
+ return merged;
+}
+function sumCentavos(rows,field){
+ return (rows||[]).reduce((total,row)=>total+Math.max(0,Math.trunc(Number(row[field])||0)),0);
+}
+function daysInclusive(a,b){return Math.max(1,Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000)+1)}
+function settlementShares(trips,agreement,payments,from,to){
+ const gross=sumCentavos(trips,'amount_centavos');
+ if(!agreement)return{hasAgreement:false,gross};
+ const days=daysInclusive(from,to);
+ const rate=Math.max(0,Math.trunc(Number(agreement.amount_centavos)||0));
+ const bp=Math.max(0,Math.min(10000,Math.trunc(Number(agreement.driver_share_bp)||0)));
+ let driverShare=0,operatorShare=0,detail='';
+ if(agreement.payment==='Percentage sharing'){
+   driverShare=Math.round(gross*bp/10000);
+   operatorShare=gross-driverShare;
+   detail=`Driver share ${bp/100}%; operator share ${(10000-bp)/100}%.`;
+ }else if(agreement.payment==='Daily boundary'||agreement.payment==='Daily rental'){
+   const dailyTotal=rate*days;
+   driverShare=Math.max(0,gross-dailyTotal);
+   operatorShare=Math.min(gross,dailyTotal);
+   detail=`Agreed daily amount: ${pesoFromCentavos(rate)} × ${days} day(s).`;
+ }else{
+   driverShare=gross;
+   operatorShare=0;
+   detail='Custom agreement: verify the split and adjust the actual payment manually.';
+ }
+ const already=sumCentavos(payments,'amount_centavos');
+ return{hasAgreement:true,gross,driverShare,operatorShare,already,balance:Math.max(0,driverShare-already),days,detail};
+}
+/* MTT_MODEL_END */
+function migrateLocalStore(){
+ const owner=localStorage.getItem('mtt_cloud_owner')||null;
+ migrateLocalData(data,owner);
+ localStorage.setItem('mtt_schema_version',SCHEMA_VERSION);
+ recordKinds.forEach(kind=>localStorage.setItem(keys[kind],JSON.stringify(data[kind])));
+}
+function save(){
+ Object.keys(keys).forEach(kind=>{
+   data[kind].forEach(row=>{
+     normalizeLocalRecord(kind,row,row.owner_id||null,data);
+   });
+   localStorage.setItem(keys[kind],JSON.stringify(data[kind]));
+ });
+ localStorage.setItem('mtt_schema_version',SCHEMA_VERSION);
+ window.mttLocalRevision=(window.mttLocalRevision||0)+1;
+ render();
+ if(window.mtCloud&&window.mtCloud.user)window.mtCloud.syncAll().catch(window.mtCloud.showError);
+}
 function showPage(id){
  const page=document.getElementById(id);
  if(!page || !page.classList.contains('page'))return;
@@ -300,37 +437,55 @@ const initiallyVisiblePage=document.querySelector('.page:not(.hidden)');
 if(initiallyVisiblePage)showPage(initiallyVisiblePage.id);
 function openForm(type){let html='';fields[type].forEach(([name,label,kind,opts])=>{let control='';if(kind==='select'||kind==='selectDrivers'||kind==='selectVehicles'){let list=kind==='selectDrivers'?data.driver.map(x=>x.name):kind==='selectVehicles'?data.vehicle.map(x=>x.plate+' · '+x.type):opts;control=`<select name="${name}" required><option value="">Select...</option>${list.map(x=>`<option>${esc(x)}</option>`).join('')}</select>`}else control=`<input name="${name}" type="${kind}" ${kind==='number'?'min="0" step="0.01"':''} ${['date','number'].includes(kind)?'':'placeholder="'+label+'"'} ${['date','number'].includes(kind)?'':'required'}>`;html+=`<div class="field"><label>${label}</label>${control}</div>`});document.getElementById('formFields').innerHTML=html;document.getElementById('modalTitle').textContent='Add '+type;document.getElementById('recordForm').dataset.type=type;document.getElementById('modal').classList.remove('hidden');let d=document.querySelector('#formFields input[type=date]');if(d)d.value=todayISO()}
 function closeForm(){document.getElementById('modal').classList.add('hidden')}
-document.getElementById('recordForm').onsubmit=e=>{e.preventDefault();let f=new FormData(e.target),obj={id:Date.now(),created:new Date().toISOString()};for(let [k,v] of f)obj[k]=v;let type=e.target.dataset.type;data[type].unshift(obj);save();closeForm();e.target.reset()};
+document.getElementById('recordForm').onsubmit=e=>{
+ e.preventDefault();
+ const form=new FormData(e.target);
+ const type=e.target.dataset.type;
+ const id=makeLocalRef();
+ const obj={id,local_ref:id,record_id:id,created:new Date().toISOString()};
+ for(const [key,value] of form)obj[key]=value;
+ if(window.mtCloud&&window.mtCloud.user)obj.owner_id=window.mtCloud.user.id;
+ normalizeLocalRecord(type,obj,obj.owner_id||null,data);
+ data[type].unshift(obj);
+ save();
+ closeForm();
+ e.target.reset();
+};
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function table(id,rows,cols){let el=document.getElementById(id);if(!rows.length){el.innerHTML='<div class="empty">No records yet. Use the button above to add your first record.</div>';return}el.innerHTML='<div style="overflow:auto"><table><thead><tr>'+cols.map(c=>'<th>'+c[1]+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(c=>'<td>'+esc(r[c[0]]||'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>'}
 function render(){table('vehicleTable',data.vehicle,[['type','Type'],['plate','Plate / franchise'],['make','Model'],['status','Status']]);table('driverTable',data.driver,[['name','Driver'],['phone','Mobile'],['license','License'],['status','Status']]);table('assignmentTable',data.assignment,[['driver','Driver'],['vehicle','Vehicle'],['payment','Arrangement'],['amount','Amount ₱'],['percentage','Share %'],['start','Start date']]);table('tripTable',data.trip,[['date','Date'],['vehicle','Vehicle'],['driver','Driver'],['amount','Collection ₱'],['notes','Notes']]);table('expenseTable',data.expense,[['date','Date'],['category','Category'],['vehicle','Vehicle'],['amount','Amount ₱'],['notes','Details']]);table('maintenanceTable',data.maintenance,[['date','Service date'],['vehicle','Vehicle'],['service','Service'],['cost','Cost ₱'],['next','Next service']]);table('settlementTable',data.settlement,[['date','Payment date'],['driver','Driver'],['amount','Amount paid ₱'],['method','Method'],['reference','Reference']]);
-let sum=(arr,key)=>arr.reduce((s,x)=>s+Number(x[key]||0),0),today=todayISO(),tc=data.trip.filter(x=>x.date===today),te=data.expense.filter(x=>x.date===today);
-document.getElementById('vehicleCount').textContent=data.vehicle.length;document.getElementById('driverCount').textContent=data.driver.filter(x=>x.status==='Active').length;document.getElementById('collectionTotal').textContent=peso(sum(tc,'amount'));document.getElementById('expenseTotal').textContent=peso(sum(te,'amount'));
+const today=todayISO(),tc=data.trip.filter(x=>x.date===today),te=data.expense.filter(x=>x.date===today);
+document.getElementById('vehicleCount').textContent=data.vehicle.length;document.getElementById('driverCount').textContent=data.driver.filter(x=>x.status==='Active').length;document.getElementById('collectionTotal').textContent=pesoFromCentavos(sumCentavos(tc,'amount_centavos'));document.getElementById('expenseTotal').textContent=pesoFromCentavos(sumCentavos(te,'amount_centavos'));
 let taxis=data.vehicle.filter(x=>x.type==='Taxi').length,trikes=data.vehicle.filter(x=>x.type==='Tricycle').length;document.getElementById('fleetMix').innerHTML=data.vehicle.length?`<p>🚕 Taxi <b>${taxis}</b></p><p>🛺 Tricycle <b>${trikes}</b></p>`:'No vehicles registered yet.';
-let recent=[...data.trip.map(x=>({...x,label:'Collection',val:x.amount})),...data.expense.map(x=>({...x,label:'Expense',val:x.amount}))].sort((a,b)=>b.id-a.id).slice(0,5);document.getElementById('recentActivity').innerHTML=recent.length?'<table><tbody>'+recent.map(x=>`<tr><td>${esc(x.date)}</td><td>${x.label}</td><td>${peso(x.val)}</td></tr>`).join('')+'</tbody></table>':'No activity recorded yet.';
-let c=sum(data.trip,'amount'),ex=sum(data.expense,'amount');document.getElementById('allCollections').textContent=peso(c);document.getElementById('allExpenses').textContent=peso(ex);document.getElementById('netAmount').textContent=peso(c-ex);document.getElementById('tripCount').textContent=data.trip.length;document.getElementById('reportSummary').textContent=`${data.trip.length} collection records and ${data.expense.length} expense records currently saved on this device.`}
+let recent=[...data.trip.map(x=>({date:x.date,label:'Collection',cents:x.amount_centavos,created:x.created})),...data.expense.map(x=>({date:x.date,label:'Expense',cents:x.amount_centavos,created:x.created}))].sort((a,b)=>String(b.created||b.date||'').localeCompare(String(a.created||a.date||''))).slice(0,5);document.getElementById('recentActivity').innerHTML=recent.length?'<table><tbody>'+recent.map(x=>`<tr><td>${esc(x.date)}</td><td>${x.label}</td><td>${pesoFromCentavos(x.cents)}</td></tr>`).join('')+'</tbody></table>':'No activity recorded yet.';
+let c=sumCentavos(data.trip,'amount_centavos'),ex=sumCentavos(data.expense,'amount_centavos');document.getElementById('allCollections').textContent=pesoFromCentavos(c);document.getElementById('allExpenses').textContent=pesoFromCentavos(ex);document.getElementById('netAmount').textContent=pesoFromCentavos(c-ex);document.getElementById('tripCount').textContent=data.trip.length;document.getElementById('reportSummary').textContent=`${data.trip.length} collection records and ${data.expense.length} expense records currently saved on this device.`;
+const reviewCount=Object.values(data).reduce((n,rows)=>n+rows.filter(r=>r.needs_review).length,0),migrationNote=document.getElementById('migrationNotice');
+if(migrationNote){migrationNote.classList.toggle('hidden',!reviewCount);migrationNote.textContent=reviewCount?`${reviewCount} local record(s) are missing a stable driver or vehicle match. They stay on this device and are not uploaded until a unique match exists.`:'Local record links are ready for sync.'}}
 function calculateSettlement(){
  const driver=document.getElementById('settleDriver').value,from=document.getElementById('settleFrom').value,to=document.getElementById('settleTo').value;
  const box=document.getElementById('settlementResult');
  if(!driver||!from||!to||from>to){box.innerHTML='<p class="sub">Choose a driver and a valid date range.</p>';return}
  const agreement=data.assignment.find(a=>a.driver===driver);
- const trips=data.trip.filter(t=>t.driver===driver&&t.date>=from&&t.date<=to);
- const gross=trips.reduce((s,t)=>s+Number(t.amount||0),0);
  if(!agreement){box.innerHTML='<p class="sub">No payment agreement found for this driver. Create an assignment first.</p>';return}
- let driverShare=0,operatorShare=0,detail='';
- const rate=Number(agreement.amount||0),pct=Number(agreement.percentage||0);
- if(agreement.payment==='Percentage sharing'){driverShare=gross*pct/100;operatorShare=gross-driverShare;detail=`Driver share ${pct}%; operator share ${100-pct}%.`}
- else if(agreement.payment==='Daily boundary'||agreement.payment==='Daily rental'){driverShare=Math.max(0,gross-rate*daysInclusive(from,to));operatorShare=Math.min(gross,rate*daysInclusive(from,to));detail=`Agreed daily amount: ${peso(rate)} × ${daysInclusive(from,to)} day(s).`}
- else {driverShare=gross;operatorShare=0;detail='Custom agreement: verify the split and adjust the actual payment manually.'}
- const already=data.settlement.filter(s=>s.driver===driver&&s.date>=from&&s.date<=to).reduce((s,x)=>s+Number(x.amount||0),0);
- box.innerHTML=`<hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><p><b>${esc(driver)}</b> · ${esc(from)} to ${esc(to)}</p><p>Agreement: <b>${esc(agreement.payment)}</b> — ${esc(detail)}</p><div class="cards"><div class="card"><small>Gross collections</small><div class="value">${peso(gross)}</div></div><div class="card"><small>Estimated driver share</small><div class="value">${peso(driverShare)}</div></div><div class="card"><small>Estimated operator share</small><div class="value">${peso(operatorShare)}</div></div><div class="card"><small>Payments already recorded</small><div class="value">${peso(already)}</div></div></div><p><b>Estimated driver balance:</b> ${peso(Math.max(0,driverShare-already))}</p>`;
+ const trips=data.trip.filter(t=>t.driver===driver&&t.date>=from&&t.date<=to);
+ const payments=data.settlement.filter(s=>s.driver===driver&&s.date>=from&&s.date<=to);
+ const result=settlementShares(trips,agreement,payments,from,to);
+ box.innerHTML=`<hr style="border:0;border-top:1px solid var(--line);margin:18px 0"><p><b>${esc(driver)}</b> · ${esc(from)} to ${esc(to)}</p><p>Agreement: <b>${esc(agreement.payment)}</b> — ${esc(result.detail)}</p><div class="cards"><div class="card"><small>Gross collections</small><div class="value">${pesoFromCentavos(result.gross)}</div></div><div class="card"><small>Estimated driver share</small><div class="value">${pesoFromCentavos(result.driverShare)}</div></div><div class="card"><small>Estimated operator share</small><div class="value">${pesoFromCentavos(result.operatorShare)}</div></div><div class="card"><small>Payments already recorded</small><div class="value">${pesoFromCentavos(result.already)}</div></div></div><p><b>Estimated driver balance:</b> ${pesoFromCentavos(result.balance)}</p>`;
 }
-function daysInclusive(a,b){return Math.max(1,Math.round((new Date(b+'T00:00:00')-new Date(a+'T00:00:00'))/86400000)+1)}
 function fillSettlementDrivers(){const s=document.getElementById('settleDriver');if(s)s.innerHTML='<option value="">Choose driver</option>'+data.driver.map(d=>`<option>${esc(d.name)}</option>`).join('')}
-function exportCSV(){let lines=['RecordType,Date,NameOrVehicle,Category,Amount'];Object.entries(data).forEach(([k,arr])=>arr.forEach(x=>lines.push([k,x.date||'',x.name||x.plate||x.vehicle||x.driver||'',x.category||x.payment||'',x.amount||x.cost||''].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(','))));let blob=new Blob([lines.join('\n')],{type:'text/csv'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='manong-tom-taxi-backup.csv';a.click();URL.revokeObjectURL(a.href)}
+function exportCSV(){
+ const lines=['RecordType,LocalRef,RecordID,Date,NameOrVehicle,Category,DriverRef,VehicleRef,LegacyAmount,AmountCentavos,LegacyPercentage,DriverShareBP,Notes'];
+ Object.entries(data).forEach(([kind,arr])=>arr.forEach(x=>{
+   const pair=moneyPairs[kind]||{};
+   lines.push([kind,x.local_ref||'',x.record_id||'',x.date||x.start||x.created||'',x.name||x.plate||x.driver||x.vehicle||'',x.category||x.payment||x.service||'',x.driver_ref||'',x.vehicle_ref||'',pair.legacy?(x[pair.legacy]??''):'',pair.cents?(x[pair.cents]??''):'',kind==='assignment'?(x.percentage??''):'',kind==='assignment'?(x.driver_share_bp??''):'',x.notes||x.reference||''].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(','));
+ }));
+ const blob=new Blob([lines.join('\n')],{type:'text/csv'});
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='manong-tom-taxi-records.csv';a.click();URL.revokeObjectURL(a.href);
+}
 function clearData(){if(confirm('Delete all Manong Tom Taxi records saved on this device? This cannot be undone.')){Object.keys(data).forEach(k=>data[k]=[]);save()}}
+migrateLocalStore();
 fillSettlementDrivers();document.getElementById('today').textContent=new Date().toLocaleDateString('en-PH',{weekday:'long',year:'numeric',month:'long',day:'numeric',timeZone:'Asia/Manila'});render();
-window.mtData=data;window.mtKeys=keys;window.mtRender=render;window.mtPersistLocal=()=>Object.keys(keys).forEach(k=>localStorage.setItem(keys[k],JSON.stringify(data[k])));
+window.mtData=data;window.mtKeys=keys;window.mtRender=render;window.parseCentavos=parseCentavos;window.parseBasisPoints=parseBasisPoints;window.centsToPeso=centsToPeso;window.pesoFromCentavos=pesoFromCentavos;window.bpToPercent=bpToPercent;window.normalizeLocalRecord=normalizeLocalRecord;window.migrateLocalData=migrateLocalData;window.mergeLocalWithRemote=mergeLocalWithRemote;window.settlementShares=settlementShares;window.mttLocalRevision=0;window.mtPersistLocal=()=>{Object.keys(keys).forEach(k=>localStorage.setItem(keys[k],JSON.stringify(data[k])));localStorage.setItem('mtt_schema_version',SCHEMA_VERSION);};
 </script>
 <script type="module">
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.89.0/+esm';
@@ -343,53 +498,183 @@ let user=null,busy=false,lastError='';
 const $=id=>document.getElementById(id);
 function status(text,good=false){$('syncStatus').textContent=text;$('syncStatus').className='badge'+(good?'':' gray');$('authStatus').textContent=text;}
 function setSignedIn(u){user=u;$('authActions').classList.toggle('hidden',!!u);$('signedInActions').classList.toggle('hidden',!u);$('authPassword').value='';if(u){status('Signed in: '+u.email,true);$('cloudNotice').textContent='Cloud sync is connected. New records are saved locally first and synchronized to your private cloud account.'}else{status('Local mode');$('cloudNotice').textContent='Signed out. Entries remain on this device; sign in under Settings to synchronize.'}}
-function localRef(row){return String(row.id)}
-function vehicleLabel(v){return `${v.plate_number} · ${v.vehicle_type}`}
-function buildMaps(rows){return {drivers:new Map(rows.driver.map(x=>[x.full_name,x])),vehicles:new Map(rows.vehicle.map(x=>[vehicleLabel(x),x]))}}
-async function upsert(kind,records,ownerId,maps){
+function localRef(row){return String(row.local_ref||row.id||'')}
+function vehicleLabel(v){return `${v.plate_number||''} · ${v.vehicle_type||''}`}
+function toNumber(value){return value===null||value===undefined||value===''?NaN:Number(value)}
+function parseMoney(value,legacy){
+ const direct=toNumber(value);
+ if(Number.isFinite(direct))return Math.max(0,Math.round(direct));
+ const parsed=parseCentavos(legacy);
+ if(parsed!==null)return parsed;
+ return legacy===null||legacy===undefined||legacy===''?0:null;
+}
+function parseShare(value,legacy){
+ const direct=toNumber(value);
+ if(Number.isFinite(direct))return Math.max(0,Math.round(direct));
+ const parsed=parseBasisPoints(legacy);
+ if(parsed!==null)return parsed;
+ return legacy===null||legacy===undefined||legacy===''?0:null;
+}
+async function selectAll(table,columns='*',ownerId=null){
+ const page=1000;
+ let from=0;
+ const all=[];
+ for(;;){
+   let query=supabase.from(table).select(columns);
+   if(ownerId)query=query.eq('owner_id',ownerId);
+   const {data,error}=await query.order('created_at',{ascending:true}).order('id',{ascending:true}).range(from,from+page-1);
+   if(error)throw error;
+   const rows=data||[];
+   all.push(...rows);
+   if(!rows.length)break;
+   from+=rows.length;
+   if(from>500000)throw new Error('Cloud sync stopped after 500,000 records');
+ }
+ return all;
+}
+async function upsert(kind,records,ownerId,parents){
  const t=tableName[kind],payload=[];
- for(const r of records){const base={owner_id:ownerId,local_ref:localRef(r)};let x={};
- if(kind==='vehicle')x={vehicle_type:r.type,plate_number:r.plate,make_model:r.make||null,seating_capacity:r.capacity?Number(r.capacity):null,status:r.status||'Active'};
- if(kind==='driver')x={full_name:r.name,mobile_number:r.phone||null,license_number:r.license||null,status:r.status||'Active',notes:r.notes||null};
- if(kind==='assignment'){const d=maps.drivers.get(r.driver),v=maps.vehicles.get(r.vehicle);if(!d||!v)continue;x={driver_id:d.id,vehicle_id:v.id,payment_arrangement:r.payment,amount_php:Number(r.amount||0),driver_share_percent:r.percentage===''?null:Number(r.percentage||0),start_date:r.start||new Date().toISOString().slice(0,10),agreement_details:r.notes||null};}
- if(kind==='trip'){const d=maps.drivers.get(r.driver),v=maps.vehicles.get(r.vehicle);x={trip_date:r.date||new Date().toISOString().slice(0,10),driver_id:d?.id||null,vehicle_id:v?.id||null,collection_php:Number(r.amount||0),notes:r.notes||null};}
- if(kind==='expense'){const v=maps.vehicles.get(r.vehicle);x={expense_date:r.date||new Date().toISOString().slice(0,10),category:r.category||'Other',vehicle_id:v?.id||null,amount_php:Number(r.amount||0),details:r.notes||null};}
- if(kind==='maintenance'){const v=maps.vehicles.get(r.vehicle);x={service_date:r.date||new Date().toISOString().slice(0,10),vehicle_id:v?.id||null,service_performed:r.service||'Service',cost_php:Number(r.cost||0),next_service_date:r.next||null,notes:r.notes||null};}
- if(kind==='settlement'){const d=maps.drivers.get(r.driver);if(!d)continue;x={payment_date:r.date||new Date().toISOString().slice(0,10),driver_id:d.id,amount_paid_php:Number(r.amount||0),payment_method:r.method||'Cash',reference_number:r.reference||null,notes:r.notes||null};}
- payload.push({...base,...x});}
+ for(const r of records){
+   if(!r||r.needs_review)continue;
+   const base={owner_id:ownerId,local_ref:localRef(r),record_id:String(r.record_id||localRef(r))};
+   let x={};
+   if(kind==='vehicle')x={vehicle_type:r.type,plate_number:r.plate,make_model:r.make||null,seating_capacity:r.capacity?Number(r.capacity):null,status:r.status||'Active'};
+   if(kind==='driver')x={full_name:r.name,mobile_number:r.phone||null,license_number:r.license||null,status:r.status||'Active',notes:r.notes||null};
+   if(kind==='assignment'){
+     const d=parents.drivers.get(String(r.driver_ref)),v=parents.vehicles.get(String(r.vehicle_ref));
+     if(!d||!v)continue;
+     const amount=parseMoney(r.amount_centavos,r.amount),bp=parseShare(r.driver_share_bp,r.percentage);
+     if(amount===null||bp===null)continue;
+     x={driver_id:d.id,vehicle_id:v.id,payment_arrangement:r.payment,amount_php:amount/100,amount_centavos:amount,driver_share_percent:bp/100,driver_share_bp:bp,start_date:r.start||new Date().toISOString().slice(0,10),agreement_details:r.notes||null};
+   }
+   if(kind==='trip'){
+     const d=parents.drivers.get(String(r.driver_ref)),v=parents.vehicles.get(String(r.vehicle_ref));
+     if(!d||!v)continue;
+     const amount=parseMoney(r.amount_centavos,r.amount);
+     if(amount===null)continue;
+     x={trip_date:r.date||new Date().toISOString().slice(0,10),driver_id:d.id,vehicle_id:v.id,collection_php:amount/100,collection_centavos:amount,notes:r.notes||null};
+   }
+   if(kind==='expense'){
+     const v=parents.vehicles.get(String(r.vehicle_ref));
+     if(!v)continue;
+     const amount=parseMoney(r.amount_centavos,r.amount);
+     if(amount===null)continue;
+     x={expense_date:r.date||new Date().toISOString().slice(0,10),category:r.category||'Other',vehicle_id:v.id,amount_php:amount/100,amount_centavos:amount,details:r.notes||null};
+   }
+   if(kind==='maintenance'){
+     const v=parents.vehicles.get(String(r.vehicle_ref));
+     if(!v)continue;
+     const cost=parseMoney(r.cost_centavos,r.cost);
+     if(cost===null)continue;
+     x={service_date:r.date||new Date().toISOString().slice(0,10),vehicle_id:v.id,service_performed:r.service||'Service',cost_php:cost/100,cost_centavos:cost,next_service_date:r.next||null,notes:r.notes||null};
+   }
+   if(kind==='settlement'){
+     const d=parents.drivers.get(String(r.driver_ref));
+     if(!d)continue;
+     const amount=parseMoney(r.amount_centavos,r.amount);
+     if(amount===null)continue;
+     x={payment_date:r.date||new Date().toISOString().slice(0,10),driver_id:d.id,amount_paid_php:amount/100,amount_paid_centavos:amount,payment_method:r.method||'Cash',reference_number:r.reference||null,notes:r.notes||null};
+   }
+   payload.push({...base,...x});
+ }
  if(payload.length){const {error}=await supabase.from(t).upsert(payload,{onConflict:'owner_id,local_ref'});if(error)throw error;}
+ return payload.length;
 }
-async function fetchAll(){const out={};for(const k of tables){const {data,error}=await supabase.from(tableName[k]).select('*').order('created_at',{ascending:true});if(error)throw error;out[k]=data||[]}return out}
+async function fetchAll(){
+ const out={};
+ for(const k of tables)out[k]=await selectAll(tableName[k],'*',user.id);
+ return out;
+}
 function cloudToLocal(rows){
- const dById=new Map(rows.driver.map(x=>[x.id,x.name||x.full_name]));
- const vById=new Map(rows.vehicle.map(x=>[x.id,x.plate+' · '+x.type]));
- const mapped={
- vehicle:rows.vehicle.map(x=>({id:x.local_ref||x.id,created:x.created_at,type:x.vehicle_type,plate:x.plate_number,make:x.make_model||'',capacity:x.seating_capacity||'',status:x.status})),
- driver:rows.driver.map(x=>({id:x.local_ref||x.id,created:x.created_at,name:x.full_name,phone:x.mobile_number||'',license:x.license_number||'',status:x.status,notes:x.notes||''})),
- assignment:rows.assignment.map(x=>({id:x.local_ref||x.id,created:x.created_at,driver:dById.get(x.driver_id)||'',vehicle:vById.get(x.vehicle_id)||'',payment:x.payment_arrangement,amount:String(x.amount_php??0),percentage:String(x.driver_share_percent??''),start:x.start_date,notes:x.agreement_details||''})),
- trip:rows.trip.map(x=>({id:x.local_ref||x.id,created:x.created_at,date:x.trip_date,vehicle:vById.get(x.vehicle_id)||'',driver:dById.get(x.driver_id)||'',amount:String(x.collection_php??0),notes:x.notes||''})),
- expense:rows.expense.map(x=>({id:x.local_ref||x.id,created:x.created_at,date:x.expense_date,category:x.category,vehicle:vById.get(x.vehicle_id)||'',amount:String(x.amount_php??0),notes:x.details||''})),
- maintenance:rows.maintenance.map(x=>({id:x.local_ref||x.id,created:x.created_at,date:x.service_date,vehicle:vById.get(x.vehicle_id)||'',service:x.service_performed,cost:String(x.cost_php??0),next:x.next_service_date||'',notes:x.notes||''})),
- settlement:rows.settlement.map(x=>({id:x.local_ref||x.id,created:x.created_at,date:x.payment_date,driver:dById.get(x.driver_id)||'',amount:String(x.amount_paid_php??0),method:x.payment_method,reference:x.reference_number||'',notes:x.notes||''}))
- };return mapped;
+ const driverById=new Map(rows.driver.map(x=>[x.id,x]));
+ const vehicleById=new Map(rows.vehicle.map(x=>[x.id,x]));
+ const driverRef=id=>driverById.get(id)?.local_ref||'';
+ const driverName=id=>driverById.get(id)?.full_name||'';
+ const vehicleRef=id=>vehicleById.get(id)?.local_ref||'';
+ const vehicleText=id=>{const v=vehicleById.get(id);return v?`${v.plate_number} · ${v.vehicle_type}`:''};
+ const money=(cents,legacy)=>{
+   let value=toNumber(cents);
+   if(!Number.isFinite(value))value=parseCentavos(legacy);
+   const blank=legacy===null||legacy===undefined||legacy==='';
+   if(!Number.isFinite(value)&&blank)value=0;
+   return{cents:Number.isFinite(value)?value:null,peso:Number.isFinite(value)?centsToPeso(value):(blank?'0.00':String(legacy)),invalid:!Number.isFinite(value)&&!blank};
+ };
+ const share=(bp,legacy)=>{
+   let value=toNumber(bp);
+   if(!Number.isFinite(value))value=parseBasisPoints(legacy);
+   const blank=legacy===null||legacy===undefined||legacy==='';
+   if(!Number.isFinite(value)&&blank)value=0;
+   return{bp:Number.isFinite(value)?value:null,percent:Number.isFinite(value)?bpToPercent(value):(blank?'0.00':String(legacy)),invalid:!Number.isFinite(value)&&!blank};
+ };
+ return {
+ vehicle:rows.vehicle.map(x=>({id:x.local_ref||String(x.id),local_ref:x.local_ref||String(x.id),record_id:x.record_id||x.local_ref||String(x.id),owner_id:x.owner_id,created:x.created_at,type:x.vehicle_type,plate:x.plate_number,make:x.make_model||'',capacity:x.seating_capacity||'',status:x.status,needs_review:false})),
+ driver:rows.driver.map(x=>({id:x.local_ref||String(x.id),local_ref:x.local_ref||String(x.id),record_id:x.record_id||x.local_ref||String(x.id),owner_id:x.owner_id,created:x.created_at,name:x.full_name,phone:x.mobile_number||'',license:x.license_number||'',status:x.status,notes:x.notes||'',needs_review:false})),
+ assignment:rows.assignment.map(x=>{
+   const a=money(x.amount_centavos,x.amount_php),p=share(x.driver_share_bp,x.driver_share_percent);
+   return{id:x.local_ref||String(x.id),local_ref:x.local_ref||String(x.id),record_id:x.record_id||x.local_ref||String(x.id),owner_id:x.owner_id,created:x.created_at,driver:driverName(x.driver_id),driver_ref:driverRef(x.driver_id),vehicle:vehicleText(x.vehicle_id),vehicle_ref:vehicleRef(x.vehicle_id),payment:x.payment_arrangement,amount:a.peso,amount_centavos:a.cents,percentage:p.percent,driver_share_bp:p.bp,start:x.start_date,notes:x.agreement_details||'',needs_review:!!(!x.driver_id||!x.vehicle_id||a.invalid||p.invalid)};
+ }),
+ trip:rows.trip.map(x=>{
+   const a=money(x.collection_centavos,x.collection_php);
+   return{id:x.local_ref||String(x.id),local_ref:x.local_ref||String(x.id),record_id:x.record_id||x.local_ref||String(x.id),owner_id:x.owner_id,created:x.created_at,date:x.trip_date,vehicle:vehicleText(x.vehicle_id),vehicle_ref:vehicleRef(x.vehicle_id),driver:driverName(x.driver_id),driver_ref:driverRef(x.driver_id),amount:a.peso,amount_centavos:a.cents,notes:x.notes||'',needs_review:!!(!x.driver_id||!x.vehicle_id||a.invalid)};
+ }),
+ expense:rows.expense.map(x=>{
+   const a=money(x.amount_centavos,x.amount_php);
+   return{id:x.local_ref||String(x.id),local_ref:x.local_ref||String(x.id),record_id:x.record_id||x.local_ref||String(x.id),owner_id:x.owner_id,created:x.created_at,date:x.expense_date,category:x.category,vehicle:vehicleText(x.vehicle_id),vehicle_ref:vehicleRef(x.vehicle_id),amount:a.peso,amount_centavos:a.cents,notes:x.details||'',needs_review:!!(!x.vehicle_id||a.invalid)};
+ }),
+ maintenance:rows.maintenance.map(x=>{
+   const a=money(x.cost_centavos,x.cost_php);
+   return{id:x.local_ref||String(x.id),local_ref:x.local_ref||String(x.id),record_id:x.record_id||x.local_ref||String(x.id),owner_id:x.owner_id,created:x.created_at,date:x.service_date,vehicle:vehicleText(x.vehicle_id),vehicle_ref:vehicleRef(x.vehicle_id),service:x.service_performed,cost:a.peso,cost_centavos:a.cents,next:x.next_service_date||'',notes:x.notes||'',needs_review:!!(!x.vehicle_id||a.invalid)};
+ }),
+ settlement:rows.settlement.map(x=>{
+   const a=money(x.amount_paid_centavos,x.amount_paid_php);
+   return{id:x.local_ref||String(x.id),local_ref:x.local_ref||String(x.id),record_id:x.record_id||x.local_ref||String(x.id),owner_id:x.owner_id,created:x.created_at,date:x.payment_date,driver:driverName(x.driver_id),driver_ref:driverRef(x.driver_id),amount:a.peso,amount_centavos:a.cents,method:x.payment_method,reference:x.reference_number||'',notes:x.notes||'',needs_review:!!(!x.driver_id||a.invalid)};
+ })
+ };
 }
-async function syncAll(){if(!user||busy)return;busy=true;status('Syncing cloud records…');try{
- const previousOwner=localStorage.getItem('mtt_cloud_owner');
- if(previousOwner&&previousOwner!==user.id){for(const k of tables)window.mtData[k]=[];}
- // Push local records in dependency order; local_ref prevents duplicate uploads on repeat syncs.
- const vehicleRows=window.mtData.vehicle,driverRows=window.mtData.driver;
- await upsert('vehicle',vehicleRows,user.id,{});await upsert('driver',driverRows,user.id,{});
- const maps=buildMaps({vehicle:vehicleRows.map(x=>({id:x.id,plate_number:x.plate,vehicle_type:x.type})),driver:driverRows.map(x=>({id:x.id,full_name:x.name}))});
- // Resolve database UUIDs for parent rows before uploading child records.
- const parentRows={};{const {data,error}=await supabase.from(tableName.vehicle).select('id,local_ref,plate_number,vehicle_type').eq('owner_id',user.id);if(error)throw error;parentRows.vehicle=data||[]}{const {data,error}=await supabase.from(tableName.driver).select('id,local_ref,full_name').eq('owner_id',user.id);if(error)throw error;parentRows.driver=data||[]}
- const dbMaps={drivers:new Map(parentRows.driver.map(x=>[String(x.local_ref),x])),vehicles:new Map(parentRows.vehicle.map(x=>[`${x.plate_number} · ${x.vehicle_type}`,x]))};
- const remap={drivers:new Map([...dbMaps.drivers.values()].map(x=>[window.mtData.driver.find(r=>String(r.id)===String(x.local_ref))?.name,x])),vehicles:dbMaps.vehicles};
- // Child records refer to local display values; maps are converted to the corresponding cloud UUIDs.
- const childMaps={drivers:new Map(),vehicles:new Map()};for(const r of window.mtData.driver){const x=dbMaps.drivers.get(String(r.id));if(x)childMaps.drivers.set(r.name,x)}for(const r of window.mtData.vehicle){const x=dbMaps.vehicles.get(`${r.plate} · ${r.type}`);if(x)childMaps.vehicles.set(`${r.plate} · ${r.type}`,x)}
- await upsert('assignment',window.mtData.assignment,user.id,childMaps);await upsert('trip',window.mtData.trip,user.id,childMaps);await upsert('expense',window.mtData.expense,user.id,childMaps);await upsert('maintenance',window.mtData.maintenance,user.id,childMaps);await upsert('settlement',window.mtData.settlement,user.id,childMaps);
- const remote=await fetchAll();const fresh=cloudToLocal(remote);for(const k of tables)window.mtData[k]=fresh[k];window.mtPersistLocal();window.mtRender();localStorage.setItem('mtt_cloud_owner',user.id);status('Cloud synced ✓',true);lastError='';
- }catch(e){lastError=e.message||String(e);status('Sync issue: '+lastError);throw e;}finally{busy=false;}}
-function showError(e){console.error('Manong Tom Taxi cloud sync:',e);status('Sync issue: '+(e.message||'Check your connection'));}
+async function syncAll(){
+ if(!user||busy)return;
+ busy=true;
+ status('Syncing cloud records…');
+ try{
+   const unowned=tables.some(k=>window.mtData[k].some(r=>!r.owner_id));
+   if(unowned){
+     const claim=confirm('This device has records that are not yet linked to an account. Claim them for '+user.email+'? If these records belong to someone else, choose Cancel and export them first.');
+     if(!claim)throw new Error('Sync paused: local records are unclaimed. Sign in with the correct account or export and clear local data.');
+     for(const k of tables)window.mtData[k].forEach(row=>{if(!row.owner_id)row.owner_id=user.id;normalizeLocalRecord(k,row,user.id,window.mtData)});
+     window.mtPersistLocal();
+   }
+   const foreign=tables.flatMap(k=>window.mtData[k].filter(row=>row.owner_id&&String(row.owner_id)!==String(user.id)).map(row=>k+':'+localRef(row)));
+   if(foreign.length)throw new Error('Sync paused: '+foreign.length+' local record(s) belong to another account. Export records and clear local data before switching accounts.');
+   for(const k of tables)window.mtData[k].forEach(row=>normalizeLocalRecord(k,row,user.id,window.mtData));
+   const startRevision=window.mttLocalRevision||0;
+   const vehicleRows=window.mtData.vehicle,driverRows=window.mtData.driver;
+   await upsert('vehicle',vehicleRows,user.id,{});
+   await upsert('driver',driverRows,user.id,{});
+   const parentRows={vehicles:await selectAll(tableName.vehicle,'id,local_ref,plate_number,vehicle_type',user.id),drivers:await selectAll(tableName.driver,'id,local_ref,full_name',user.id)};
+   const parents={vehicles:new Map(parentRows.vehicles.map(x=>[String(x.local_ref),x])),drivers:new Map(parentRows.drivers.map(x=>[String(x.local_ref),x]))};
+   await upsert('assignment',window.mtData.assignment,user.id,parents);
+   await upsert('trip',window.mtData.trip,user.id,parents);
+   await upsert('expense',window.mtData.expense,user.id,parents);
+   await upsert('maintenance',window.mtData.maintenance,user.id,parents);
+   await upsert('settlement',window.mtData.settlement,user.id,parents);
+   const remote=await fetchAll();
+   if((window.mttLocalRevision||0)!==startRevision)throw new Error('Local data changed during sync. The cloud copy was not applied; run Sync now again.');
+   const fresh=cloudToLocal(remote);
+   const merged=mergeLocalWithRemote(window.mtData,fresh);
+   let kept=0;
+   for(const k of tables){
+     const remoteKeys=new Set(fresh[k].map(localRef));
+     kept+=window.mtData[k].filter(row=>!remoteKeys.has(localRef(row))).length;
+   }
+   for(const k of tables)window.mtData[k]=merged[k];
+   window.mtPersistLocal();
+   window.mtRender();
+   localStorage.setItem('mtt_cloud_owner',user.id);
+   status(kept?`Cloud synced ✓ · ${kept} local record(s) kept`:'Cloud synced ✓',true);
+   lastError='';
+ }catch(e){lastError=e.message||String(e);status('Sync issue: '+lastError);throw e;}finally{busy=false;}
+}
+function showError(e){console.error('Manong Tom Taxi cloud sync:',e);status('Sync issue: '+(e.message||'Check your connection'));const note=$('cloudNotice');if(note)note.textContent='Sync paused: '+(e.message||'Check your connection')+'. Local records are unchanged.';}
 async function signIn(){const email=$('authEmail').value.trim(),password=$('authPassword').value;if(!password){status('Enter your password to sign in');return}const {data,error}=await supabase.auth.signInWithPassword({email,password});if(error){status(error.message);return}setSignedIn(data.user);await syncAll();}
 async function signUp(){const email=$('authEmail').value.trim(),password=$('authPassword').value;if(password.length<8){status('Create a password with at least 8 characters');return}const {data,error}=await supabase.auth.signUp({email,password});if(error){status(error.message);return}if(data.session){setSignedIn(data.user);await syncAll()}else status('Account request submitted. Check '+email+' for the confirmation email, then return here and sign in.');}
 async function resetPassword(){const email=$('authEmail').value.trim();const {error}=await supabase.auth.resetPasswordForEmail(email);status(error?error.message:'Password reset email requested. Check your inbox and follow the instructions.');}
