@@ -7,6 +7,16 @@ columns in place; none of these stages drops data.
 Run every preflight query with `psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1`.
 Do not apply Stage 3 unless every result matches the “expect” line.
 
+## Stage 1 and the empty preview branch
+
+Stage 1
+(`supabase/migrations/20261203000100_manong_tom_taxi_refs_and_money.sql`) is the
+additive canonical-ID/centavo migration and only runs when all seven legacy
+`mtt_*` tables exist. A fresh Supabase preview branch starts from an empty
+database without those tables, so every migration file, Stage 1 included, skips
+itself with a notice instead of failing. A database with only some of the seven
+tables present fails loudly rather than being gated as if it were complete.
+
 ## Dry run on staging
 
 Export the staging connection in the environment, never in chat:
