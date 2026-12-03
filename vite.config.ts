@@ -1,13 +1,13 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { BROWSER_TARGET } from './scripts/browser-target.mjs';
 
 export default defineConfig({
   plugins: [react()],
   build: {
-    // vite 8 raised the default target to Baseline Widely Available (Chrome 111+,
-    // Safari 16.4+ in 2026), but the app still runs in old Android WebViews.
-    // Keep the vite 6 baseline explicitly instead of inheriting the new one.
-    target: ['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14'],
+    // Keep the vite 6 floor instead of vite 8's raised default; the reason is
+    // in scripts/browser-target.mjs, which the single-file build shares.
+    target: BROWSER_TARGET,
   },
   server: {
     host: '0.0.0.0',
