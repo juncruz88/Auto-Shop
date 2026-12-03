@@ -41,13 +41,13 @@ the old APK retired as a manual release decision; SQL cannot detect which
 installed APK builds are still writing.
 
 A fresh Supabase preview branch starts from an empty database without the
-legacy tables, so all three files skip themselves with a notice instead of
-failing. A database with only some of the tables present fails loudly rather
-than being gated as if it were complete.
+legacy tables, so the Stage 2-4 files skip themselves with a notice instead
+of failing. A database with only some of the tables present fails loudly
+rather than being gated as if it were complete.
 
-The
-[Stage 2-4 runbook](RUNBOOK.md) has the exact preflight queries, a rollback-safe
-dry-run script and rollback steps.
+The Stage 2-4 runbook
+(`RUNBOOK.md`, added with Stage 1) has the exact preflight queries, a
+rollback-safe dry-run script and rollback steps.
 
 On each device the first launch performs the local additive migration:
 
@@ -84,10 +84,11 @@ read its legacy columns during a staged rollout, but it should not be the sync c
 npm test
 ```
 
-The focused tests cover local migration, row merging, invalid money, settlement
-shares and the real Supabase migration. The migration test runs against a fresh
-in-memory PGlite Postgres, not a live project, and checks both existing-row
-backfill and old-APK/new-client compatibility writes.
+The focused tests cover local migration, row merging, invalid money and
+settlement shares. The Supabase migration test,
+`tests/manong-tom-taxi-migration.test.mjs`, ships with Stage 1; it runs against
+a fresh in-memory PGlite Postgres, never a live project, and checks
+existing-row backfill and old-APK/new-client compatibility writes.
 
 ## Android APK
 
