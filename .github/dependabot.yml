@@ -16,16 +16,3 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
-    # The vite 8 / @vitejs/plugin-react 6 jump is carried by a stacked branch
-    # (PR #14 onto the app branch, then PR #2 onto this branch), because the two
-    # bumps cannot install alone: plugin-react 4 accepts vite up to 7 only, and
-    # plugin-react 6 accepts vite 8 only. Until that lands here, ignore the major
-    # jumps so Dependabot stops reopening them as separate PRs that cannot merge
-    # on their own once closed. Delete both entries once vite 8 is on this branch.
-    ignore:
-      - dependency-name: "vite"
-        update-types:
-          - "version-update:semver-major"
-      - dependency-name: "@vitejs/plugin-react"
-        update-types:
-          - "version-update:semver-major"
