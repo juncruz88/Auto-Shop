@@ -6,3 +6,9 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # One grouped pull request instead of one per action, so the default
+    # open-pull-requests-limit of 5 cannot push any bump out of the queue.
+    groups:
+      github-actions:
+        patterns:
+          - "*"
