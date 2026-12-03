@@ -21,14 +21,6 @@ as integer centavos alongside the legacy peso fields. This is an additive migrat
 existing numeric `id` values and the old `amount`, `cost` and `percentage` fields
 stay in place for the sideloaded old APK.
 
-Stage 1
-(`supabase/migrations/20261203000100_manong_tom_taxi_refs_and_money.sql`)
-is that additive part. A fresh Supabase preview branch starts from an empty
-database without the legacy tables, so every migration file, Stage 1
-included, skips itself with a notice instead of failing; a database with
-only some of the seven tables present fails loudly rather than being gated
-as if it were complete.
-
 Stage 2, Stage 3 and Stage 4 are drafted but unapplied:
 
 - `supabase/migrations/20261203000150_manong_tom_taxi_local_ref_unique_indexes.sql`
@@ -46,7 +38,14 @@ Stage 2, Stage 3 and Stage 4 are drafted but unapplied:
 Apply Stage 2 before Stage 3. Apply Stage 3 only after its
 data and compatibility gates pass. Apply Stage 4 as the technical gate, but keep
 the old APK retired as a manual release decision; SQL cannot detect which
-installed APK builds are still writing. The
+installed APK builds are still writing.
+
+A fresh Supabase preview branch starts from an empty database without the
+legacy tables, so all three files skip themselves with a notice instead of
+failing. A database with only some of the tables present fails loudly rather
+than being gated as if it were complete.
+
+The
 [Stage 2-4 runbook](RUNBOOK.md) has the exact preflight queries, a rollback-safe
 dry-run script and rollback steps.
 
