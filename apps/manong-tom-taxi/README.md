@@ -74,3 +74,14 @@ shell available offline, while Supabase requests always go to the network.
 
 A native iOS build would need macOS, Xcode and Apple Developer signing, which
 this workspace cannot provide.
+
+## Supabase migrations
+
+Stage 1
+(`supabase/migrations/20261203000100_manong_tom_taxi_refs_and_money.sql`) is
+the additive canonical-ID/centavo migration; Stage 2, Stage 3 and Stage 4 are
+its guarded follow-ups, described in [RUNBOOK.md](RUNBOOK.md). A fresh
+Supabase preview branch starts from an empty database without the legacy
+tables, so every migration file, Stage 1 included, skips itself with a notice
+instead of failing. A database with only some of the seven tables present
+fails loudly rather than being gated as if it were complete.
