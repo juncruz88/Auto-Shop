@@ -29,7 +29,10 @@ jobs:
 
   manong-taxi-staging-dry-run:
     name: Manong Tom Taxi Stage 2-4 staging dry run
-    if: github.event_name == 'pull_request'
+    # Pull requests from Dependabot run like fork pull requests: they get a
+    # read-only token and no repository secrets, so the staging guard can never
+    # pass there. Keep the gate for every other pull request.
+    if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
