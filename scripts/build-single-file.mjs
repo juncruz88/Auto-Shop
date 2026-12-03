@@ -19,7 +19,11 @@ await build({
     emptyOutDir: true,
     cssCodeSplit: false,
     modulePreload: false,
-    rollupOptions: { output: { inlineDynamicImports: true } },
+    // This file runs with configFile: false, so it does not inherit the target
+    // from vite.config.ts. The APK embeds this HTML in the device's Android
+    // System WebView, so keep the same vite 6 baseline here too.
+    target: ['es2020', 'edge88', 'firefox78', 'chrome87', 'safari14'],
+    rollupOptions: { output: { codeSplitting: false } },
   },
 });
 
