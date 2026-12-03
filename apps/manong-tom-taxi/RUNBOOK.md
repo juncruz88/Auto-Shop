@@ -270,12 +270,21 @@ These skips are expected, not failures to fix:
   human pushes to its branch, because the job tests the pull request author,
   not the actor.
 - **Web and single-file build** and **Android APK** skip pull requests by
-  design (`if: github.event_name != 'pull_request'`) and run on branch pushes.
+  design (`if: github.event_name != 'pull_request'`) and run on branch pushes
+  and manual dispatches.
 - **Supabase Preview** skips pull requests while per-PR preview branches are
   disabled in the Supabase project. Only the default-branch run exercises it.
   Enabling per-PR previews would also give each pull request an empty preview
   database, which is the empty-database path Stage 1 skips.
 - **Publish GitHub Release** runs only for `v*` tags.
+
+### Running a check by hand
+
+The **Build** workflow also takes a manual dispatch: on GitHub, open
+**Actions → Build**, choose **Run workflow**, pick the branch and start it. The
+web build, the Android APK and the staging dry run all run, and the staging job
+stops skipping itself because a dispatch is not a pull request. It still needs
+both repository secrets above; `Publish GitHub Release` still waits for `v*` tags.
 
 The separate **Workflow lint** workflow runs `actionlint` over
 `.github/workflows` on every push and pull request.
