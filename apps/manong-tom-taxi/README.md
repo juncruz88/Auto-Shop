@@ -77,10 +77,11 @@ read its legacy columns during a staged rollout, but it should not be the sync c
 npm test
 ```
 
-The focused tests cover local migration, row merging, invalid money, settlement
-shares and the real Supabase migration. The migration test runs against a fresh
-in-memory PGlite Postgres, not a live project, and checks both existing-row
-backfill and old-APK/new-client compatibility writes.
+The focused tests cover local migration, row merging, invalid money and
+settlement shares. The Supabase migration test,
+`tests/manong-tom-taxi-migration.test.mjs`, ships with Stage 1; it runs against
+a fresh in-memory PGlite Postgres, never a live project, and checks
+existing-row backfill and old-APK/new-client compatibility writes.
 
 ## Android APK
 
