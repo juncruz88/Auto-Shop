@@ -118,7 +118,7 @@ jobs:
           key: android-sdk-${{ runner.os }}-cmdline-16-bt34-platform34-v1
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
         with:
           packages: "build-tools;34.0.0 platforms;android-34"
 
