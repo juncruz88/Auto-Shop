@@ -2,6 +2,7 @@ name: Build
 
 on:
   push:
+  pull_request:
 
 permissions:
   contents: read
@@ -26,8 +27,40 @@ jobs:
       - name: Run tests
         run: npm test
 
+  manong-taxi-staging-dry-run:
+    name: Manong Tom Taxi Stage 2-4 staging dry run
+    if: github.event_name == 'pull_request'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      SUPABASE_DB_URL: ${{ secrets.STAGING_SUPABASE_DB_URL }}
+      STAGING_DB_HOST: ${{ secrets.STAGING_DB_HOST }}
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Validate staging secrets
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$STAGING_DB_HOST" ]; then
+            echo "::error::Set the STAGING_SUPABASE_DB_URL and STAGING_DB_HOST repository secrets."
+            exit 1
+          fi
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client
+
+      - name: Run Stage 2-4 staging dry run and readiness guard
+        run: bash scripts/manong-tom-taxi-stage2-4-dry-run.sh
+
   build:
     name: Web and single-file build
+    if: github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -51,6 +84,7 @@ jobs:
 
   apk:
     name: Android APK
+    if: github.event_name != 'pull_request'
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 20
