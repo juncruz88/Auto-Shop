@@ -32,10 +32,16 @@ jobs:
 
   manong-taxi-staging-dry-run:
     name: Manong Tom Taxi Stage 2-4 staging dry run
-    # Pull requests from Dependabot run like fork pull requests: they get a
-    # read-only token and no repository secrets, so the staging guard can never
-    # pass there. Keep the gate for every other pull request.
-    if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+    # Pull requests from forks and from Dependabot get no repository secrets,
+    # so the staging guard can never pass there and the required check would fail
+    # forever. Skip both; keep the gate for pull requests whose head branch lives
+    # in this repository. Compare the pull request author, not the actor: pushing
+    # to a Dependabot branch (for example "Update branch") makes the actor a
+    # human while the pull request stays a Dependabot one.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
