@@ -14,6 +14,84 @@ Put the app at either of these paths (the first one wins):
 The file is embedded unchanged. The PWA copy gets `manifest.webmanifest`,
 Apple install tags and the service worker added at build time.
 
+## Stable IDs and centavo migration
+
+The app now keeps a canonical `local_ref`/`record_id` per record and stores money
+as integer centavos alongside the legacy peso fields. This is an additive migration:
+existing numeric `id` values and the old `amount`, `cost` and `percentage` fields
+stay in place for the sideloaded old APK.
+
+Apply the cloud migration first, then install this client build:
+
+```sql
+-- In the Supabase SQL editor, run:
+-- supabase/migrations/20261203000100_manong_tom_taxi_refs_and_money.sql
+```
+
+The Stage 1 migration adds nullable columns, backfills them from the existing rows
+and adds triggers. It does not add constraints or drop legacy columns.
+
+Stage 2, Stage 3 and Stage 4 are drafted but unapplied:
+
+- `supabase/migrations/20261203000150_manong_tom_taxi_local_ref_unique_indexes.sql`
+  creates the seven unique `(owner_id, local_ref)` indexes the old APK uses for
+  its upsert. It fails before creating any index if duplicate owner/local-ref
+  pairs exist.
+- `supabase/migrations/20261203000200_manong_tom_taxi_stage3_constraints.sql`
+  adds canonical-ID checks and owner-consistent composite foreign keys. It does not
+  add a second `record_id` index: `record_id` is constrained to equal the existing
+  unique `local_ref`, so the original unique index enforces unique record IDs.
+- `supabase/migrations/20261203000300_manong_tom_taxi_stage4_retirement_gate.sql`
+  creates a read-only readiness view. It deliberately does not drop tables,
+  columns, triggers or constraints.
+
+Apply Stage 2 after Stage 1 and before Stage 3. Apply Stage 3 only after its
+data and compatibility gates pass. Apply Stage 4 as the technical gate, but keep
+the old APK retired as a manual release decision; SQL cannot detect which
+installed APK builds are still writing. The
+[Stage 2-4 runbook](RUNBOOK.md) has the exact preflight queries, a rollback-safe
+dry-run script and rollback steps.
+
+On each device the first launch performs the local additive migration:
+
+1. Existing rows get `local_ref` and `record_id` equal to their old id.
+2. Peso fields get a matching integer-centavo value.
+3. Child rows resolve their driver and vehicle links by stable reference when the
+   old display name or plate matches exactly one parent.
+
+Records that cannot resolve a unique parent stay on the device and are not uploaded.
+They are shown under Settings as migration issues. Do not clear local data to make
+the warning go away; export the records first.
+
+The dashboard totals, recent activity and driver settlements calculate in integer
+centavos. Peso values are converted only when they are displayed; the legacy
+`amount`, `cost` and `percentage` fields remain for the old APK.
+
+On a device with unclaimed local records, the first cloud sign-in asks before
+claiming them for that account. If the records belonged to another account, cancel
+and export them. Switching accounts on a device with local records is blocked rather
+than silently wiping them.
+
+The CSV export is a records extract, not a full backup or restore. It now carries
+the stable IDs, parent references and centavo values, but it cannot recreate the app.
+There is no in-app JSON restore. Cloud sync merges the fetched rows with local rows
+that the cloud copy does not contain, so a skipped upload is not silently replaced.
+
+Do not keep using the old APK for cloud sync after this migration. Its full-replace
+sync can discard local-only rows; the new client keeps them. The old APK can still
+read its legacy columns during a staged rollout, but it should not be the sync client.
+
+## Tests
+
+```bash
+npm test
+```
+
+The focused tests cover local migration, row merging, invalid money, settlement
+shares and the real Supabase migration. The migration test runs against a fresh
+in-memory PGlite Postgres, not a live project, and checks both existing-row
+backfill and old-APK/new-client compatibility writes.
+
 ## Android APK
 
 ```bash
