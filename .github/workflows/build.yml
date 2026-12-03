@@ -3,7 +3,6 @@ name: Build
 on:
   push:
   pull_request:
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -38,13 +37,11 @@ jobs:
     # forever. Skip both; keep the gate for pull requests whose head branch lives
     # in this repository. Compare the pull request author, not the actor: pushing
     # to a Dependabot branch (for example "Update branch") makes the actor a
-    # human while the pull request stays a Dependabot one. A manual dispatch is
-    # allowed too, so the dry run can be started by hand from the Actions tab.
+    # human while the pull request stays a Dependabot one.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' &&
+      github.event_name == 'pull_request' &&
       github.event.pull_request.user.login != 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository)
+      github.event.pull_request.head.repo.full_name == github.repository
     needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 10
