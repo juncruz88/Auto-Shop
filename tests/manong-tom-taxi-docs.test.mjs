@@ -25,6 +25,24 @@ const CODE = /`([^`\n]+)`/g;
 const withoutFences = (markdown) => markdown.replace(/```[\s\S]*?```/g, '\n');
 const paragraphs = (markdown) => withoutFences(markdown).split(/\n{2,}/);
 
+// The sentence around a position, ignoring the dots inside the inline code
+// (file names such as `x.test.mjs` end in dots that are not sentence ends).
+function sentenceAround(text, index) {
+  const masked = text.replace(/`[^`\n]*`/g, (code) => 'x'.repeat(code.length));
+  let start = 0;
+  for (let i = 0; i < index; i += 1) {
+    if (/[.!?]/.test(masked[i]) && /\s/.test(masked[i + 1] ?? '')) start = i + 1;
+  }
+  let end = text.length;
+  for (let i = index; i < masked.length; i += 1) {
+    if (/[.!?]/.test(masked[i]) && /\s/.test(masked[i + 1] ?? '')) {
+      end = i + 1;
+      break;
+    }
+  }
+  return text.slice(start, end);
+}
+
 function linkedFile(docPath, target) {
   if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith('//') || target.startsWith('#')) {
     return null;
@@ -62,10 +80,12 @@ function brokenLinks(docPath) {
 function brokenCodeNames(docPath) {
   const broken = [];
   for (const paragraph of paragraphs(readFileSync(docPath, 'utf8'))) {
-    // A doc may name a file that arrives with Stage 1; it is not shipped here.
-    if (paragraph.includes('with Stage 1')) continue;
-    for (const [, token] of paragraph.matchAll(CODE)) {
+    for (const match of paragraph.matchAll(CODE)) {
+      const token = match[1];
       if (!looksLikeFile(token) || OPTIONAL_INPUTS.has(token)) continue;
+      // The sentence naming a file may say it arrives with Stage 1; it is not
+      // shipped here. Only that sentence is exempt, not its neighbours.
+      if (sentenceAround(paragraph, match.index).includes('with Stage 1')) continue;
       const file = namedFile(docPath, token);
       if (!existsSync(file)) broken.push(`${token} -> ${path.relative(repoRoot, file)}`);
     }
