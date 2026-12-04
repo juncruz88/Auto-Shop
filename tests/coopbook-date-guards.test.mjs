@@ -40,6 +40,9 @@ function lift(name) {
 const guardCode = [
   'uid',
   'sum',
+  'esc',
+  'num',
+  'money',
   'speciesOf',
   'batchById',
   'parseDay',
@@ -58,6 +61,7 @@ const guardCode = [
   'feedCostOf',
   'saleTotal',
   'batchStats',
+  'batchCard',
   'addOrUpdate',
   'submitSale',
 ];
@@ -75,6 +79,7 @@ const openBook = new Function(
       '  records() { return state; },',
       '  submitSale,',
       '  batchStats,',
+      '  batchCard,',
       '};',
     ].join('\n'),
   ].join('\n\n'),
@@ -245,5 +250,36 @@ describe('coopbook date guards', () => {
 
     expect(book.submitSale(sale({ batchId: batch.id, date: batch.startedAt, qty: 3 }), '')).toBeNull();
     expect(book.batchStats(book.records().batches[0])).toMatchObject({ head: 0, sold: 3, deaths: 2 });
+  });
+
+  it('shows a batch that a late death pushed past zero head', () => {
+    const saved = {
+      id: 'sale-1',
+      date: batch.startedAt,
+      batchId: batch.id,
+      species: 'pig',
+      kind: 'live',
+      qty: 5,
+      unit: 'head',
+      unitPrice: 180,
+      client: '',
+      paid: 0,
+    };
+    const death = {
+      id: 'death-3',
+      date: '2026-06-10',
+      batchId: batch.id,
+      kind: 'mortality',
+      detail: '',
+      count: 2,
+      cost: 0,
+    };
+    const book = bookWith([batch], [saved], [death]);
+
+    // All five head were sold before the two deaths were written down, so the
+    // head clamps at zero and the two animals the batch never had stay visible.
+    const stats = book.batchStats(book.records().batches[0]);
+    expect(stats).toMatchObject({ head: 0, sold: 5, deaths: 2, overSold: 2 });
+    expect(book.batchCard(book.records().batches[0])).toContain('Over by 2 head');
   });
 });

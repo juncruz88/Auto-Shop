@@ -303,10 +303,15 @@ function batchStats(batch) {
   // Animals sold alive leave the batch, so they come off the head count too,
   // including the share of whole-farm sales charged to this batch.
   const sold = liveHeadSold(batch.id) + (wholeFarmAllocation().get(batch.id) || 0);
+  const started = Number(batch.count || 0);
   return {
     deaths,
     sold,
-    head: Math.max(0, Number(batch.count || 0) - deaths - sold),
+    head: Math.max(0, started - deaths - sold),
+    // A death written after the animals were sold can take a batch past zero.
+    // The head still clamps at zero, so the shortfall is reported here instead
+    // of disappearing.
+    overSold: Math.max(0, deaths + sold - started),
     feedKg,
     feedCost,
     healthCost,
@@ -507,7 +512,7 @@ function batchCard(batch) {
     </header>
     <dl class="stats">
       <div><dt>Age</dt><dd>${num(stats.age, 0)} days</dd></div>
-      <div><dt>${esc(species.unit === 'bird' ? 'Birds' : 'Head')}</dt><dd>${num(stats.head, 0)} of ${num(batch.count, 0)}</dd></div>
+      <div><dt>${esc(species.unit === 'bird' ? 'Birds' : 'Head')}</dt><dd class="${stats.overSold ? 'neg' : ''}">${num(stats.head, 0)} of ${num(batch.count, 0)}</dd></div>
       <div><dt>Deaths</dt><dd>${num(stats.deaths, 0)}</dd></div>
       <div><dt>Sold live</dt><dd>${num(stats.sold, 0)}</dd></div>
       <div><dt>Feed used</dt><dd>${num(stats.feedKg)} kg</dd></div>
@@ -516,6 +521,9 @@ function batchCard(batch) {
       <div><dt>Sales</dt><dd>${money(stats.income)}</dd></div>
       <div><dt>Margin</dt><dd class="${stats.margin >= 0 ? 'pos' : 'neg'}">${money(stats.margin)}</dd></div>
     </dl>
+    ${stats.overSold
+      ? `<p class="neg">Over by ${num(stats.overSold, 0)} ${esc(species.unit === 'bird' ? 'birds' : 'head')}: ${num(stats.deaths, 0)} died and ${num(stats.sold, 0)} were sold from a batch of ${num(batch.count, 0)}.</p>`
+      : ''}
     <div class="actions">
       <button data-action="add-weight" data-batch="${batch.id}">Weigh-in</button>
       <button data-action="add-feed-usage" data-batch="${batch.id}">Feed used</button>
