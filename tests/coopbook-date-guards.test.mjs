@@ -18,7 +18,7 @@ const appSource = readFileSync(
 
 /** Cut one top-level declaration out of the app source, body and all. */
 function lift(name) {
-  const start = appSource.search(new RegExp(`^(?:function ${name}\\(|const ${name} =)`, 'm'));
+  const start = appSource.search(new RegExp(`^(?:async function ${name}\\(|function ${name}\\(|const ${name} =)`, 'm'));
   if (start < 0) throw new Error(`apps/coopbook/app.js no longer declares ${name}`);
 
   let depth = 0;
@@ -91,16 +91,38 @@ const guardCode = [
   'viewSales',
   'saleUnchargedHead',
   'addOrUpdate',
+  'submitBatch',
   'submitStockTake',
   'submitSale',
+  'emptyState',
+  'loadState',
+  'restoreBackup',
+  'saleSuppliers',
 ];
+
+/*
+ * The load and restore paths read the book back from this device's storage and
+ * from a backup file, and a restore asks before it replaces the records. These
+ * stubs stand in for the browser so the numbering can be tested without a page.
+ */
+const legacyStorage = { text: null };
+globalThis.coopbookLegacyStorage = {
+  getItem: () => legacyStorage.text,
+  setItem: () => {},
+};
+globalThis.coopbookWindow = {
+  confirm: () => true,
+  alert: () => {},
+};
 
 const openBook = new Function(
   [
     'let state = null;',
     'function saveState() {}',
     'function render() {}',
-    ...['SPECIES_KEYS', 'SPECIES', 'OFFERS', 'UNITS', 'HEALTH_KINDS', 'HEALTH_LABEL', 'STOCK_TAKE_REASONS', 'STOCK_TAKE_LABEL'].map(lift),
+    'const localStorage = globalThis.coopbookLegacyStorage;',
+    'const window = globalThis.coopbookWindow;',
+    ...['STORAGE_KEY', 'SPECIES_KEYS', 'SPECIES', 'OFFERS', 'UNITS', 'HEALTH_KINDS', 'HEALTH_LABEL', 'STOCK_TAKE_REASONS', 'STOCK_TAKE_LABEL'].map(lift),
     ...guardCode.map(lift),
     [
       'return {',
@@ -118,6 +140,11 @@ const openBook = new Function(
       '  viewDashboard,',
       '  viewHealth,',
       '  saleUnchargedHead,',
+      '  saleSuppliers,',
+      '  wholeFarmAllocation,',
+      '  submitBatch,',
+      '  loadState,',
+      '  restoreBackup,',
       '};',
     ].join('\n'),
   ].join('\n\n'),
@@ -760,5 +787,114 @@ describe('coopbook date guards', () => {
       'Record a weigh-in first, so a live sale in kilograms can be checked against the animals on hand.',
     );
     expect(book.records().sales).toHaveLength(0);
+  });
+});
+
+/*
+ * Books saved before the order field existed have no seq on their batches or
+ * sales. Opening one, or restoring its backup, must number the rows in the
+ * order they are stored, keep that order through a rename, and continue the
+ * numbering with the next batch or sale added.
+ */
+describe('coopbook legacy records', () => {
+  const legacySaved = () => ({
+    version: 1,
+    farm: { name: 'Old farm', currency: '₱' },
+    batches: [
+      {
+        id: 'batch-zeta',
+        species: 'pig',
+        label: 'Zeta batch',
+        breed: '',
+        enclosure: '',
+        count: 5,
+        startedAt: '2026-06-01',
+        notes: '',
+      },
+      {
+        id: 'batch-alpha',
+        species: 'pig',
+        label: 'Alpha batch',
+        breed: '',
+        enclosure: '',
+        count: 5,
+        startedAt: '2026-06-01',
+        notes: '',
+      },
+    ],
+    feedDeliveries: [],
+    feedUsage: [],
+    weights: [],
+    health: [],
+    sales: [
+      { id: 'sale-first', date: '2026-06-05', batchId: '', species: 'pig', kind: 'live', qty: 3, unit: 'head', unitPrice: 100, client: '', paid: 0 },
+      { id: 'sale-second', date: '2026-06-05', batchId: '', species: 'pig', kind: 'live', qty: 3, unit: 'head', unitPrice: 100, client: '', paid: 0 },
+    ],
+    stockTakes: [],
+  });
+
+  function checkNumberedBook(book) {
+    const records = book.records();
+    // Stored order, not names: Zeta is saved first although Alpha sorts first.
+    expect(records.batches.map((row) => [row.label, row.seq])).toEqual([
+      ['Zeta batch', 1],
+      ['Alpha batch', 2],
+    ]);
+    expect(records.sales.map((row) => [row.id, row.seq])).toEqual([
+      ['sale-first', 1],
+      ['sale-second', 2],
+    ]);
+    // The whole-farm sales are charged oldest batch first: the first takes
+    // three head, the second the rest of that batch and one of the next.
+    expect([...book.wholeFarmAllocation()]).toEqual([
+      ['batch-zeta', 5],
+      ['batch-alpha', 1],
+    ]);
+    // A rename cannot move the past sales: the order is the stored one.
+    expect(
+      book.submitBatch(
+        { species: 'pig', label: 'Aardvark batch', breed: '', enclosure: '', count: 5, startedAt: '2026-06-01', notes: '' },
+        'batch-alpha',
+      ),
+    ).toBeNull();
+    expect([...book.wholeFarmAllocation()]).toEqual([
+      ['batch-zeta', 5],
+      ['batch-alpha', 1],
+    ]);
+    // The next records added continue the numbering these rows were given.
+    expect(
+      book.submitBatch({ species: 'pig', label: 'Later batch', breed: '', enclosure: '', count: 4, startedAt: '2026-06-02', notes: '' }, ''),
+    ).toBeNull();
+    expect(book.records().batches.find((row) => row.label === 'Later batch').seq).toBe(3);
+    expect(book.submitSale(sale({ date: '2026-06-07', qty: 1, unit: 'head' }), '')).toBeNull();
+    expect(book.records().sales.find((row) => row.date === '2026-06-07').seq).toBe(3);
+  }
+
+  it('numbers a book saved before the order field when it is opened', () => {
+    legacyStorage.text = JSON.stringify(legacySaved());
+    const book = openBook();
+    book.load(book.loadState());
+    checkNumberedBook(book);
+  });
+
+  it('numbers a backup saved before the order field when it is restored', async () => {
+    const book = openBook();
+    await book.restoreBackup({ text: async () => JSON.stringify(legacySaved()) });
+    checkNumberedBook(book);
+  });
+
+  it('names the batches that supplied a whole-farm sale', () => {
+    const second = { ...batch, id: 'batch-2', label: 'Second batch' };
+    const wholeSale = sale({ id: 'sale-wf', batchId: '', date: '2026-06-05', qty: 7 });
+    const book = bookWith([batch, second], [wholeSale]);
+
+    expect(book.saleSuppliers(wholeSale)).toEqual([
+      { batchId: 'batch-1', head: 5 },
+      { batchId: 'batch-2', head: 2 },
+    ]);
+    expect(book.viewSales()).toContain('from Guard test batch 5 head, Second batch 2 head');
+    // A sale that names its batch is not shared out, so it names no supplier.
+    const named = sale({ id: 'sale-named', batchId: 'batch-1', date: '2026-06-02', qty: 1 });
+    expect(bookWith([batch], [named]).saleSuppliers(named)).toEqual([]);
   });
 });

@@ -333,12 +333,14 @@ function normalizeSales(sales) {
  * those batches report goes down. A batch cannot supply a sale dated before it
  * started, and only the head it had on the sale date counts, so a death or a
  * sale written later cannot take from a sale that predates it; anything that
- * fits nowhere is left over and reported in `uncharged`.
+ * fits nowhere is left over and reported in `uncharged`. Each sale also keeps
+ * the batches that supplied it, oldest first, in `suppliers`.
  */
 function allocateWholeFarmSales(sales) {
   const byBatch = new Map();
   const uncharged = new Map();
   const bySale = new Map();
+  const suppliers = new Map();
   for (const key of SPECIES_KEYS) {
     const batches = speciesBatches(key);
     const used = new Map();
@@ -365,6 +367,7 @@ function allocateWholeFarmSales(sales) {
     for (const sale of pending) {
       const date = String(sale.date || '');
       let need = saleHead(sale);
+      const supplied = [];
       for (const batch of batches) {
         if (need <= 0) break;
         if (String(batch.startedAt || '') > date) continue;
@@ -373,14 +376,16 @@ function allocateWholeFarmSales(sales) {
         const take = Math.min(need, free);
         used.set(batch.id, (used.get(batch.id) || 0) + take);
         byBatch.set(batch.id, (byBatch.get(batch.id) || 0) + take);
+        supplied.push({ batchId: batch.id, head: take });
         need -= take;
       }
+      if (supplied.length) suppliers.set(sale.id, supplied);
       left += need;
       if (need > 0) bySale.set(sale.id, need);
     }
     if (left > 0) uncharged.set(key, left);
   }
-  return { byBatch, uncharged, bySale };
+  return { byBatch, uncharged, bySale, suppliers };
 }
 
 /** Head of a whole-farm live sale that no batch had on its sale date. */
@@ -392,6 +397,16 @@ function saleUnchargedHead(sale) {
 
 function wholeFarmAllocation() {
   return allocateWholeFarmSales(state.sales).byBatch;
+}
+
+/**
+ * Batches that gave the animals for a whole-farm live sale, oldest first, so
+ * the sale can name them instead of the oldest batch quietly absorbing it.
+ */
+function saleSuppliers(sale) {
+  if (!sale || sale.batchId || sale.kind !== 'live') return [];
+  if (sale.unit !== 'head' && sale.unit !== 'kg') return [];
+  return allocateWholeFarmSales(state.sales).suppliers.get(sale.id) || [];
 }
 
 /**
@@ -858,7 +873,8 @@ function viewSales() {
         const total = saleTotal(sale);
         const balance = total - Number(sale.paid || 0);
         const uncharged = saleUnchargedHead(sale);
-        return `<li><div><span class="tag tag-${sale.species}">${esc(speciesOf(sale.species).farm)}</span> ${esc(OFFERS[sale.kind] || sale.kind)} · ${num(sale.qty)} ${esc(sale.unit)} at ${money(sale.unitPrice)} <span class="muted">${esc(shortDate(sale.date))}${sale.client ? ` · ${esc(sale.client)}` : ''}</span>${uncharged ? ` <span class="neg">${num(uncharged, 0)} head uncharged</span>` : ''}</div><div>${money(total)} <span class="${balance > 0.004 ? 'neg' : 'muted'}">${balance > 0.004 ? `${money(balance)} unpaid` : 'paid'}</span>${rowActions('sale', sale.id)}</div></li>`;
+        const supplied = saleSuppliers(sale);
+        return `<li><div><span class="tag tag-${sale.species}">${esc(speciesOf(sale.species).farm)}</span> ${esc(OFFERS[sale.kind] || sale.kind)} · ${num(sale.qty)} ${esc(sale.unit)} at ${money(sale.unitPrice)} <span class="muted">${esc(shortDate(sale.date))}${sale.client ? ` · ${esc(sale.client)}` : ''}</span>${uncharged ? ` <span class="neg">${num(uncharged, 0)} head uncharged</span>` : ''}${supplied.length ? ` <span class="muted">from ${supplied.map((row) => `${esc(batchName(row.batchId))} ${num(row.head, 0)} head`).join(', ')}</span>` : ''}</div><div>${money(total)} <span class="${balance > 0.004 ? 'neg' : 'muted'}">${balance > 0.004 ? `${money(balance)} unpaid` : 'paid'}</span>${rowActions('sale', sale.id)}</div></li>`;
       }, 'No sales yet.')}
     </section>
     <section class="panel">
