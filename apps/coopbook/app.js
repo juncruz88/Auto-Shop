@@ -980,16 +980,41 @@ function viewFor(name) {
 
 /* ------------------------------------------------------------------ modals */
 
-function fieldHtml(field, value, values = {}) {
+/**
+ * Fields that belong to only some choices, such as the batch that supplied a
+ * whole-farm sale, show and hide with them; the same rule renders the form and
+ * keeps it in step while the farmer changes a choice.
+ */
+function fieldShown(field, values) {
+  return !field.when || Boolean(field.when(values));
+}
+
+/** A select can build its list from the choices made so far, e.g. the species. */
+function optionsOf(field, values) {
+  return typeof field.options === 'function' ? field.options(values) : field.options || [];
+}
+
+/**
+ * Options of a select, with the saved choice kept when it is still offered and
+ * the first option, such as the automatic split, chosen when it is not.
+ */
+function optionsHtml(field, values, current = '') {
+  const options = optionsOf(field, values);
+  const offered = options.some((option) => String(option.value) === String(current));
+  const chosen = String(offered ? current : options[0] ? options[0].value : '');
+  return options
+    .map((option) => `<option value="${esc(option.value)}"${String(option.value) === chosen ? ' selected' : ''}>${esc(option.label)}</option>`)
+    .join('');
+}
+
+function fieldHtml(field, value, values) {
   const id = `field-${field.name}`;
   const current = value ?? field.value ?? '';
+  values = values || {};
   const required = field.required ? ' required' : '';
-  const hidden = field.when && !field.when(values) ? ' hidden' : '';
+  const hidden = fieldShown(field, values) ? '' : ' hidden';
   if (field.type === 'select') {
-    const options = field.options
-      .map((option) => `<option value="${esc(option.value)}"${String(option.value) === String(current) ? ' selected' : ''}>${esc(option.label)}</option>`)
-      .join('');
-    return `<label for="${id}"${hidden}>${esc(field.label)}<select id="${id}" name="${field.name}"${required}>${options}</select></label>`;
+    return `<label for="${id}"${hidden}>${esc(field.label)}<select id="${id}" name="${field.name}"${required}>${optionsHtml(field, values, current)}</select></label>`;
   }
   if (field.type === 'textarea') {
     return `<label for="${id}"${hidden}>${esc(field.label)}<textarea id="${id}" name="${field.name}" rows="2">${esc(current)}</textarea></label>`;
@@ -1038,14 +1063,20 @@ function openForm({ title, fields, values = {}, submitLabel = 'Save', onSubmit, 
     return data;
   };
   // A field can belong to only some choices, such as the batch that supplied
-  // a whole-farm live sale, so it appears and disappears with the rest.
+  // a whole-farm live sale, so it appears and disappears with the rest, and a
+  // list that depends on a choice, such as the batches in the livestock group
+  // being sold, is rebuilt around the pick already made.
   const syncFields = () => {
     const data = readValues();
     for (const field of fields) {
-      if (!field.when) continue;
       const input = form.elements.namedItem(field.name);
-      const label = input && input.closest('label');
-      if (label) label.hidden = !field.when(data);
+      if (field.when) {
+        const label = input && input.closest('label');
+        if (label) label.hidden = !fieldShown(field, data);
+      }
+      if (input && input.tagName === 'SELECT' && typeof field.options === 'function') {
+        input.innerHTML = optionsHtml(field, data, input.value);
+      }
     }
   };
   form.addEventListener('input', syncFields);
@@ -1100,11 +1131,52 @@ function batchOptions(includeEmpty = true) {
   return includeEmpty ? [{ value: '', label: 'No batch (whole farm)' }, ...options] : options;
 }
 
-/** Batches a whole-farm live sale can name as the ones that supplied it. */
-function supplierOptions() {
+/**
+ * Batches a whole-farm live sale can name as the ones that supplied it. Only
+ * the livestock group being sold is offered, oldest first, so a batch from
+ * another group is never picked and then refused when the sale is saved.
+ */
+function supplierOptions(species = '') {
   return [
     { value: '', label: 'Oldest batches first (automatic)' },
-    ...state.batches.map((batch) => ({ value: batch.id, label: `${batch.label} — ${speciesOf(batch.species).farm}` })),
+    ...speciesBatches(SPECIES[species] ? species : 'pig').map((batch) => ({
+      value: batch.id,
+      label: `${batch.label} — ${speciesOf(batch.species).farm}`,
+    })),
+  ];
+}
+
+/**
+ * Only a whole-farm live sale is charged across batches, so only it can name
+ * the batch that supplied the animals; a named batch, eggs, meat or milk sold
+ * whole-farm come off the book another way, so the field hides.
+ */
+function suppliedByShown(values) {
+  return values.kind === 'live' && !values.batchId && (values.unit === 'head' || values.unit === 'kg');
+}
+
+/**
+ * Fields of the sale form. The supplying batch lists only the batches in the
+ * livestock group being sold, so the list follows the species picked.
+ */
+function saleFormFields() {
+  return [
+    { name: 'date', label: 'Date', type: 'date', required: true },
+    { name: 'batchId', label: 'Batch', type: 'select', options: batchOptions() },
+    {
+      name: 'suppliedBy',
+      label: 'Supplied by',
+      type: 'select',
+      options: (values) => supplierOptions(values.species),
+      when: suppliedByShown,
+    },
+    { name: 'species', label: 'Livestock group', type: 'select', options: SPECIES_KEYS.map((key) => ({ value: key, label: SPECIES[key].farm })) },
+    { name: 'kind', label: 'Sold as', type: 'select', options: Object.entries(OFFERS).map(([value, label]) => ({ value, label })) },
+    { name: 'qty', label: 'Quantity', type: 'number', min: 0, step: '0.01', required: true },
+    { name: 'unit', label: 'Unit', type: 'select', options: UNITS.map((unit) => ({ value: unit, label: unit })) },
+    { name: 'unitPrice', label: 'Price per unit', type: 'number', min: 0, step: '0.01', required: true },
+    { name: 'client', label: 'Client', type: 'text', placeholder: 'Leave empty for a walk-in sale' },
+    { name: 'paid', label: 'Amount paid now', type: 'number', min: 0, step: '0.01' },
   ];
 }
 
@@ -1227,24 +1299,7 @@ function openSaleForm(batchId, record) {
     title: record ? 'Edit sale' : 'Add sale',
     submitLabel: record ? 'Save sale' : 'Add sale',
     values: record || { date: today(), batchId: batchId || '', species: batch ? batch.species : 'pig', kind: 'live', qty: '', unit: 'head', unitPrice: '', client: '', paid: '' },
-    fields: [
-      { name: 'date', label: 'Date', type: 'date', required: true },
-      { name: 'batchId', label: 'Batch', type: 'select', options: batchOptions() },
-      {
-        name: 'suppliedBy',
-        label: 'Supplied by',
-        type: 'select',
-        options: supplierOptions(),
-        when: (values) => values.kind === 'live' && !values.batchId && (values.unit === 'head' || values.unit === 'kg'),
-      },
-      { name: 'species', label: 'Livestock group', type: 'select', options: SPECIES_KEYS.map((key) => ({ value: key, label: SPECIES[key].farm })) },
-      { name: 'kind', label: 'Sold as', type: 'select', options: Object.entries(OFFERS).map(([value, label]) => ({ value, label })) },
-      { name: 'qty', label: 'Quantity', type: 'number', min: 0, step: '0.01', required: true },
-      { name: 'unit', label: 'Unit', type: 'select', options: UNITS.map((unit) => ({ value: unit, label: unit })) },
-      { name: 'unitPrice', label: 'Price per unit', type: 'number', min: 0, step: '0.01', required: true },
-      { name: 'client', label: 'Client', type: 'text', placeholder: 'Leave empty for a walk-in sale' },
-      { name: 'paid', label: 'Amount paid now', type: 'number', min: 0, step: '0.01' },
-    ],
+    fields: saleFormFields(),
     onSubmit: (values) => submitSale(values, record ? record.id : ''),
   });
 }

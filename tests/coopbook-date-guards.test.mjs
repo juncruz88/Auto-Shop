@@ -98,6 +98,14 @@ const guardCode = [
   'loadState',
   'restoreBackup',
   'saleSuppliers',
+  'fieldShown',
+  'optionsOf',
+  'optionsHtml',
+  'fieldHtml',
+  'supplierOptions',
+  'suppliedByShown',
+  'saleFormFields',
+  'batchOptions',
 ];
 
 /*
@@ -141,6 +149,13 @@ const openBook = new Function(
       '  viewHealth,',
       '  saleUnchargedHead,',
       '  saleSuppliers,',
+      '  fieldShown,',
+      '  fieldHtml,',
+      '  optionsOf,',
+      '  optionsHtml,',
+      '  supplierOptions,',
+      '  suppliedByShown,',
+      '  saleFormFields,',
       '  wholeFarmAllocation,',
       '  submitBatch,',
       '  loadState,',
@@ -787,6 +802,62 @@ describe('coopbook date guards', () => {
       'Record a weigh-in first, so a live sale in kilograms can be checked against the animals on hand.',
     );
     expect(book.records().sales).toHaveLength(0);
+  });
+});
+
+/*
+ * Only a whole-farm live sale is charged across batches, so only it can name
+ * the batch that supplied the animals. The field appears and hides with the
+ * choices, and its list offers just the batches in the livestock group being
+ * sold, oldest first, so a batch from another group is never picked and then
+ * refused when the sale is saved.
+ */
+describe('coopbook sale supplying batch field', () => {
+  const layers = { ...batch, id: 'batch-layers', species: 'poultry', label: 'Layers' };
+  const wholeFarm = { batchId: '', species: 'pig', kind: 'live', unit: 'head' };
+  const suppliedByField = (book) => book.saleFormFields().find((row) => row.name === 'suppliedBy');
+
+  it('shows Supplied by only for a whole-farm live sale', () => {
+    const book = bookWith([batch]);
+    const field = suppliedByField(book);
+
+    expect(field).toBeTruthy();
+    expect(book.fieldShown(field, wholeFarm)).toBe(true);
+    expect(book.fieldShown(field, { ...wholeFarm, unit: 'kg' })).toBe(true);
+    // A named batch already says where the animals came from.
+    expect(book.fieldShown(field, { ...wholeFarm, batchId: batch.id })).toBe(false);
+    // Eggs and milk sold whole-farm are not live animals, and meat is not a
+    // head sale the book can split across batches.
+    expect(book.fieldShown(field, { ...wholeFarm, kind: 'meat' })).toBe(false);
+    expect(book.fieldShown(field, { ...wholeFarm, kind: 'eggs', species: 'poultry' })).toBe(false);
+    // The rendered field hides and shows with the same rule.
+    expect(book.fieldHtml(field, '', wholeFarm)).toContain('<label for="field-suppliedBy">');
+    expect(book.fieldHtml(field, '', { ...wholeFarm, batchId: batch.id })).toMatch(
+      /<label for="field-suppliedBy" hidden>/,
+    );
+  });
+
+  it('offers only the batches in the livestock group being sold', () => {
+    const book = bookWith([batch, layers]);
+    const field = suppliedByField(book);
+
+    expect(book.supplierOptions('pig').map((row) => row.value)).toEqual(['', 'batch-1']);
+    expect(book.supplierOptions('poultry').map((row) => row.value)).toEqual(['', 'batch-layers']);
+    expect(book.supplierOptions('poultry')[0].label).toBe('Oldest batches first (automatic)');
+    // The form's list follows the group picked, so the poultry batch is never
+    // offered on a pig sale and then refused on save.
+    expect(book.optionsOf(field, { species: 'poultry' }).map((row) => row.value)).toEqual([
+      '',
+      'batch-layers',
+    ]);
+    // Changing the group drops a pick from the other group and leaves the
+    // oldest-first split selected, so the saved sale is not refused.
+    const rebuilt = book.optionsHtml(field, { species: 'poultry' }, 'batch-1');
+    expect(rebuilt).not.toContain('batch-1');
+    expect(rebuilt).toContain('<option value="" selected>Oldest batches first (automatic)</option>');
+    expect(book.optionsHtml(field, { species: 'pig' }, 'batch-1')).toContain(
+      '<option value="batch-1" selected>',
+    );
   });
 });
 
