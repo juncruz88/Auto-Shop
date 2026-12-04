@@ -188,10 +188,75 @@ function batchName(id) {
   return batch ? batch.label : 'Whole farm';
 }
 
-function batchStats(batch) {
-  const deaths = state.health
-    .filter((event) => event.batchId === batch.id && event.kind === 'mortality')
+function mortalityCount(batchId) {
+  return state.health
+    .filter((event) => event.batchId === batchId && event.kind === 'mortality')
     .reduce((total, event) => total + Number(event.count || 0), 0);
+}
+
+function liveHeadSold(batchId) {
+  return state.sales
+    .filter((sale) => sale.batchId === batchId && sale.kind === 'live' && sale.unit === 'head')
+    .reduce((total, sale) => total + Number(sale.qty || 0), 0);
+}
+
+// Head a batch has before whole-farm sales are charged to it.
+function stockHead(batch) {
+  return Math.max(0, Number(batch.count || 0) - mortalityCount(batch.id) - liveHeadSold(batch.id));
+}
+
+function speciesBatches(key) {
+  return state.batches
+    .filter((batch) => (SPECIES[batch.species] ? batch.species : 'pig') === key)
+    .sort(
+      (a, b) => String(a.startedAt).localeCompare(String(b.startedAt)) || String(a.id).localeCompare(String(b.id)),
+    );
+}
+
+/**
+ * A live head sale with no batch still takes animals off the farm, so it is
+ * charged to the oldest batches of the species it was sold as, and the head
+ * those batches report goes down. Returns the head taken from each batch.
+ */
+function wholeFarmAllocation() {
+  const allocation = new Map();
+  for (const key of SPECIES_KEYS) {
+    const batches = speciesBatches(key);
+    if (!batches.length) continue;
+    const room = new Map(batches.map((batch) => [batch.id, stockHead(batch)]));
+    const pending = state.sales
+      .filter(
+        (sale) =>
+          !sale.batchId &&
+          sale.kind === 'live' &&
+          sale.unit === 'head' &&
+          (SPECIES[sale.species] ? sale.species : 'pig') === key,
+      )
+      .sort(
+        (a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id)),
+      );
+    for (const sale of pending) {
+      let left = Number(sale.qty || 0);
+      for (const batch of batches) {
+        if (left <= 0) break;
+        const free = room.get(batch.id) || 0;
+        if (free <= 0) continue;
+        const take = Math.min(left, free);
+        room.set(batch.id, free - take);
+        allocation.set(batch.id, (allocation.get(batch.id) || 0) + take);
+        left -= take;
+      }
+    }
+  }
+  return allocation;
+}
+
+function speciesHeadOnHand(key) {
+  return speciesBatches(key).reduce((total, batch) => total + batchStats(batch).head, 0);
+}
+
+function batchStats(batch) {
+  const deaths = mortalityCount(batch.id);
   const usage = state.feedUsage.filter((row) => row.batchId === batch.id);
   const feedKg = sum(usage, 'qty');
   const feedCost = usage.reduce((total, row) => total + Number(row.qty || 0) * feedCostOf(row.feedName), 0);
@@ -209,10 +274,9 @@ function batchStats(batch) {
       : null;
   const sales = state.sales.filter((sale) => sale.batchId === batch.id);
   const income = sales.reduce((total, sale) => total + saleTotal(sale), 0);
-  // Animals sold alive leave the batch, so they come off the head count too.
-  const sold = sales
-    .filter((sale) => sale.kind === 'live' && sale.unit === 'head')
-    .reduce((total, sale) => total + Number(sale.qty || 0), 0);
+  // Animals sold alive leave the batch, so they come off the head count too,
+  // including the share of whole-farm sales charged to this batch.
+  const sold = liveHeadSold(batch.id) + (wholeFarmAllocation().get(batch.id) || 0);
   return {
     deaths,
     sold,
@@ -946,18 +1010,27 @@ function submitSale(values, id) {
   if (!(values.unitPrice >= 0)) return 'The price cannot be negative.';
   if (values.paid > values.qty * values.unitPrice + 0.004) return 'The amount paid is more than the sale total.';
   if (!values.date) return 'Pick the sale date.';
-  // A live animal sale cannot take more animals than the batch still has on hand.
-  if (values.batchId && values.kind === 'live' && values.unit === 'head') {
-    const batch = batchById(values.batchId);
-    if (!batch) return 'That batch no longer exists.';
+  const batch = values.batchId ? batchById(values.batchId) : null;
+  if (values.batchId && !batch) return 'That batch no longer exists.';
+  if (batch && batch.startedAt && values.date < batch.startedAt) {
+    return `${batch.label} started on ${shortDate(batch.startedAt)}, so a sale dated ${shortDate(values.date)} comes before it.`;
+  }
+  // Live animals cannot be sold if they are not on the farm, whether the sale
+  // names a batch or counts against the whole species.
+  if (values.kind === 'live' && values.unit === 'head') {
     const editing = id ? state.sales.find((sale) => sale.id === id) : null;
-    const alreadyCounted =
-      editing && editing.batchId === batch.id && editing.kind === 'live' && editing.unit === 'head'
+    const editingStock =
+      editing &&
+      editing.kind === 'live' &&
+      editing.unit === 'head' &&
+      String(editing.batchId || '') === String(values.batchId || '') &&
+      editing.species === values.species
         ? Number(editing.qty || 0)
         : 0;
-    const onHand = batchStats(batch).head + alreadyCounted;
+    const onHand = (batch ? batchStats(batch).head : speciesHeadOnHand(values.species)) + editingStock;
     if (values.qty > onHand) {
-      return `${batch.label} has ${onHand} animal${onHand === 1 ? '' : 's'} on hand, so ${values.qty} cannot be sold live.`;
+      const where = batch ? batch.label : speciesOf(values.species).farm;
+      return `${where} has ${onHand} animal${onHand === 1 ? '' : 's'} on hand, so ${values.qty} cannot be sold live.`;
     }
   }
   addOrUpdate('sales', id, {
