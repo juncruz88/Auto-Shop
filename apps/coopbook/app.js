@@ -333,8 +333,10 @@ function normalizeSales(sales) {
  * those batches report goes down. A batch cannot supply a sale dated before it
  * started, and only the head it had on the sale date counts, so a death or a
  * sale written later cannot take from a sale that predates it; anything that
- * fits nowhere is left over and reported in `uncharged`. Each sale also keeps
- * the batches that supplied it, oldest first, in `suppliers`.
+ * fits nowhere is left over and reported in `uncharged`. The batch the farmer
+ * picked supplies its sale first and the rest comes from the oldest batches,
+ * which is the default when nothing is picked. Each sale keeps the batches
+ * that supplied it in `suppliers`, in that order.
  */
 function allocateWholeFarmSales(sales) {
   const byBatch = new Map();
@@ -368,7 +370,9 @@ function allocateWholeFarmSales(sales) {
       const date = String(sale.date || '');
       let need = saleHead(sale);
       const supplied = [];
-      for (const batch of batches) {
+      const preferred = batches.find((batch) => batch.id === sale.suppliedBy);
+      const order = preferred ? [preferred, ...batches.filter((batch) => batch.id !== preferred.id)] : batches;
+      for (const batch of order) {
         if (need <= 0) break;
         if (String(batch.startedAt || '') > date) continue;
         const free = Math.max(0, stockHeadAt(batch, date) - (used.get(batch.id) || 0));
@@ -400,8 +404,9 @@ function wholeFarmAllocation() {
 }
 
 /**
- * Batches that gave the animals for a whole-farm live sale, oldest first, so
- * the sale can name them instead of the oldest batch quietly absorbing it.
+ * Batches that gave the animals for a whole-farm live sale, the picked batch
+ * first and the rest oldest first, so the sale can name them instead of the
+ * oldest batch quietly absorbing it.
  */
 function saleSuppliers(sale) {
   if (!sale || sale.batchId || sale.kind !== 'live') return [];
@@ -424,6 +429,7 @@ function uncoveredWholeFarmHead(values, id, head) {
     unit: 'head',
     qty: head == null ? values.qty : head,
     date: values.date,
+    suppliedBy: values.suppliedBy || '',
   };
   const after = allocateWholeFarmSales([...others, candidate]).uncharged.get(values.species) || 0;
   return after - before;
@@ -974,18 +980,19 @@ function viewFor(name) {
 
 /* ------------------------------------------------------------------ modals */
 
-function fieldHtml(field, value) {
+function fieldHtml(field, value, values = {}) {
   const id = `field-${field.name}`;
   const current = value ?? field.value ?? '';
   const required = field.required ? ' required' : '';
+  const hidden = field.when && !field.when(values) ? ' hidden' : '';
   if (field.type === 'select') {
     const options = field.options
       .map((option) => `<option value="${esc(option.value)}"${String(option.value) === String(current) ? ' selected' : ''}>${esc(option.label)}</option>`)
       .join('');
-    return `<label for="${id}">${esc(field.label)}<select id="${id}" name="${field.name}"${required}>${options}</select></label>`;
+    return `<label for="${id}"${hidden}>${esc(field.label)}<select id="${id}" name="${field.name}"${required}>${options}</select></label>`;
   }
   if (field.type === 'textarea') {
-    return `<label for="${id}">${esc(field.label)}<textarea id="${id}" name="${field.name}" rows="2">${esc(current)}</textarea></label>`;
+    return `<label for="${id}"${hidden}>${esc(field.label)}<textarea id="${id}" name="${field.name}" rows="2">${esc(current)}</textarea></label>`;
   }
   const list = field.suggestions && field.suggestions.length ? ` list="${id}-options"` : '';
   const datalist =
@@ -999,7 +1006,7 @@ function fieldHtml(field, value) {
   ]
     .filter(Boolean)
     .join(' ');
-  return `<label for="${id}">${esc(field.label)}<input id="${id}" name="${field.name}" type="${field.type || 'text'}" value="${esc(current)}"${attributes ? ` ${attributes}` : ''}${list}${required} />${datalist}</label>`;
+  return `<label for="${id}"${hidden}>${esc(field.label)}<input id="${id}" name="${field.name}" type="${field.type || 'text'}" value="${esc(current)}"${attributes ? ` ${attributes}` : ''}${list}${required} />${datalist}</label>`;
 }
 
 function openForm({ title, fields, values = {}, submitLabel = 'Save', onSubmit, hint }) {
@@ -1007,7 +1014,7 @@ function openForm({ title, fields, values = {}, submitLabel = 'Save', onSubmit, 
   root.innerHTML = `<div class="modal-backdrop">
     <form class="modal" id="record-form">
       <h2>${esc(title)}</h2>
-      <div class="fields">${fields.map((field) => fieldHtml(field, values[field.name])).join('')}</div>
+      <div class="fields">${fields.map((field) => fieldHtml(field, values[field.name], values)).join('')}</div>
       ${hint ? '<p class="form-hint" hidden></p>' : ''}
       <p class="form-error" hidden></p>
       <div class="modal-actions">
@@ -1030,6 +1037,19 @@ function openForm({ title, fields, values = {}, submitLabel = 'Save', onSubmit, 
     }
     return data;
   };
+  // A field can belong to only some choices, such as the batch that supplied
+  // a whole-farm live sale, so it appears and disappears with the rest.
+  const syncFields = () => {
+    const data = readValues();
+    for (const field of fields) {
+      if (!field.when) continue;
+      const input = form.elements.namedItem(field.name);
+      const label = input && input.closest('label');
+      if (label) label.hidden = !field.when(data);
+    }
+  };
+  form.addEventListener('input', syncFields);
+  form.addEventListener('change', syncFields);
   // Forms that pass a hint show it under the fields and keep it in step with
   // the batch and date being chosen, so the numbers are known before saving.
   const refreshHint = () => {
@@ -1078,6 +1098,14 @@ function addOrUpdate(listName, id, values) {
 function batchOptions(includeEmpty = true) {
   const options = state.batches.map((batch) => ({ value: batch.id, label: `${batch.label} — ${speciesOf(batch.species).farm}` }));
   return includeEmpty ? [{ value: '', label: 'No batch (whole farm)' }, ...options] : options;
+}
+
+/** Batches a whole-farm live sale can name as the ones that supplied it. */
+function supplierOptions() {
+  return [
+    { value: '', label: 'Oldest batches first (automatic)' },
+    ...state.batches.map((batch) => ({ value: batch.id, label: `${batch.label} — ${speciesOf(batch.species).farm}` })),
+  ];
 }
 
 function openBatchForm(batch) {
@@ -1202,6 +1230,13 @@ function openSaleForm(batchId, record) {
     fields: [
       { name: 'date', label: 'Date', type: 'date', required: true },
       { name: 'batchId', label: 'Batch', type: 'select', options: batchOptions() },
+      {
+        name: 'suppliedBy',
+        label: 'Supplied by',
+        type: 'select',
+        options: supplierOptions(),
+        when: (values) => values.kind === 'live' && !values.batchId && (values.unit === 'head' || values.unit === 'kg'),
+      },
       { name: 'species', label: 'Livestock group', type: 'select', options: SPECIES_KEYS.map((key) => ({ value: key, label: SPECIES[key].farm })) },
       { name: 'kind', label: 'Sold as', type: 'select', options: Object.entries(OFFERS).map(([value, label]) => ({ value, label })) },
       { name: 'qty', label: 'Quantity', type: 'number', min: 0, step: '0.01', required: true },
@@ -1322,6 +1357,17 @@ function submitSale(values, id) {
   if (batch && batch.startedAt && values.date < batch.startedAt) {
     return `${batch.label} started on ${shortDate(batch.startedAt)}, so a sale dated ${shortDate(values.date)} comes before it.`;
   }
+  // A whole-farm live sale can name the batch that supplied the animals. That
+  // batch goes first; any head it cannot cover still comes from the oldest.
+  const suppliedBy = !values.batchId && values.kind === 'live' ? String(values.suppliedBy || '') : '';
+  const supplier = suppliedBy ? batchById(suppliedBy) : null;
+  if (suppliedBy && !supplier) return 'The batch you picked to supply this sale no longer exists.';
+  if (supplier && (SPECIES[supplier.species] ? supplier.species : 'pig') !== values.species) {
+    return `${supplier.label} is in ${speciesOf(supplier.species).farm}, so it cannot supply a ${species.farm} sale.`;
+  }
+  if (supplier && supplier.startedAt && values.date < supplier.startedAt) {
+    return `${supplier.label} started on ${shortDate(supplier.startedAt)}, so it cannot have supplied a sale dated ${shortDate(values.date)}.`;
+  }
   // Live animals cannot be sold if they are not on the farm, whether the sale
   // names a batch or counts against the whole species, and whether the animals
   // are recorded by head or by kilograms.
@@ -1363,6 +1409,7 @@ function submitSale(values, id) {
     unitPrice: values.unitPrice,
     client: values.client,
     paid: Math.max(0, values.paid),
+    suppliedBy,
     seq: existing && existing.seq ? existing.seq : nextSaleSeq(),
   });
   return null;

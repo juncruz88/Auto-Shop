@@ -898,3 +898,60 @@ describe('coopbook legacy records', () => {
     expect(bookWith([batch], [named]).saleSuppliers(named)).toEqual([]);
   });
 });
+
+/*
+ * A whole-farm live sale takes its animals from the oldest batches by default,
+ * but the farmer can name the batch that supplied them. That batch goes first
+ * and the oldest ones make up any head it cannot cover.
+ */
+describe('coopbook whole-farm sale supplier', () => {
+  const second = { ...batch, id: 'batch-2', label: 'Second batch' };
+
+  it('charges a whole-farm sale to the batch the farmer picked first', () => {
+    const picked = sale({ id: 'sale-picked', batchId: '', suppliedBy: 'batch-2', date: '2026-06-05', qty: 4 });
+    const book = bookWith([batch, second], [picked]);
+
+    expect(book.saleSuppliers(picked)).toEqual([{ batchId: 'batch-2', head: 4 }]);
+    expect([...book.wholeFarmAllocation()]).toEqual([['batch-2', 4]]);
+  });
+
+  it('falls back to the oldest batch when the picked one is short', () => {
+    const picked = sale({ id: 'sale-short', batchId: '', suppliedBy: 'batch-2', date: '2026-06-05', qty: 7 });
+    const book = bookWith([batch, second], [picked]);
+
+    expect(book.saleSuppliers(picked)).toEqual([
+      { batchId: 'batch-2', head: 5 },
+      { batchId: 'batch-1', head: 2 },
+    ]);
+  });
+
+  it('keeps the oldest-first split when no batch is picked', () => {
+    const plain = sale({ id: 'sale-plain', batchId: '', date: '2026-06-05', qty: 4 });
+    const book = bookWith([batch, second], [plain]);
+
+    expect(book.saleSuppliers(plain)).toEqual([{ batchId: 'batch-1', head: 4 }]);
+    expect([...book.wholeFarmAllocation()]).toEqual([['batch-1', 4]]);
+  });
+
+  it('checks the picked supplying batch before saving', () => {
+    const book = bookWith([batch]);
+    const base = { date: '2026-06-05', batchId: '', species: 'pig', kind: 'live', qty: 2, unit: 'head', unitPrice: 100, client: '', paid: 0 };
+
+    expect(book.submitSale({ ...base, suppliedBy: 'missing' }, '')).toBe(
+      'The batch you picked to supply this sale no longer exists.',
+    );
+    const poultry = { ...batch, id: 'batch-poultry', species: 'poultry', label: 'Layers' };
+    expect(bookWith([batch, poultry]).submitSale({ ...base, suppliedBy: 'batch-poultry' }, '')).toBe(
+      'Layers is in Poultry, so it cannot supply a Piggery sale.',
+    );
+    expect(book.submitSale({ ...base, date: '2026-05-31', suppliedBy: batch.id }, '')).toMatch(
+      /^Guard test batch started on .+2026, so it cannot have supplied a sale dated .+2026\.$/,
+    );
+    // A sale saved without a pick stores no supplier, so the oldest-first
+    // default stays; one saved with a pick keeps it on the row.
+    expect(book.submitSale({ ...base, suppliedBy: '' }, '')).toBeNull();
+    expect(book.records().sales[0].suppliedBy).toBe('');
+    expect(book.submitSale({ ...base, suppliedBy: batch.id }, '')).toBeNull();
+    expect(book.records().sales[1].suppliedBy).toBe('batch-1');
+  });
+});
