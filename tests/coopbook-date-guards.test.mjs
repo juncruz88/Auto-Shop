@@ -106,6 +106,7 @@ const guardCode = [
   'suppliedByShown',
   'saleFormFields',
   'batchOptions',
+  'deleteRecord',
 ];
 
 /*
@@ -156,6 +157,7 @@ const openBook = new Function(
       '  supplierOptions,',
       '  suppliedByShown,',
       '  saleFormFields,',
+      '  deleteRecord,',
       '  wholeFarmAllocation,',
       '  submitBatch,',
       '  loadState,',
@@ -858,6 +860,23 @@ describe('coopbook sale supplying batch field', () => {
     expect(book.optionsHtml(field, { species: 'pig' }, 'batch-1')).toContain(
       '<option value="batch-1" selected>',
     );
+  });
+
+  it('clears the pick when the batch that supplied a whole-farm sale is deleted', () => {
+    const second = { ...batch, id: 'batch-2', label: 'Second batch' };
+    const pickedSale = sale({ id: 'sale-picked', batchId: '', suppliedBy: batch.id, date: '2026-06-05', qty: 2 });
+    const otherSale = sale({ id: 'sale-other', batchId: '', suppliedBy: second.id, date: '2026-06-05', qty: 2 });
+    const book = bookWith([batch, second], [pickedSale, otherSale]);
+
+    book.deleteRecord('batch', batch.id);
+
+    const sales = book.records().sales;
+    expect(sales.find((row) => row.id === 'sale-picked').suppliedBy).toBe('');
+    expect(sales.find((row) => row.id === 'sale-other').suppliedBy).toBe('batch-2');
+    // The sale itself stays, so the animals it took are still on the book and
+    // its pick falls back to the oldest-first split.
+    expect(sales).toHaveLength(2);
+    expect(book.supplierOptions('pig').map((row) => row.value)).toEqual(['', 'batch-2']);
   });
 });
 

@@ -1479,7 +1479,16 @@ function deleteRecord(kind, id) {
     state.weights = state.weights.filter((row) => row.batchId !== id);
     state.health = state.health.filter((row) => row.batchId !== id);
     state.feedUsage = state.feedUsage.filter((row) => row.batchId !== id);
-    state.sales = state.sales.map((row) => (row.batchId === id ? { ...row, batchId: '' } : row));
+    // A sale that named the batch, or picked it to supply a whole-farm sale,
+    // cannot keep pointing at a batch that no longer exists, so the pick goes
+    // back to the oldest-first split.
+    state.sales = state.sales.map((row) => {
+      if (row.batchId !== id && row.suppliedBy !== id) return row;
+      const next = { ...row };
+      if (next.batchId === id) next.batchId = '';
+      if (next.suppliedBy === id) next.suppliedBy = '';
+      return next;
+    });
   } else {
     const listName = { delivery: 'feedDeliveries', usage: 'feedUsage', weight: 'weights', health: 'health', sale: 'sales', 'stock-take': 'stockTakes' }[kind];
     if (!listName) return;
