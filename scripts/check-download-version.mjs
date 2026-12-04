@@ -13,7 +13,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 import { latestReleaseTag } from './release-tags.mjs';
 import { versionFromTag } from './release-version.mjs';
@@ -151,33 +151,49 @@ function isOlder(actual, expected) {
   );
 }
 
-try {
-  const args = process.argv.slice(2);
-  const allowOlder = args.includes('--allow-older');
-  const tag = args.find((arg) => !arg.startsWith('--')) ?? latestReleaseTag(root);
-  const expected = versionFromTag(tag);
-  const apk = await readFile(apkPath).catch(() => null);
-  if (!apk) {
-    fail(
-      `Missing downloads/ridgeline-auto-shop.apk. Commit the APK built from ${tag} (${expected.name}/${expected.code}).`,
-    );
-  } else {
-    const actual = readManifestVersion(zipEntry(apk, 'AndroidManifest.xml'));
-    const matches = actual.versionName === expected.name && actual.versionCode === expected.code;
-    if (matches) {
-      console.log(
-        `OK downloads/ridgeline-auto-shop.apk is ${actual.versionName} (${actual.versionCode}), matching ${tag}.`,
-      );
-    } else if (allowOlder && isOlder(actual.versionName, expected.name)) {
-      console.log(
-        `OK downloads/ridgeline-auto-shop.apk is ${actual.versionName} (${actual.versionCode}), older than ${tag}. Pull requests may carry an older APK; a hand-set version newer than the newest tag fails.`,
+export function versionStatus(actual, expected, allowOlder) {
+  if (actual.versionName === expected.name && actual.versionCode === expected.code) {
+    return 'match';
+  }
+  if (allowOlder && isOlder(actual.versionName, expected.name)) {
+    return 'older';
+  }
+  return 'mismatch';
+}
+
+async function main() {
+  try {
+    const args = process.argv.slice(2);
+    const allowOlder = args.includes('--allow-older');
+    const tag = args.find((arg) => !arg.startsWith('--')) ?? latestReleaseTag(root);
+    const expected = versionFromTag(tag);
+    const apk = await readFile(apkPath).catch(() => null);
+    if (!apk) {
+      fail(
+        `Missing downloads/ridgeline-auto-shop.apk. Commit the APK built from ${tag} (${expected.name}/${expected.code}).`,
       );
     } else {
-      fail(
-        `${tag} is ${expected.name} (${expected.code}), but downloads/ridgeline-auto-shop.apk is ${actual.versionName} (${actual.versionCode}). Build the APK from the tag and commit it instead of setting the version by hand.`,
-      );
+      const actual = readManifestVersion(zipEntry(apk, 'AndroidManifest.xml'));
+      const status = versionStatus(actual, expected, allowOlder);
+      if (status === 'match') {
+        console.log(
+          `OK downloads/ridgeline-auto-shop.apk is ${actual.versionName} (${actual.versionCode}), matching ${tag}.`,
+        );
+      } else if (status === 'older') {
+        console.log(
+          `OK downloads/ridgeline-auto-shop.apk is ${actual.versionName} (${actual.versionCode}), older than ${tag}. Pull requests may carry an older APK; a hand-set version newer than the newest tag fails.`,
+        );
+      } else {
+        fail(
+          `${tag} is ${expected.name} (${expected.code}), but downloads/ridgeline-auto-shop.apk is ${actual.versionName} (${actual.versionCode}). Build the APK from the tag and commit it instead of setting the version by hand.`,
+        );
+      }
     }
+  } catch (error) {
+    fail(error instanceof Error ? error.message : String(error));
   }
-} catch (error) {
-  fail(error instanceof Error ? error.message : String(error));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main();
 }

@@ -54,9 +54,10 @@ jobs:
         run: node scripts/check-download-version.mjs ${{ github.event_name == 'pull_request' && '--allow-older' || '' }}
 
   release-tag-annotated:
-    name: Newest release tag is annotated
-    # Runs on tag pushes too: a lightweight tag fails on the push that creates it,
-    # not only after the APK built from it has been committed.
+    name: Release tags are annotated
+    # Runs on tag pushes too, checking both the newest v* tag and the tag being
+    # pushed: a lightweight backport fails on the push that creates it, not only
+    # after the APK built from it has been committed.
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -70,8 +71,10 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - name: Check the newest v* tag is annotated
-        run: node scripts/check-release-tag-annotated.mjs
+      - name: Check the newest v* tag and the pushed tag are annotated
+        env:
+          PUSHED_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+        run: node scripts/check-release-tag-annotated.mjs "$PUSHED_TAG"
 
   manong-taxi-staging-dry-run:
     name: Manong Tom Taxi Stage 2-4 staging dry run
