@@ -80,7 +80,7 @@ const openBook = new Function(
   ].join('\n\n'),
 );
 
-function bookWith(batches = [], sales = []) {
+function bookWith(batches = [], sales = [], health = []) {
   const book = openBook();
   book.load({
     version: 1,
@@ -89,7 +89,7 @@ function bookWith(batches = [], sales = []) {
     feedDeliveries: [],
     feedUsage: [],
     weights: [],
-    health: [],
+    health,
     sales,
   });
   return book;
@@ -201,5 +201,27 @@ describe('coopbook date guards', () => {
     expect(kept.id).toBe(existing.id);
     expect(kept.date).toBe(batch.startedAt);
     expect(book.batchStats(book.records().batches[0])).toMatchObject({ head: 0, sold: 5 });
+  });
+
+  it('lowers the head a named-batch sale can take when animals died', () => {
+    const death = {
+      id: 'death-1',
+      date: '2026-06-02',
+      batchId: batch.id,
+      kind: 'mortality',
+      detail: '',
+      count: 2,
+      cost: 0,
+    };
+    const book = bookWith([batch], [], [death]);
+
+    expect(book.batchStats(book.records().batches[0])).toMatchObject({ head: 3, deaths: 2, sold: 0 });
+
+    const error = book.submitSale(sale({ batchId: batch.id, date: batch.startedAt, qty: 4 }), '');
+    expect(error).toBe('Guard test batch has 3 animals on hand, so 4 cannot be sold live.');
+    expect(book.records().sales).toHaveLength(0);
+
+    expect(book.submitSale(sale({ batchId: batch.id, date: batch.startedAt, qty: 3 }), '')).toBeNull();
+    expect(book.batchStats(book.records().batches[0])).toMatchObject({ head: 0, sold: 3, deaths: 2 });
   });
 });
