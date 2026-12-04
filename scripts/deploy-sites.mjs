@@ -82,7 +82,10 @@ function gitHead() {
 function gitCommit() {
   const sha = gitHead();
   try {
-    const dirty = execFileSync('git', ['status', '--porcelain'], {
+    // Only tracked changes make the build unreproducible. Untracked files (a
+    // zipped downloads folder, a stray log) are not part of dist/, so they must
+    // not label an identical build as dirty and fail --verify.
+    const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], {
       cwd: root,
       encoding: 'utf8',
     }).trim();

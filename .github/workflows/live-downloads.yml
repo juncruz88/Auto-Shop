@@ -1,0 +1,28 @@
+name: Live downloads
+
+# Scheduled workflows only run from the default branch, which is where the
+# deployed build should come from. This job needs no build and no secrets: it
+# only compares the published APK and HTML to the tracked files.
+on:
+  schedule:
+    - cron: '17 6 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  live-downloads:
+    name: Sites serve the tracked downloads
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+
+      - name: Compare live download checksums
+        run: npm run check:live-downloads
