@@ -73,6 +73,7 @@ const guardCode = [
   'normalizeBatches',
   'normalizeSales',
   'dropMissingSuppliers',
+  'saveState',
   'stockTakeHint',
   'headForSale',
   'averageWeightOn',
@@ -116,20 +117,24 @@ const guardCode = [
  * stubs stand in for the browser so the numbering can be tested without a page.
  */
 const legacyStorage = { text: null };
-globalThis.coopbookSaves = [];
+globalThis.coopbookWrites = [];
+globalThis.coopbookAlerts = [];
+globalThis.coopbookStorageFull = false;
 globalThis.coopbookLegacyStorage = {
   getItem: () => legacyStorage.text,
-  setItem: () => {},
+  setItem: (key, text) => {
+    if (globalThis.coopbookStorageFull) throw new Error('storage is full');
+    globalThis.coopbookWrites.push(text);
+  },
 };
 globalThis.coopbookWindow = {
   confirm: () => true,
-  alert: () => {},
+  alert: (message) => globalThis.coopbookAlerts.push(message),
 };
 
 const openBook = new Function(
   [
     'let state = null;',
-    'function saveState(book = state) { globalThis.coopbookSaves.push(book); }',
     'function render() {}',
     'const localStorage = globalThis.coopbookLegacyStorage;',
     'const window = globalThis.coopbookWindow;',
@@ -938,25 +943,50 @@ describe('coopbook saved supplying picks', () => {
   });
 
   it('writes the repaired book back only when a pick was cleared', () => {
-    globalThis.coopbookSaves = [];
+    globalThis.coopbookWrites = [];
     legacyStorage.text = JSON.stringify(savedFor(sales()));
     const repaired = openBook();
     repaired.load(repaired.loadState());
-    expect(globalThis.coopbookSaves).toHaveLength(1);
-    expect(
-      globalThis.coopbookSaves[0].sales.find((row) => row.id === 'sale-dangling').suppliedBy,
-    ).toBe('');
+    expect(globalThis.coopbookWrites).toHaveLength(1);
+    const written = JSON.parse(globalThis.coopbookWrites[0]);
+    expect(written.sales.find((row) => row.id === 'sale-dangling').suppliedBy).toBe('');
 
     // A book whose picks all name batches in the book keeps its old save,
     // even though its rows still need numbering.
-    globalThis.coopbookSaves = [];
+    globalThis.coopbookWrites = [];
     legacyStorage.text = JSON.stringify(
       savedFor([sale({ id: 'sale-kept', batchId: '', suppliedBy: batch.id, date: '2026-06-05' })]),
     );
     const clean = openBook();
     clean.load(clean.loadState());
     expect(clean.records().sales[0].suppliedBy).toBe('batch-1');
-    expect(globalThis.coopbookSaves).toHaveLength(0);
+    expect(globalThis.coopbookWrites).toHaveLength(0);
+  });
+
+  it('repairs a book quietly when this device cannot write, and still warns on a real save', () => {
+    globalThis.coopbookWrites = [];
+    globalThis.coopbookAlerts = [];
+    globalThis.coopbookStorageFull = true;
+    legacyStorage.text = JSON.stringify(savedFor(sales()));
+    const book = openBook();
+    book.load(book.loadState());
+
+    // This device refused the repair, which the farmer never asked for, so
+    // opening the book says nothing about it.
+    expect(globalThis.coopbookWrites).toHaveLength(0);
+    expect(globalThis.coopbookAlerts).toEqual([]);
+
+    // Saving a batch is what the farmer asked for, so its failure is reported.
+    expect(
+      book.submitBatch(
+        { species: 'pig', label: 'Later batch', breed: '', enclosure: '', count: 2, startedAt: '2026-06-02', notes: '' },
+        '',
+      ),
+    ).toBeNull();
+    expect(globalThis.coopbookAlerts).toHaveLength(1);
+    expect(globalThis.coopbookAlerts[0]).toMatch(/^Records could not be saved on this device: storage is full$/);
+
+    globalThis.coopbookStorageFull = false;
   });
 
   it('drops a pick that names a batch missing from a restored backup', async () => {

@@ -107,17 +107,23 @@ function loadState() {
       sales: normalizeSales(sales, batches),
       stockTakes: Array.isArray(saved.stockTakes) ? saved.stockTakes : [],
     };
-    if (repaired) saveState(book);
+    if (repaired) saveState(book, true);
     return book;
   } catch {
     return base;
   }
 }
 
-function saveState(book = state) {
+/**
+ * Save the book, or the one passed in while it is still being opened. A
+ * repair written then is quiet, so a farmer who only opened the app is not
+ * greeted with an error; a save they asked for still reports a failure.
+ */
+function saveState(book = state, quiet = false) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(book));
   } catch (error) {
+    if (quiet) return;
     window.alert(`Records could not be saved on this device: ${error instanceof Error ? error.message : String(error)}`);
   }
 }
