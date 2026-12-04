@@ -67,6 +67,11 @@ const guardCode = [
   'stockTakeTotals',
   'bookHeadAt',
   'expectedHeadAt',
+  'numberRows',
+  'nextSaleSeq',
+  'nextBatchSeq',
+  'normalizeBatches',
+  'normalizeSales',
   'stockTakeHint',
   'headForSale',
   'averageWeightOn',
@@ -105,6 +110,8 @@ const openBook = new Function(
       '  submitStockTake,',
       '  stockTakeHint,',
       '  expectedHeadAt,',
+      '  normalizeBatches,',
+      '  normalizeSales,',
       '  batchStats,',
       '  batchCard,',
       '  viewSales,',
@@ -559,10 +566,10 @@ describe('coopbook date guards', () => {
   });
 
   it('charges a whole-farm sale to the same batch on any device', () => {
-    // The ids sort Zeta first while the names sort Alpha first, so the old id
-    // tie-break charged whichever batch the device happened to create first.
-    const zeta = { ...batch, id: 'batch-a', label: 'Zeta', startedAt: '2026-06-01', count: 5 };
-    const alpha = { ...batch, id: 'batch-b', label: 'Alpha', startedAt: '2026-06-01', count: 5 };
+    // Alpha was added first, and the ids sort Zeta first, so ordering by id
+    // would charge whichever batch the device happened to create first.
+    const zeta = { ...batch, id: 'batch-a', seq: 2, label: 'Zeta', startedAt: '2026-06-01', count: 5 };
+    const alpha = { ...batch, id: 'batch-b', seq: 1, label: 'Alpha', startedAt: '2026-06-01', count: 5 };
     const wholeSale = {
       id: 'sale-order',
       date: '2026-06-05',
@@ -584,9 +591,86 @@ describe('coopbook date guards', () => {
     expect(book.expectedHeadAt(zeta, '2026-06-06')).toBe(5);
   });
 
+  it('keeps a whole-farm charge in place when a batch is renamed', () => {
+    const alpha = { ...batch, id: 'batch-b', seq: 1, label: 'Alpha', startedAt: '2026-06-01', count: 5 };
+    const zeta = { ...batch, id: 'batch-a', seq: 2, label: 'Zeta', startedAt: '2026-06-01', count: 5 };
+    const wholeSale = {
+      id: 'sale-order',
+      date: '2026-06-05',
+      batchId: '',
+      species: 'pig',
+      kind: 'live',
+      qty: 2,
+      unit: 'head',
+      unitPrice: 180,
+      client: '',
+      paid: 0,
+    };
+    const book = bookWith([alpha, zeta], [wholeSale]);
+
+    // Renaming Alpha to sort after Zeta must not move the sale to Zeta.
+    book.records().batches[0].label = 'Zulu';
+    const [alphaStats, zetaStats] = book.records().batches.map((row) => book.batchStats(row));
+    expect(alphaStats).toMatchObject({ sold: 2, head: 3 });
+    expect(zetaStats).toMatchObject({ sold: 0, head: 5 });
+  });
+
+  it('charges two same-date whole-farm sales in the order they were added', () => {
+    const small = { ...batch, count: 3 };
+    const first = {
+      id: 'sale-z',
+      seq: 1,
+      date: '2026-06-05',
+      batchId: '',
+      species: 'pig',
+      kind: 'live',
+      qty: 2,
+      unit: 'head',
+      unitPrice: 180,
+      client: '',
+      paid: 0,
+    };
+    const second = { ...first, id: 'sale-a', seq: 2 };
+    const book = bookWith([small], [first, second]);
+
+    // The ids sort the second sale first, but the sale added first must take
+    // the two head the batch had and the later one the head that is left.
+    expect(book.saleUnchargedHead(first)).toBe(0);
+    expect(book.saleUnchargedHead(second)).toBe(1);
+  });
+
+  it('numbers sales saved before the order field existed', () => {
+    const older = {
+      id: 'sale-b',
+      date: '2026-06-05',
+      batchId: '',
+      species: 'pig',
+      kind: 'live',
+      qty: 2,
+      unit: 'head',
+      unitPrice: 180,
+      client: '',
+      paid: 0,
+    };
+    const newer = { ...older, id: 'sale-a' };
+    const book = bookWith([], [older, newer]);
+
+    expect(book.normalizeSales(book.records().sales)).toBe(book.records().sales);
+    expect(book.records().sales.map((row) => row.seq)).toEqual([1, 2]);
+  });
+
+  it('numbers batches saved before the order field existed', () => {
+    const zeta = { ...batch, id: 'batch-z', label: 'Zeta', startedAt: '2026-06-01', count: 5 };
+    const alpha = { ...batch, id: 'batch-a', label: 'Alpha', startedAt: '2026-06-01', count: 5 };
+    const book = bookWith([zeta, alpha]);
+
+    expect(book.normalizeBatches(book.records().batches)).toBe(book.records().batches);
+    expect(book.records().batches.map((row) => row.seq)).toEqual([1, 2]);
+  });
+
   it('charges two same-day batches the same way when the names tie', () => {
-    const first = { ...batch, id: 'batch-1', label: 'Weaners', startedAt: '2026-06-01', count: 5 };
-    const second = { ...batch, id: 'batch-2', label: 'Weaners', startedAt: '2026-06-01', count: 5 };
+    const first = { ...batch, id: 'batch-2', seq: 1, label: 'Weaners', startedAt: '2026-06-01', count: 5 };
+    const second = { ...batch, id: 'batch-1', seq: 2, label: 'Weaners', startedAt: '2026-06-01', count: 5 };
     const wholeSale = {
       id: 'sale-order',
       date: '2026-06-05',

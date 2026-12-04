@@ -93,12 +93,12 @@ function loadState() {
       ...base,
       ...saved,
       farm: { ...base.farm, ...(saved.farm || {}) },
-      batches: Array.isArray(saved.batches) ? saved.batches : [],
+      batches: normalizeBatches(Array.isArray(saved.batches) ? saved.batches : []),
       feedDeliveries: Array.isArray(saved.feedDeliveries) ? saved.feedDeliveries : [],
       feedUsage: Array.isArray(saved.feedUsage) ? saved.feedUsage : [],
       weights: Array.isArray(saved.weights) ? saved.weights : [],
       health: Array.isArray(saved.health) ? saved.health : [],
-      sales: Array.isArray(saved.sales) ? saved.sales : [],
+      sales: normalizeSales(Array.isArray(saved.sales) ? saved.sales : []),
       stockTakes: Array.isArray(saved.stockTakes) ? saved.stockTakes : [],
     };
   } catch {
@@ -290,14 +290,41 @@ function speciesBatches(key) {
       const startedA = String(a.startedAt || '');
       const startedB = String(b.startedAt || '');
       if (startedA !== startedB) return startedA < startedB ? -1 : 1;
-      // Batches started on the same day are ordered by name, not by the random
-      // id each device gave them, so a whole-farm sale is charged to the same
-      // batch everywhere and every batch expects the same head.
-      const labelA = String(a.label || '');
-      const labelB = String(b.label || '');
-      if (labelA !== labelB) return labelA < labelB ? -1 : 1;
+      // Batches started on the same day are ordered by the number they were
+      // added in, not by name or by the random id each device gave them. A
+      // rename therefore cannot move a past whole-farm sale to another batch.
+      const seqA = Number(a.seq || 0);
+      const seqB = Number(b.seq || 0);
+      if (seqA !== seqB) return seqA - seqB;
       return String(a.id) < String(b.id) ? -1 : 1;
     });
+}
+
+/** Next number to stamp on a new sale, so the book keeps its own order. */
+function nextSaleSeq() {
+  return state.sales.reduce((max, row) => Math.max(max, Number(row.seq || 0)), 0) + 1;
+}
+
+/** Next number to stamp on a new batch, so the book keeps its own order. */
+function nextBatchSeq() {
+  return state.batches.reduce((max, row) => Math.max(max, Number(row.seq || 0)), 0) + 1;
+}
+
+/** Number rows saved before this field existed, in the order they are stored. */
+function numberRows(rows) {
+  let next = rows.reduce((max, row) => Math.max(max, Number(row.seq || 0)), 0);
+  for (const row of rows) {
+    if (!Number(row.seq)) row.seq = ++next;
+  }
+  return rows;
+}
+
+function normalizeBatches(batches) {
+  return numberRows(batches);
+}
+
+function normalizeSales(sales) {
+  return numberRows(sales);
 }
 
 /**
@@ -323,9 +350,17 @@ function allocateWholeFarmSales(sales) {
           (sale.unit === 'head' || sale.unit === 'kg') &&
           (SPECIES[sale.species] ? sale.species : 'pig') === key,
       )
-      .sort(
-        (a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id)),
-      );
+      .sort((a, b) => {
+        const dateA = String(a.date || '');
+        const dateB = String(b.date || '');
+        if (dateA !== dateB) return dateA < dateB ? -1 : 1;
+        // Sales recorded on the same date are charged in the order they were
+        // added, so which one is left uncharged cannot depend on the ids.
+        const seqA = Number(a.seq || 0);
+        const seqB = Number(b.seq || 0);
+        if (seqA !== seqB) return seqA - seqB;
+        return String(a.id) < String(b.id) ? -1 : 1;
+      });
     let left = 0;
     for (const sale of pending) {
       const date = String(sale.date || '');
@@ -1168,12 +1203,14 @@ function submitBatch(values, id) {
   if (!values.label) return 'Give the batch a name so you can tell it apart later.';
   if (!(values.count >= 1)) return 'The batch needs at least one animal.';
   if (!values.startedAt) return 'Pick the date the batch started.';
+  const existing = id ? batchById(id) : null;
   addOrUpdate('batches', id, {
     species: values.species,
     label: values.label,
     breed: values.breed,
     enclosure: values.enclosure,
     count: Math.round(values.count),
+    seq: existing && existing.seq ? existing.seq : nextBatchSeq(),
     startedAt: values.startedAt,
     notes: values.notes,
   });
@@ -1299,6 +1336,7 @@ function submitSale(values, id) {
       }
     }
   }
+  const existing = id ? state.sales.find((row) => row.id === id) : null;
   addOrUpdate('sales', id, {
     date: values.date,
     batchId: values.batchId,
@@ -1309,6 +1347,7 @@ function submitSale(values, id) {
     unitPrice: values.unitPrice,
     client: values.client,
     paid: Math.max(0, values.paid),
+    seq: existing && existing.seq ? existing.seq : nextSaleSeq(),
   });
   return null;
 }
@@ -1429,12 +1468,12 @@ async function restoreBackup(file) {
       ...base,
       ...parsed,
       farm: { ...base.farm, ...(parsed.farm || {}) },
-      batches: Array.isArray(parsed.batches) ? parsed.batches : [],
+      batches: normalizeBatches(Array.isArray(parsed.batches) ? parsed.batches : []),
       feedDeliveries: Array.isArray(parsed.feedDeliveries) ? parsed.feedDeliveries : [],
       feedUsage: Array.isArray(parsed.feedUsage) ? parsed.feedUsage : [],
       weights: Array.isArray(parsed.weights) ? parsed.weights : [],
       health: Array.isArray(parsed.health) ? parsed.health : [],
-      sales: Array.isArray(parsed.sales) ? parsed.sales : [],
+      sales: normalizeSales(Array.isArray(parsed.sales) ? parsed.sales : []),
       stockTakes: Array.isArray(parsed.stockTakes) ? parsed.stockTakes : [],
     };
     saveState();
