@@ -286,9 +286,18 @@ function liveSaleHead(values) {
 function speciesBatches(key) {
   return state.batches
     .filter((batch) => (SPECIES[batch.species] ? batch.species : 'pig') === key)
-    .sort(
-      (a, b) => String(a.startedAt).localeCompare(String(b.startedAt)) || String(a.id).localeCompare(String(b.id)),
-    );
+    .sort((a, b) => {
+      const startedA = String(a.startedAt || '');
+      const startedB = String(b.startedAt || '');
+      if (startedA !== startedB) return startedA < startedB ? -1 : 1;
+      // Batches started on the same day are ordered by name, not by the random
+      // id each device gave them, so a whole-farm sale is charged to the same
+      // batch everywhere and every batch expects the same head.
+      const labelA = String(a.label || '');
+      const labelB = String(b.label || '');
+      if (labelA !== labelB) return labelA < labelB ? -1 : 1;
+      return String(a.id) < String(b.id) ? -1 : 1;
+    });
 }
 
 /**

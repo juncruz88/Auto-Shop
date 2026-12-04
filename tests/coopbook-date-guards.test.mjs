@@ -104,6 +104,7 @@ const openBook = new Function(
       '  submitSale,',
       '  submitStockTake,',
       '  stockTakeHint,',
+      '  expectedHeadAt,',
       '  batchStats,',
       '  batchCard,',
       '  viewSales,',
@@ -555,6 +556,54 @@ describe('coopbook date guards', () => {
     );
     expect(error).toBe('Guard test batch has 5 animals on hand, so 6 head (360 kg) cannot be sold live.');
     expect(book.records().sales).toHaveLength(0);
+  });
+
+  it('charges a whole-farm sale to the same batch on any device', () => {
+    // The ids sort Zeta first while the names sort Alpha first, so the old id
+    // tie-break charged whichever batch the device happened to create first.
+    const zeta = { ...batch, id: 'batch-a', label: 'Zeta', startedAt: '2026-06-01', count: 5 };
+    const alpha = { ...batch, id: 'batch-b', label: 'Alpha', startedAt: '2026-06-01', count: 5 };
+    const wholeSale = {
+      id: 'sale-order',
+      date: '2026-06-05',
+      batchId: '',
+      species: 'pig',
+      kind: 'live',
+      qty: 2,
+      unit: 'head',
+      unitPrice: 180,
+      client: '',
+      paid: 0,
+    };
+    const book = bookWith([zeta, alpha], [wholeSale]);
+    const [zetaStats, alphaStats] = book.records().batches.map((row) => book.batchStats(row));
+
+    expect(alphaStats).toMatchObject({ sold: 2, head: 3 });
+    expect(zetaStats).toMatchObject({ sold: 0, head: 5 });
+    expect(book.expectedHeadAt(alpha, '2026-06-06')).toBe(3);
+    expect(book.expectedHeadAt(zeta, '2026-06-06')).toBe(5);
+  });
+
+  it('charges two same-day batches the same way when the names tie', () => {
+    const first = { ...batch, id: 'batch-1', label: 'Weaners', startedAt: '2026-06-01', count: 5 };
+    const second = { ...batch, id: 'batch-2', label: 'Weaners', startedAt: '2026-06-01', count: 5 };
+    const wholeSale = {
+      id: 'sale-order',
+      date: '2026-06-05',
+      batchId: '',
+      species: 'pig',
+      kind: 'live',
+      qty: 2,
+      unit: 'head',
+      unitPrice: 180,
+      client: '',
+      paid: 0,
+    };
+    const book = bookWith([first, second], [wholeSale]);
+    const [firstStats, secondStats] = book.records().batches.map((row) => book.batchStats(row));
+
+    expect(firstStats).toMatchObject({ sold: 2, head: 3 });
+    expect(secondStats).toMatchObject({ sold: 0, head: 5 });
   });
 
   it('shows the head the book expects before the count is saved', () => {
