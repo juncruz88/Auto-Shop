@@ -216,15 +216,17 @@ function speciesBatches(key) {
 /**
  * A live head sale with no batch still takes animals off the farm, so it is
  * charged to the oldest batches of the species it was sold as, and the head
- * those batches report goes down. Returns the head taken from each batch.
+ * those batches report goes down. A batch cannot supply a sale dated before it
+ * started, so those sales skip it; anything that fits nowhere is left over and
+ * reported in `uncharged`.
  */
-function wholeFarmAllocation() {
-  const allocation = new Map();
+function allocateWholeFarmSales(sales) {
+  const byBatch = new Map();
+  const uncharged = new Map();
   for (const key of SPECIES_KEYS) {
     const batches = speciesBatches(key);
-    if (!batches.length) continue;
     const room = new Map(batches.map((batch) => [batch.id, stockHead(batch)]));
-    const pending = state.sales
+    const pending = sales
       .filter(
         (sale) =>
           !sale.batchId &&
@@ -235,24 +237,48 @@ function wholeFarmAllocation() {
       .sort(
         (a, b) => String(a.date).localeCompare(String(b.date)) || String(a.id).localeCompare(String(b.id)),
       );
+    let left = 0;
     for (const sale of pending) {
-      let left = Number(sale.qty || 0);
+      let need = Number(sale.qty || 0);
       for (const batch of batches) {
-        if (left <= 0) break;
+        if (need <= 0) break;
+        if (String(batch.startedAt || '') > String(sale.date || '')) continue;
         const free = room.get(batch.id) || 0;
         if (free <= 0) continue;
-        const take = Math.min(left, free);
+        const take = Math.min(need, free);
         room.set(batch.id, free - take);
-        allocation.set(batch.id, (allocation.get(batch.id) || 0) + take);
-        left -= take;
+        byBatch.set(batch.id, (byBatch.get(batch.id) || 0) + take);
+        need -= take;
       }
+      left += need;
     }
+    if (left > 0) uncharged.set(key, left);
   }
-  return allocation;
+  return { byBatch, uncharged };
 }
 
-function speciesHeadOnHand(key) {
-  return speciesBatches(key).reduce((total, batch) => total + batchStats(batch).head, 0);
+function wholeFarmAllocation() {
+  return allocateWholeFarmSales(state.sales).byBatch;
+}
+
+/**
+ * Head of a live head sale that the species cannot cover on that date, worked
+ * out by allocating every whole-farm sale again with this one included.
+ */
+function uncoveredWholeFarmHead(values, id) {
+  const others = state.sales.filter((sale) => sale.id !== id);
+  const before = allocateWholeFarmSales(others).uncharged.get(values.species) || 0;
+  const candidate = {
+    id: id || '__new__',
+    batchId: '',
+    species: values.species,
+    kind: 'live',
+    unit: 'head',
+    qty: values.qty,
+    date: values.date,
+  };
+  const after = allocateWholeFarmSales([...others, candidate]).uncharged.get(values.species) || 0;
+  return after - before;
 }
 
 function batchStats(batch) {
@@ -701,12 +727,18 @@ function viewSettings() {
     </section>
     <section class="panel">
       <h2>Backups</h2>
-      <p class="muted">Records stay in this browser until you download a backup. Restoring a backup replaces what is on this device.</p>
+      <p class="muted">Records stay in this browser until you keep a backup somewhere else. A backup is a plain JSON file, so it can live in Google Drive, iCloud Drive or any folder you choose. Restoring a backup replaces what is on this device.</p>
       <div class="actions">
         <button data-action="export-backup">Download backup</button>
-        <button class="ghost" data-action="import-backup">Restore from file</button>
+        ${canExportBackupToCloud() ? '<button class="ghost" data-action="export-backup-cloud">Save to cloud drive</button>' : ''}
+        <button class="ghost" data-action="import-backup">Restore from file or drive</button>
         <button class="danger" data-action="reset">Erase all records</button>
       </div>
+      <p class="muted">
+        ${canExportBackupToCloud()
+          ? 'Saving to a cloud drive opens the phone share sheet or the computer save dialog, where Google Drive, iCloud Drive and other file providers appear. Restore opens the same picker, so a backup saved there comes straight back.'
+          : 'Restore opens this device file picker, so a backup kept in Google Drive or iCloud Drive can still be read back.'}
+      </p>
     </section>
     <section class="panel">
       <h2>In this book</h2>
@@ -1018,19 +1050,26 @@ function submitSale(values, id) {
   // Live animals cannot be sold if they are not on the farm, whether the sale
   // names a batch or counts against the whole species.
   if (values.kind === 'live' && values.unit === 'head') {
-    const editing = id ? state.sales.find((sale) => sale.id === id) : null;
-    const editingStock =
-      editing &&
-      editing.kind === 'live' &&
-      editing.unit === 'head' &&
-      String(editing.batchId || '') === String(values.batchId || '') &&
-      editing.species === values.species
-        ? Number(editing.qty || 0)
-        : 0;
-    const onHand = (batch ? batchStats(batch).head : speciesHeadOnHand(values.species)) + editingStock;
-    if (values.qty > onHand) {
-      const where = batch ? batch.label : speciesOf(values.species).farm;
-      return `${where} has ${onHand} animal${onHand === 1 ? '' : 's'} on hand, so ${values.qty} cannot be sold live.`;
+    if (batch) {
+      const editing = id ? state.sales.find((sale) => sale.id === id) : null;
+      const editingStock =
+        editing &&
+        editing.kind === 'live' &&
+        editing.unit === 'head' &&
+        String(editing.batchId || '') === String(batch.id) &&
+        editing.species === values.species
+          ? Number(editing.qty || 0)
+          : 0;
+      const onHand = batchStats(batch).head + editingStock;
+      if (values.qty > onHand) {
+        return `${batch.label} has ${onHand} animal${onHand === 1 ? '' : 's'} on hand, so ${values.qty} cannot be sold live.`;
+      }
+    } else {
+      const uncovered = uncoveredWholeFarmHead(values, id);
+      if (uncovered > 0) {
+        const onHand = Math.max(0, values.qty - uncovered);
+        return `${speciesOf(values.species).farm} has ${onHand} animal${onHand === 1 ? '' : 's'} on hand for a sale dated ${shortDate(values.date)}, so ${values.qty} cannot be sold live.`;
+      }
     }
   }
   addOrUpdate('sales', id, {
@@ -1091,16 +1130,64 @@ function editRecord(kind, id) {
 
 /* ------------------------------------------------------------------ backups */
 
-function exportBackup() {
+function backupFile() {
   const payload = JSON.stringify({ ...state, exportedAt: new Date().toISOString() }, null, 2);
-  const blob = new Blob([payload], { type: 'application/json' });
+  return new File([payload], `coopbook-backup-${today()}.json`, { type: 'application/json' });
+}
+
+function exportBackup() {
+  const file = backupFile();
+  const url = URL.createObjectURL(file);
   const link = document.createElement('a');
-  link.href = URL.createObjectURL(blob);
-  link.download = `coopbook-backup-${today()}.json`;
+  link.href = url;
+  link.download = file.name;
   document.body.appendChild(link);
   link.click();
   link.remove();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Phones share the backup file to wherever it should live (Files, iCloud Drive,
+// Google Drive); desktop browsers save it through a dialog where a synced drive
+// folder can be picked. The file goes through the device's own storage
+// providers, so the app itself never needs an account or a network call.
+function canExportBackupToCloud() {
+  if (typeof window.showSaveFilePicker === 'function') return true;
+  if (typeof navigator.canShare !== 'function' || typeof File !== 'function') return false;
+  try {
+    return navigator.canShare({ files: [backupFile()] });
+  } catch {
+    return false;
+  }
+}
+
+async function exportBackupToCloud() {
+  const file = backupFile();
+  if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: 'Coopbook backup' });
+      return;
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+    }
+  }
+  if (typeof window.showSaveFilePicker === 'function') {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: file.name,
+        types: [{ description: 'Coopbook backup', accept: { 'application/json': ['.json'] } }],
+      });
+      const writable = await handle.createWritable();
+      await writable.write(file);
+      await writable.close();
+      return;
+    } catch (error) {
+      if (error && error.name === 'AbortError') return;
+    }
+  }
+  window.alert(
+    'This browser cannot write straight to a cloud drive. Use "Download backup" and upload the file to Google Drive or iCloud Drive, or open Coopbook on a phone and share it from there.',
+  );
 }
 
 async function restoreBackup(file) {
@@ -1237,6 +1324,7 @@ document.addEventListener('click', (event) => {
   else if (action === 'add-sale') openSaleForm(batch);
   else if (action === 'close-form') closeForm();
   else if (action === 'export-backup') exportBackup();
+  else if (action === 'export-backup-cloud') exportBackupToCloud();
   else if (action === 'import-backup') document.getElementById('restore-file').click();
   else if (action === 'reset') resetAll();
   else if (action === 'seed-sample') seedSample();
