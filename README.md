@@ -46,7 +46,7 @@ Inlines the JavaScript and CSS into `downloads/ridgeline-auto-shop.html`, a self
 npm test
 ```
 
-Runs the backup-normalisation, startup-recovery, local-backup and release-tag parser tests with Vitest. The same command runs in CI before either build job. Vitest runs every test except the Playwright browser specs under `tests/browser`.
+Runs the backup-normalisation, startup-recovery, local-backup, Coopbook date-guard and release-tag parser tests with Vitest. The same command runs in CI before either build job. Vitest runs every test except the Playwright browser specs under `tests/browser`.
 
 ### Browser scanner smoke test
 

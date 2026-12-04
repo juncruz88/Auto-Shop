@@ -1,0 +1,159 @@
+/*
+ * Coopbook's date guards: a sale cannot be charged to animals that were not on
+ * the farm yet. A sale dated exactly on a batch's start date is allowed; one day
+ * earlier is not, whether the sale names that batch or counts against the whole
+ * farm. These tests lift the real guard functions out of apps/coopbook/app.js and
+ * run them against an in-memory book, so a back-dated sale cannot start saving
+ * again without a failing test.
+ */
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const appSource = readFileSync(
+  path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'coopbook', 'app.js'),
+  'utf8',
+);
+
+/** Cut one top-level declaration out of the app source, body and all. */
+function lift(name) {
+  const start = appSource.search(new RegExp(`^(?:function ${name}\\(|const ${name} =)`, 'm'));
+  if (start < 0) throw new Error(`apps/coopbook/app.js no longer declares ${name}`);
+
+  let depth = 0;
+  let braced = false;
+  for (let index = start; index < appSource.length; index += 1) {
+    const character = appSource[index];
+    if (character === '{') {
+      depth += 1;
+      braced = true;
+    } else if (character === '}' && braced) {
+      if ((depth -= 1) === 0) return appSource.slice(start, index + 1);
+    } else if (character === ';' && !braced) {
+      return appSource.slice(start, index + 1);
+    }
+  }
+  throw new Error(`apps/coopbook/app.js declares ${name} without an end`);
+}
+
+const guardCode = [
+  'uid',
+  'sum',
+  'speciesOf',
+  'batchById',
+  'parseDay',
+  'isoDaysAgo',
+  'daysSince',
+  'daysBetween',
+  'today',
+  'shortDate',
+  'mortalityCount',
+  'liveHeadSold',
+  'stockHead',
+  'speciesBatches',
+  'allocateWholeFarmSales',
+  'wholeFarmAllocation',
+  'uncoveredWholeFarmHead',
+  'feedCostOf',
+  'saleTotal',
+  'batchStats',
+  'addOrUpdate',
+  'submitSale',
+];
+
+const openBook = new Function(
+  [
+    'let state = null;',
+    'function saveState() {}',
+    'function render() {}',
+    ...['SPECIES_KEYS', 'SPECIES', 'OFFERS', 'UNITS'].map(lift),
+    ...guardCode.map(lift),
+    [
+      'return {',
+      '  load(records) { state = records; },',
+      '  records() { return state; },',
+      '  submitSale,',
+      '};',
+    ].join('\n'),
+  ].join('\n\n'),
+);
+
+function bookWith(batches = [], sales = []) {
+  const book = openBook();
+  book.load({
+    version: 1,
+    farm: { name: '', currency: '₱' },
+    batches,
+    feedDeliveries: [],
+    feedUsage: [],
+    weights: [],
+    health: [],
+    sales,
+  });
+  return book;
+}
+
+const batch = {
+  id: 'batch-1',
+  species: 'pig',
+  label: 'Guard test batch',
+  breed: '',
+  enclosure: '',
+  count: 5,
+  startedAt: '2026-06-01',
+  notes: '',
+};
+
+function sale(overrides) {
+  return {
+    date: '2026-06-01',
+    batchId: '',
+    species: 'pig',
+    kind: 'live',
+    qty: 5,
+    unit: 'head',
+    unitPrice: 180,
+    client: '',
+    paid: 0,
+    ...overrides,
+  };
+}
+
+describe('coopbook date guards', () => {
+  it('rejects a sale named against a batch dated before it started', () => {
+    const book = bookWith([batch]);
+    const error = book.submitSale(sale({ batchId: batch.id, date: '2026-05-31' }), '');
+
+    expect(error).toBeTypeOf('string');
+    expect(error).toMatch(
+      /^Guard test batch started on .+2026, so a sale dated .+2026 comes before it\.$/,
+    );
+    expect(book.records().sales).toHaveLength(0);
+  });
+
+  it('accepts a sale named against a batch dated on its start date', () => {
+    const book = bookWith([batch]);
+    const error = book.submitSale(sale({ batchId: batch.id, date: batch.startedAt }), '');
+
+    expect(error).toBeNull();
+    expect(book.records().sales).toHaveLength(1);
+  });
+
+  it('rejects a whole-farm live sale dated before every batch started', () => {
+    const book = bookWith([batch]);
+    const error = book.submitSale(sale({ batchId: '', date: '2026-05-31' }), '');
+
+    expect(error).toBeTypeOf('string');
+    expect(error).toMatch(/^Piggery has 0 animals on hand for a sale dated .+, so 5 cannot be sold live\.$/);
+    expect(book.records().sales).toHaveLength(0);
+  });
+
+  it('accepts a whole-farm live sale dated on the batch start date', () => {
+    const book = bookWith([batch]);
+    const error = book.submitSale(sale({ batchId: '', date: batch.startedAt }), '');
+
+    expect(error).toBeNull();
+    expect(book.records().sales).toHaveLength(1);
+  });
+});
