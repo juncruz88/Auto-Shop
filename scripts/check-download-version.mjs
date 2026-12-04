@@ -4,21 +4,22 @@
  * fails unless its Android versionName and versionCode match the newest
  * vMAJOR.MINOR.PATCH tag, so a hand-set version cannot diverge from tags.
  *
- *   node scripts/check-download-version.mjs          newest v* tag
- *   node scripts/check-download-version.mjs v1.0.17  a specific tag
+ *   node scripts/check-download-version.mjs                   newest v* tag, exact match
+ *   node scripts/check-download-version.mjs --allow-older     pull request mode: an
+ *                                                            older APK passes
+ *   node scripts/check-download-version.mjs v1.0.17           a specific tag
  *
  * Tags must be available: `git fetch --tags`, and in CI `fetch-depth: 0`.
  */
-import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
+import { latestReleaseTag } from './release-tags.mjs';
 import { versionFromTag } from './release-version.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const apkPath = path.join(root, 'downloads', 'ridgeline-auto-shop.apk');
-const tagPattern = /^v\d+\.\d+\.\d+$/;
 
 const STRING_POOL_TYPE = 0x0001;
 const START_ELEMENT_TYPE = 0x0102;
@@ -28,24 +29,6 @@ const TYPE_INT_DEC = 0x10;
 function fail(message) {
   console.error(`::error::${message}`);
   process.exitCode = 1;
-}
-
-// The newest tag by version, not by creation date, so a backported patch wins.
-function latestTag() {
-  const tags = execFileSync('git', ['tag', '--list', 'v*'], { cwd: root, encoding: 'utf8' })
-    .split('\n')
-    .map((tag) => tag.trim())
-    .filter((tag) => tagPattern.test(tag));
-  if (tags.length === 0) {
-    throw new Error('No vMAJOR.MINOR.PATCH tags found. Fetch tags first (git fetch --tags).');
-  }
-  const numeric = (tag) => tag.slice(1).split('.').map(Number);
-  tags.sort((a, b) => {
-    const [a1, a2, a3] = numeric(a);
-    const [b1, b2, b3] = numeric(b);
-    return b1 - a1 || b2 - a2 || b3 - a3;
-  });
-  return tags[0];
 }
 
 function zipEntry(buffer, wanted) {
@@ -154,8 +137,24 @@ function readManifestVersion(manifest) {
   throw new Error('AndroidManifest.xml has no versionName/versionCode');
 }
 
+function versionParts(version) {
+  const match = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  return match ? match.slice(1).map(Number) : null;
+}
+
+function isOlder(actual, expected) {
+  const a = versionParts(actual);
+  const e = versionParts(expected);
+  if (!a || !e) return false;
+  return (
+    a[0] < e[0] || (a[0] === e[0] && (a[1] < e[1] || (a[1] === e[1] && a[2] < e[2])))
+  );
+}
+
 try {
-  const tag = process.argv[2] ?? latestTag();
+  const args = process.argv.slice(2);
+  const allowOlder = args.includes('--allow-older');
+  const tag = args.find((arg) => !arg.startsWith('--')) ?? latestReleaseTag(root);
   const expected = versionFromTag(tag);
   const apk = await readFile(apkPath).catch(() => null);
   if (!apk) {
@@ -164,13 +163,18 @@ try {
     );
   } else {
     const actual = readManifestVersion(zipEntry(apk, 'AndroidManifest.xml'));
-    if (actual.versionName !== expected.name || actual.versionCode !== expected.code) {
-      fail(
-        `${tag} is ${expected.name} (${expected.code}), but downloads/ridgeline-auto-shop.apk is ${actual.versionName} (${actual.versionCode}). Build the APK from the tag and commit it instead of setting the version by hand.`,
-      );
-    } else {
+    const matches = actual.versionName === expected.name && actual.versionCode === expected.code;
+    if (matches) {
       console.log(
         `OK downloads/ridgeline-auto-shop.apk is ${actual.versionName} (${actual.versionCode}), matching ${tag}.`,
+      );
+    } else if (allowOlder && isOlder(actual.versionName, expected.name)) {
+      console.log(
+        `OK downloads/ridgeline-auto-shop.apk is ${actual.versionName} (${actual.versionCode}), older than ${tag}. Pull requests may carry an older APK; a hand-set version newer than the newest tag fails.`,
+      );
+    } else {
+      fail(
+        `${tag} is ${expected.name} (${expected.code}), but downloads/ridgeline-auto-shop.apk is ${actual.versionName} (${actual.versionCode}). Build the APK from the tag and commit it instead of setting the version by hand.`,
       );
     }
   }
