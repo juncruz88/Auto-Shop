@@ -456,14 +456,9 @@ function saleSuppliers(sale) {
   return allocateWholeFarmSales(state.sales).suppliers.get(sale.id) || [];
 }
 
-/**
- * Head of a live head sale that the species cannot cover on that date, worked
- * out by allocating every whole-farm sale again with this one included.
- */
-function uncoveredWholeFarmHead(values, id, head) {
-  const others = state.sales.filter((sale) => sale.id !== id);
-  const before = allocateWholeFarmSales(others).uncharged.get(values.species) || 0;
-  const candidate = {
+/** A whole-farm live sale row for `values`, so its split can be worked out before it is saved. */
+function wholeFarmSaleRow(values, id, head) {
+  return {
     id: id || '__new__',
     batchId: '',
     species: values.species,
@@ -473,8 +468,43 @@ function uncoveredWholeFarmHead(values, id, head) {
     date: values.date,
     suppliedBy: values.suppliedBy || '',
   };
-  const after = allocateWholeFarmSales([...others, candidate]).uncharged.get(values.species) || 0;
+}
+
+/** Batches that would supply this whole-farm live sale, the picked one first. */
+function saleSuppliersFor(values, id, head) {
+  const others = state.sales.filter((sale) => sale.id !== id);
+  const candidate = wholeFarmSaleRow(values, id, head);
+  return allocateWholeFarmSales([...others, candidate]).suppliers.get(candidate.id) || [];
+}
+
+/**
+ * Head of a live head sale that the species cannot cover on that date, worked
+ * out by allocating every whole-farm sale again with this one included.
+ */
+function uncoveredWholeFarmHead(values, id, head) {
+  const others = state.sales.filter((sale) => sale.id !== id);
+  const before = allocateWholeFarmSales(others).uncharged.get(values.species) || 0;
+  const after = allocateWholeFarmSales([...others, wholeFarmSaleRow(values, id, head)]).uncharged.get(values.species) || 0;
   return after - before;
+}
+
+/**
+ * Shown under the Supplied by field: when the picked batch cannot give all the
+ * head, the head that still comes from the oldest batches, so the farmer sees
+ * the whole split before saving. A pick that covers the sale says nothing.
+ */
+function saleSupplyHint(values, id) {
+  if (!suppliedByShown(values) || !values.suppliedBy) return '';
+  const head = liveSaleHead(values);
+  if (head == null) return '';
+  const suppliers = saleSuppliersFor(values, id, head);
+  const picked = suppliers.find((row) => row.batchId === values.suppliedBy);
+  const rest = suppliers.reduce(
+    (total, row) => total + (row.batchId === values.suppliedBy ? 0 : row.head),
+    0,
+  );
+  if (rest <= 0) return '';
+  return `${batchName(values.suppliedBy)} gives ${num(picked ? picked.head : 0, 0)} head, and ${num(rest, 0)} head still come${rest === 1 ? 's' : ''} from the oldest batches.`;
 }
 
 function batchStats(batch) {
@@ -1056,7 +1086,14 @@ function fieldHtml(field, value, values) {
   const required = field.required ? ' required' : '';
   const hidden = fieldShown(field, values) ? '' : ' hidden';
   if (field.type === 'select') {
-    return `<label for="${id}"${hidden}>${esc(field.label)}<select id="${id}" name="${field.name}"${required}>${optionsHtml(field, values, current)}</select></label>`;
+    // A field can carry a note under its control, such as the head a picked
+    // batch leaves to the oldest batches. It sits under the field but outside
+    // its label, so reading it does not open the picker.
+    const note = typeof field.hint === 'function' ? field.hint(values) || '' : '';
+    const hint = typeof field.hint === 'function'
+      ? `<span class="field-hint"${note ? '' : ' hidden'}>${esc(note)}</span>`
+      : '';
+    return `<label for="${id}"${hidden}>${esc(field.label)}<select id="${id}" name="${field.name}"${required}>${optionsHtml(field, values, current)}</select></label>${hint}`;
   }
   if (field.type === 'textarea') {
     return `<label for="${id}"${hidden}>${esc(field.label)}<textarea id="${id}" name="${field.name}" rows="2">${esc(current)}</textarea></label>`;
@@ -1118,6 +1155,15 @@ function openForm({ title, fields, values = {}, submitLabel = 'Save', onSubmit, 
       }
       if (input && input.tagName === 'SELECT' && typeof field.options === 'function') {
         input.innerHTML = optionsHtml(field, data, input.value);
+      }
+      if (label && typeof field.hint === 'function') {
+        const next = label.nextElementSibling;
+        const note = next && next.classList.contains('field-hint') ? next : null;
+        if (note) {
+          const text = field.hint(data) || '';
+          note.textContent = text;
+          note.hidden = !text;
+        }
       }
     }
   };
@@ -1206,7 +1252,7 @@ function suppliedByShown(values) {
  * Fields of the sale form. The supplying batch lists only the batches in the
  * livestock group being sold, so the list follows the species picked.
  */
-function saleFormFields() {
+function saleFormFields(id = '') {
   return [
     { name: 'date', label: 'Date', type: 'date', required: true },
     { name: 'batchId', label: 'Batch', type: 'select', options: batchOptions() },
@@ -1216,6 +1262,7 @@ function saleFormFields() {
       type: 'select',
       options: (values) => supplierOptions(values.species, values.date),
       when: suppliedByShown,
+      hint: (values) => saleSupplyHint(values, id),
     },
     { name: 'species', label: 'Livestock group', type: 'select', options: SPECIES_KEYS.map((key) => ({ value: key, label: SPECIES[key].farm })) },
     { name: 'kind', label: 'Sold as', type: 'select', options: Object.entries(OFFERS).map(([value, label]) => ({ value, label })) },
@@ -1346,7 +1393,7 @@ function openSaleForm(batchId, record) {
     title: record ? 'Edit sale' : 'Add sale',
     submitLabel: record ? 'Save sale' : 'Add sale',
     values: record || { date: today(), batchId: batchId || '', species: batch ? batch.species : 'pig', kind: 'live', qty: '', unit: 'head', unitPrice: '', client: '', paid: '' },
-    fields: saleFormFields(),
+    fields: saleFormFields(record ? record.id : ''),
     onSubmit: (values) => submitSale(values, record ? record.id : ''),
   });
 }

@@ -73,6 +73,9 @@ const guardCode = [
   'normalizeBatches',
   'normalizeSales',
   'repairBatchNames',
+  'wholeFarmSaleRow',
+  'saleSuppliersFor',
+  'saleSupplyHint',
   'saveState',
   'stockTakeHint',
   'headForSale',
@@ -169,6 +172,8 @@ const openBook = new Function(
       '  suppliedByShown,',
       '  saleFormFields,',
       '  deleteRecord,',
+      '  saleSuppliersFor,',
+      '  saleSupplyHint,',
       '  wholeFarmAllocation,',
       '  submitBatch,',
       '  loadState,',
@@ -903,6 +908,50 @@ describe('coopbook sale supplying batch field', () => {
       'Guard test batch — 0 head',
       'Second batch — 0 head',
     ]);
+  });
+
+  it('shows the head that still comes from the oldest batches before saving', () => {
+    const second = { ...batch, id: 'batch-2', label: 'Second batch' };
+    const book = bookWith([batch, second]);
+    const values = {
+      date: '2026-06-05',
+      batchId: '',
+      species: 'pig',
+      kind: 'live',
+      qty: 7,
+      unit: 'head',
+      unitPrice: 100,
+      suppliedBy: 'batch-2',
+    };
+
+    // Seven head from two batches of five: the pick gives what it has and the
+    // oldest batch covers the rest.
+    expect(book.saleSuppliersFor(values, '', 7)).toEqual([
+      { batchId: 'batch-2', head: 5 },
+      { batchId: 'batch-1', head: 2 },
+    ]);
+    expect(book.saleSupplyHint(values, '')).toBe(
+      'Second batch gives 5 head, and 2 head still come from the oldest batches.',
+    );
+    // A pick that covers the sale needs no oldest batch, and automatic has
+    // nothing to warn about.
+    expect(book.saleSuppliersFor({ ...values, qty: 3 }, '', 3)).toEqual([{ batchId: 'batch-2', head: 3 }]);
+    expect(book.saleSupplyHint({ ...values, qty: 3 }, '')).toBe('');
+    expect(book.saleSupplyHint({ ...values, suppliedBy: '' }, '')).toBe('');
+    // A short head still names the numbers, singular when one is left.
+    expect(book.saleSupplyHint({ ...values, qty: 6 }, '')).toBe(
+      'Second batch gives 5 head, and 1 head still comes from the oldest batches.',
+    );
+    // The note sits right under the Supplied by field but outside its label,
+    // so reading it does not open the picker.
+    const field = book.saleFormFields().find((row) => row.name === 'suppliedBy');
+    expect(field.hint(values)).toBe('Second batch gives 5 head, and 2 head still come from the oldest batches.');
+    expect(book.fieldHtml(field, '', values)).toMatch(
+      /<\/select><\/label><span class="field-hint">Second batch gives 5 head, and 2 head still come from the oldest batches\.<\/span>/,
+    );
+    expect(book.fieldHtml(field, '', { ...values, qty: 3 })).toContain(
+      '<span class="field-hint" hidden></span>',
+    );
   });
 
   it('clears the pick when the batch that supplied a whole-farm sale is deleted', () => {

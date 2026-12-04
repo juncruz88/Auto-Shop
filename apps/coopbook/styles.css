@@ -553,6 +553,16 @@ button.link.danger {
   max-width: 520px;
 }
 
+.field-hint {
+  padding: 6px 8px;
+  color: var(--ink);
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+
 .form-hint {
   margin: 10px 0 0;
   padding: 8px 10px;
