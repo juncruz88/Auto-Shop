@@ -982,6 +982,34 @@ describe('coopbook saved batch names', () => {
     checkPicks(book);
   });
 
+  it('charges a sale that lost its batch to the oldest batches instead of dropping it', () => {
+    const second = { ...batch, id: 'batch-2', label: 'Second batch' };
+    const named = sale({ id: 'sale-named-gone', batchId: 'batch-gone', date: '2026-06-05', qty: 6 });
+    legacyStorage.text = JSON.stringify({ ...savedFor([named]), batches: [batch, second] });
+    const book = openBook();
+    book.load(book.loadState());
+
+    const rows = book.records().sales;
+    expect(rows).toHaveLength(1);
+    // The sale keeps the animals it took, so opening the book cannot quietly
+    // lose six head from it; they come from the oldest batches instead.
+    expect(rows[0].batchId).toBe('');
+    expect(rows[0].qty).toBe(6);
+    expect(book.saleSuppliers(rows[0])).toEqual([
+      { batchId: batch.id, head: 5 },
+      { batchId: 'batch-2', head: 1 },
+    ]);
+    expect([...book.wholeFarmAllocation()]).toEqual([
+      [batch.id, 5],
+      ['batch-2', 1],
+    ]);
+    expect(book.saleUnchargedHead(rows[0])).toBe(0);
+    const first = book.batchStats(book.records().batches[0]);
+    const older = book.batchStats(book.records().batches[1]);
+    expect([first.sold, first.head, first.overSold]).toEqual([5, 0, 0]);
+    expect([older.sold, older.head, older.overSold]).toEqual([1, 4, 0]);
+  });
+
   it('writes the repaired book back only when something was repaired', () => {
     globalThis.coopbookWrites = [];
     legacyStorage.text = JSON.stringify(savedFor(sales()));
