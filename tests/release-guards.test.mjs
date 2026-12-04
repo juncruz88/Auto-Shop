@@ -57,8 +57,11 @@ describe('tracked APK version guard', () => {
     expect(versionStatus(apk('1.0.17', 1000017), expected, false)).toBe('match');
   });
 
-  it('accepts an older APK only for pull requests', () => {
+  it('accepts an older APK in the pull request guard', () => {
     expect(versionStatus(apk('1.0.16', 1000016), expected, true)).toBe('older');
+  });
+
+  it('rejects an older APK in the merge guard', () => {
     expect(versionStatus(apk('1.0.16', 1000016), expected, false)).toBe('mismatch');
   });
 
