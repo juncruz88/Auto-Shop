@@ -1,0 +1,1199 @@
+/*
+ * Coopbook — an offline farm record book for piggeries, poultry, cattle and goats.
+ * Static app: no build step and no dependencies. Records live in this browser's
+ * localStorage, and Settings exports or restores them as a JSON backup file.
+ */
+
+const STORAGE_KEY = 'coopbook.records.v1';
+
+const SPECIES_KEYS = ['pig', 'poultry', 'cattle', 'goat'];
+
+const SPECIES = {
+  pig: {
+    farm: 'Piggery',
+    label: 'Pig',
+    unit: 'head',
+    young: 'piglet',
+    pen: 'Pen',
+    offers: ['live', 'meat'],
+    breeds: ['Large White', 'Landrace', 'Duroc', 'Berkshire', 'Native pig'],
+  },
+  poultry: {
+    farm: 'Poultry',
+    label: 'Poultry',
+    unit: 'bird',
+    young: 'chick',
+    pen: 'House',
+    offers: ['live', 'meat', 'eggs'],
+    breeds: ['Layer', 'Broiler', 'Native chicken', 'Duck'],
+  },
+  cattle: {
+    farm: 'Cattle',
+    label: 'Cattle',
+    unit: 'head',
+    young: 'calf',
+    pen: 'Herd',
+    offers: ['live', 'meat', 'milk'],
+    breeds: ['Brahman', 'Native cattle', 'Angus cross', 'Holstein'],
+  },
+  goat: {
+    farm: 'Goats',
+    label: 'Goat',
+    unit: 'head',
+    young: 'kid',
+    pen: 'Herd',
+    offers: ['live', 'meat', 'milk'],
+    breeds: ['Boer', 'Native goat', 'Kalahari Red', 'Anglo-Nubian'],
+  },
+};
+
+const OFFERS = { live: 'Live animal', meat: 'Meat', eggs: 'Eggs', milk: 'Milk' };
+const UNITS = ['head', 'kg', 'piece', 'tray', 'litre'];
+const HEALTH_KINDS = [
+  ['vaccination', 'Vaccination'],
+  ['treatment', 'Treatment'],
+  ['mortality', 'Mortality'],
+];
+const HEALTH_LABEL = Object.fromEntries(HEALTH_KINDS);
+
+let state = loadState();
+let batchFilter = 'all';
+let reportRange = 'month';
+
+/* ------------------------------------------------------------------ state */
+
+function emptyState() {
+  return {
+    version: 1,
+    farm: { name: '', currency: '₱' },
+    batches: [],
+    feedDeliveries: [],
+    feedUsage: [],
+    weights: [],
+    health: [],
+    sales: [],
+  };
+}
+
+function loadState() {
+  const base = emptyState();
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return base;
+    const saved = JSON.parse(raw);
+    if (!saved || typeof saved !== 'object') return base;
+    return {
+      ...base,
+      ...saved,
+      farm: { ...base.farm, ...(saved.farm || {}) },
+      batches: Array.isArray(saved.batches) ? saved.batches : [],
+      feedDeliveries: Array.isArray(saved.feedDeliveries) ? saved.feedDeliveries : [],
+      feedUsage: Array.isArray(saved.feedUsage) ? saved.feedUsage : [],
+      weights: Array.isArray(saved.weights) ? saved.weights : [],
+      health: Array.isArray(saved.health) ? saved.health : [],
+      sales: Array.isArray(saved.sales) ? saved.sales : [],
+    };
+  } catch {
+    return base;
+  }
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (error) {
+    window.alert(`Records could not be saved on this device: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/* -------------------------------------------------------------- formatting */
+
+function esc(value) {
+  return String(value ?? '').replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[character]);
+}
+
+function num(value, digits = 1) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return '0';
+  return number.toLocaleString(undefined, { maximumFractionDigits: digits });
+}
+
+function money(value) {
+  const number = Number(value) || 0;
+  const sign = number < 0 ? '-' : '';
+  const amount = Math.abs(number).toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return `${sign}${state.farm.currency}${amount}`;
+}
+
+function today() {
+  return isoDaysAgo(0);
+}
+
+function isoDaysAgo(days) {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function parseDay(iso) {
+  const [year, month, day] = String(iso || '').split('-').map(Number);
+  return new Date(year || 1970, (month || 1) - 1, day || 1);
+}
+
+function daysSince(iso) {
+  if (!iso) return 0;
+  return Math.max(0, Math.round((parseDay(today()) - parseDay(iso)) / 86400000));
+}
+
+function daysBetween(from, to) {
+  return Math.round((parseDay(to) - parseDay(from)) / 86400000);
+}
+
+function shortDate(iso) {
+  if (!iso) return '—';
+  return parseDay(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function uid() {
+  return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+}
+
+function sum(rows, key) {
+  return rows.reduce((total, row) => total + Number(row[key] || 0), 0);
+}
+
+function speciesOf(key) {
+  return SPECIES[key] || SPECIES.pig;
+}
+
+/* ----------------------------------------------------------------- selectors */
+
+function batchById(id) {
+  return state.batches.find((batch) => batch.id === id);
+}
+
+function batchName(id) {
+  const batch = batchById(id);
+  return batch ? batch.label : 'Whole farm';
+}
+
+function batchStats(batch) {
+  const deaths = state.health
+    .filter((event) => event.batchId === batch.id && event.kind === 'mortality')
+    .reduce((total, event) => total + Number(event.count || 0), 0);
+  const usage = state.feedUsage.filter((row) => row.batchId === batch.id);
+  const feedKg = sum(usage, 'qty');
+  const feedCost = usage.reduce((total, row) => total + Number(row.qty || 0) * feedCostOf(row.feedName), 0);
+  const healthCost = state.health
+    .filter((event) => event.batchId === batch.id)
+    .reduce((total, event) => total + Number(event.cost || 0), 0);
+  const weights = state.weights
+    .filter((row) => row.batchId === batch.id)
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const latest = weights[weights.length - 1];
+  const first = weights[0];
+  const adg =
+    first && latest && weights.length > 1
+      ? (Number(latest.avgKg) - Number(first.avgKg)) / Math.max(1, daysBetween(first.date, latest.date))
+      : null;
+  const sales = state.sales.filter((sale) => sale.batchId === batch.id);
+  const income = sales.reduce((total, sale) => total + saleTotal(sale), 0);
+  // Animals sold alive leave the batch, so they come off the head count too.
+  const sold = sales
+    .filter((sale) => sale.kind === 'live' && sale.unit === 'head')
+    .reduce((total, sale) => total + Number(sale.qty || 0), 0);
+  return {
+    deaths,
+    sold,
+    head: Math.max(0, Number(batch.count || 0) - deaths - sold),
+    feedKg,
+    feedCost,
+    healthCost,
+    weights,
+    latest,
+    adg,
+    income,
+    paid: sum(sales, 'paid'),
+    margin: income - feedCost - healthCost,
+    age: daysSince(batch.startedAt),
+  };
+}
+
+function totalsBySpecies() {
+  const totals = {};
+  for (const key of SPECIES_KEYS) totals[key] = { batches: 0, head: 0, deaths: 0, feedKg: 0, income: 0 };
+  for (const batch of state.batches) {
+    const key = SPECIES[batch.species] ? batch.species : 'pig';
+    const stats = batchStats(batch);
+    totals[key].batches += 1;
+    totals[key].head += stats.head;
+    totals[key].deaths += stats.deaths;
+    totals[key].feedKg += stats.feedKg;
+    totals[key].income += stats.income;
+  }
+  return totals;
+}
+
+function feedRows() {
+  const map = new Map();
+  for (const delivery of state.feedDeliveries) {
+    const key = String(delivery.feedName || '').trim().toLowerCase();
+    if (!key) continue;
+    const row = map.get(key) || { name: String(delivery.feedName).trim(), delivered: 0, used: 0, cost: 0 };
+    row.delivered += Number(delivery.qty || 0);
+    row.cost += Number(delivery.cost || 0);
+    map.set(key, row);
+  }
+  for (const usage of state.feedUsage) {
+    const key = String(usage.feedName || '').trim().toLowerCase();
+    if (!key) continue;
+    const row = map.get(key) || { name: String(usage.feedName).trim(), delivered: 0, used: 0, cost: 0 };
+    row.used += Number(usage.qty || 0);
+    map.set(key, row);
+  }
+  return [...map.values()]
+    .map((row) => {
+      const onHand = row.delivered - row.used;
+      const costPerKg = row.delivered > 0 ? row.cost / row.delivered : 0;
+      return { ...row, onHand, costPerKg, value: onHand > 0 ? onHand * costPerKg : 0 };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function feedCostOf(name) {
+  const key = String(name || '').trim().toLowerCase();
+  const deliveries = state.feedDeliveries.filter((row) => String(row.feedName || '').trim().toLowerCase() === key);
+  const qty = sum(deliveries, 'qty');
+  return qty > 0 ? sum(deliveries, 'cost') / qty : 0;
+}
+
+function feedNames() {
+  const names = new Set();
+  for (const row of state.feedDeliveries) if (row.feedName) names.add(row.feedName);
+  for (const row of state.feedUsage) if (row.feedName) names.add(row.feedName);
+  return [...names].sort();
+}
+
+function saleTotal(sale) {
+  return Number(sale.qty || 0) * Number(sale.unitPrice || 0);
+}
+
+function clientBalances() {
+  const map = new Map();
+  for (const sale of state.sales) {
+    const client = String(sale.client || '').trim() || 'Walk-in';
+    const row = map.get(client) || { client, total: 0, paid: 0, balance: 0 };
+    row.total += saleTotal(sale);
+    row.paid += Number(sale.paid || 0);
+    row.balance = row.total - row.paid;
+    map.set(client, row);
+  }
+  return [...map.values()]
+    .filter((row) => row.balance > 0.004)
+    .sort((a, b) => b.balance - a.balance);
+}
+
+function rangeStart(range) {
+  if (range === 'all') return null;
+  const date = new Date();
+  if (range === '30') date.setDate(date.getDate() - 30);
+  else if (range === 'year') date.setMonth(0, 1);
+  else date.setDate(1);
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function rangeTotals(range) {
+  const from = rangeStart(range);
+  const within = (iso) => !from || String(iso || '') >= from;
+  const sales = state.sales.filter((sale) => within(sale.date));
+  const income = sales.reduce((total, sale) => total + saleTotal(sale), 0);
+  const paid = sum(sales, 'paid');
+  const feedCost = state.feedDeliveries
+    .filter((row) => within(row.date))
+    .reduce((total, row) => total + Number(row.cost || 0), 0);
+  const healthCost = state.health
+    .filter((row) => within(row.date))
+    .reduce((total, row) => total + Number(row.cost || 0), 0);
+  const deaths = state.health
+    .filter((row) => row.kind === 'mortality' && within(row.date))
+    .reduce((total, row) => total + Number(row.count || 0), 0);
+  return { income, paid, unpaid: income - paid, feedCost, healthCost, deaths, salesCount: sales.length, margin: income - feedCost - healthCost };
+}
+
+function recentActivity(limit) {
+  const rows = [];
+  for (const sale of state.sales) {
+    rows.push({
+      date: sale.date,
+      html: `Sold ${num(sale.qty)} ${esc(sale.unit)} ${esc((OFFERS[sale.kind] || sale.kind).toLowerCase())} for ${money(saleTotal(sale))}${sale.client ? ` to ${esc(sale.client)}` : ''}`,
+    });
+  }
+  for (const event of state.health) {
+    rows.push({
+      date: event.date,
+      html: `${esc(HEALTH_LABEL[event.kind] || event.kind)} — ${esc(batchName(event.batchId))}${
+        event.kind === 'mortality' ? ` (${num(event.count, 0)} died)` : ''
+      }`,
+    });
+  }
+  for (const row of state.weights) {
+    rows.push({
+      date: row.date,
+      html: `Weigh-in — ${esc(batchName(row.batchId))} averaged ${num(row.avgKg, 2)} kg`,
+    });
+  }
+  for (const row of state.feedDeliveries) {
+    rows.push({ date: row.date, html: `${num(row.qty)} kg of ${esc(row.feedName)} delivered` });
+  }
+  for (const row of state.feedUsage) {
+    rows.push({ date: row.date, html: `${num(row.qty)} kg of ${esc(row.feedName)} fed to ${esc(batchName(row.batchId))}` });
+  }
+  for (const batch of state.batches) {
+    rows.push({
+      date: batch.startedAt,
+      html: `Batch ${esc(batch.label)} started with ${num(batch.count, 0)} ${esc(speciesOf(batch.species).unit === 'bird' ? 'birds' : 'head')}`,
+    });
+  }
+  return rows
+    .filter((row) => row.date)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .slice(0, limit);
+}
+
+/* ---------------------------------------------------------------- html bits */
+
+function kpi(label, value, note, tone = '') {
+  return `<dl class="kpi"><dt>${esc(label)}</dt><dd class="${tone}">${value}</dd>${
+    note ? `<p class="note">${note}</p>` : ''
+  }</dl>`;
+}
+
+function emptyFarm() {
+  return `<h2>Start your farm book</h2>
+    <p class="muted">
+      Add your first batch of pigs, poultry, cattle or goats. A batch holds the animals, feed, weigh-ins,
+      health records and sales that follow it.
+    </p>
+    <div class="actions">
+      <button data-action="add-batch">Add a batch</button>
+      <button class="ghost" data-action="seed-sample">Load a sample farm (demo records)</button>
+    </div>`;
+}
+
+function rowActions(kind, id) {
+  return `<span class="row-actions"><button class="link" data-action="edit-record" data-kind="${kind}" data-id="${id}">Edit</button><button class="link danger" data-action="delete-record" data-kind="${kind}" data-id="${id}">Delete</button></span>`;
+}
+
+function recordList(rows, rowMarkup, emptyText) {
+  if (!rows.length) return `<p class="muted">${esc(emptyText)}</p>`;
+  return `<ul class="records">${rows.map(rowMarkup).join('')}</ul>`;
+}
+
+function batchCard(batch) {
+  const stats = batchStats(batch);
+  const species = speciesOf(batch.species);
+  const latest = stats.latest ? `${num(stats.latest.avgKg, 2)} kg` : '—';
+  const gain = stats.adg == null ? '—' : `${num(stats.adg, 3)} kg/day`;
+  return `<article class="card batch">
+    <header class="card-head">
+      <div>
+        <h3>${esc(batch.label)}</h3>
+        <p>${esc(species.farm)} · ${esc(batch.breed || 'Breed not set')} · ${esc(species.pen)} ${esc(batch.enclosure || '—')}</p>
+      </div>
+      <span class="tag tag-${batch.species}">${esc(species.label)}</span>
+    </header>
+    <dl class="stats">
+      <div><dt>Age</dt><dd>${num(stats.age, 0)} days</dd></div>
+      <div><dt>${esc(species.unit === 'bird' ? 'Birds' : 'Head')}</dt><dd>${num(stats.head, 0)} of ${num(batch.count, 0)}</dd></div>
+      <div><dt>Deaths</dt><dd>${num(stats.deaths, 0)}</dd></div>
+      <div><dt>Sold live</dt><dd>${num(stats.sold, 0)}</dd></div>
+      <div><dt>Feed used</dt><dd>${num(stats.feedKg)} kg</dd></div>
+      <div><dt>Latest weight</dt><dd>${latest}</dd></div>
+      <div><dt>Gain</dt><dd>${gain}</dd></div>
+      <div><dt>Sales</dt><dd>${money(stats.income)}</dd></div>
+      <div><dt>Margin</dt><dd class="${stats.margin >= 0 ? 'pos' : 'neg'}">${money(stats.margin)}</dd></div>
+    </dl>
+    <div class="actions">
+      <button data-action="add-weight" data-batch="${batch.id}">Weigh-in</button>
+      <button data-action="add-feed-usage" data-batch="${batch.id}">Feed used</button>
+      <button data-action="add-health" data-batch="${batch.id}">Health</button>
+      <button data-action="add-sale" data-batch="${batch.id}">Sale</button>
+      <button class="ghost" data-action="edit-batch" data-id="${batch.id}">Edit</button>
+      <button class="danger" data-action="delete-record" data-kind="batch" data-id="${batch.id}">Delete</button>
+    </div>
+  </article>`;
+}
+
+/* -------------------------------------------------------------------- views */
+
+function viewDashboard() {
+  if (state.batches.length === 0) {
+    return `<section class="panel intro">${emptyFarm()}</section>`;
+  }
+  const totals = totalsBySpecies();
+  const animals = SPECIES_KEYS.reduce((count, key) => count + totals[key].head, 0);
+  const feed = feedRows();
+  const feedStock = feed.reduce((total, row) => total + row.onHand, 0);
+  const recent = rangeTotals('30');
+  const outstanding = clientBalances().reduce((total, row) => total + row.balance, 0);
+  const activity = recentActivity(8);
+  return `
+    <section class="grid kpis">
+      ${kpi('Animals on hand', num(animals, 0), `${state.batches.length} batch${state.batches.length === 1 ? '' : 'es'} in the book`)}
+      ${kpi('Feed on hand', `${num(feedStock)} kg`, feed.length ? `${feed.length} kind${feed.length === 1 ? '' : 's'} of feed` : 'No feed stock')}
+      ${kpi('Deaths (30 days)', num(recent.deaths, 0), 'All livestock groups')}
+      ${kpi('Sales (30 days)', money(recent.income), `${recent.salesCount} sale${recent.salesCount === 1 ? '' : 's'}`)}
+      ${kpi('Margin (30 days)', money(recent.margin), 'Sales less feed bought and health', recent.margin >= 0 ? 'pos' : 'neg')}
+      ${kpi('Unpaid by clients', money(outstanding), 'Across every sale')}
+    </section>
+    <section class="panel">
+      <h2>Livestock</h2>
+      <table class="table">
+        <thead><tr><th>Group</th><th class="num">Batches</th><th class="num">On hand</th><th class="num">Deaths</th><th class="num">Feed used</th><th class="num">Sales</th></tr></thead>
+        <tbody>${SPECIES_KEYS.map((key) => {
+          const row = totals[key];
+          return `<tr><th class="species-${key}">${esc(SPECIES[key].farm)}</th><td class="num">${num(row.batches, 0)}</td><td class="num">${num(row.head, 0)}</td><td class="num">${num(row.deaths, 0)}</td><td class="num">${num(row.feedKg)} kg</td><td class="num">${money(row.income)}</td></tr>`;
+        }).join('')}</tbody>
+      </table>
+      ${feed.length ? `<p class="muted">Feed stock: ${feed.map((row) => `${esc(row.name)} ${num(row.onHand)} kg`).join(' · ')}</p>` : ''}
+    </section>
+    <section class="panel">
+      <h2>Recent activity</h2>
+      ${activity.length
+        ? `<ul class="activity">${activity.map((row) => `<li><time>${esc(shortDate(row.date))}</time><span>${row.html}</span></li>`).join('')}</ul>`
+        : `<p class="muted">Nothing recorded yet.</p>`}
+    </section>`;
+}
+
+function viewBatches() {
+  const chips = ['all', ...SPECIES_KEYS]
+    .map((key) => `<button class="chip${batchFilter === key ? ' is-active' : ''}" data-action="filter-batches" data-species="${key}">${key === 'all' ? 'All livestock' : esc(SPECIES[key].farm)}</button>`)
+    .join('');
+  const list = state.batches
+    .filter((batch) => batchFilter === 'all' || batch.species === batchFilter)
+    .sort((a, b) => String(a.startedAt).localeCompare(String(b.startedAt)));
+  return `<section class="panel">
+    <div class="panel-head"><h2>Batches</h2><button data-action="add-batch">Add batch</button></div>
+    <div class="chips">${chips}</div>
+    ${state.batches.length === 0
+      ? `<div class="intro">${emptyFarm()}</div>`
+      : list.length
+        ? `<div class="cards">${list.map(batchCard).join('')}</div>`
+        : `<p class="muted">No batches in this group yet.</p>`}
+  </section>`;
+}
+
+function viewFeed() {
+  const rows = feedRows();
+  const deliveries = [...state.feedDeliveries].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const usage = [...state.feedUsage].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  return `
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Feed</h2>
+        <div class="actions-inline">
+          <button data-action="add-feed-delivery">Add delivery</button>
+          <button class="ghost" data-action="add-feed-usage">Record use</button>
+        </div>
+      </div>
+      ${rows.length
+        ? `<table class="table">
+            <thead><tr><th>Feed</th><th class="num">Delivered</th><th class="num">Used</th><th class="num">On hand</th><th class="num">Cost per kg</th><th class="num">Stock value</th></tr></thead>
+            <tbody>${rows.map((row) => `<tr><th>${esc(row.name)}</th><td class="num">${num(row.delivered)} kg</td><td class="num">${num(row.used)} kg</td><td class="num ${row.onHand <= 0 ? 'neg' : ''}">${num(row.onHand)} kg</td><td class="num">${money(row.costPerKg)}</td><td class="num">${money(row.value)}</td></tr>`).join('')}</tbody>
+          </table>`
+        : `<p class="muted">No feed yet. Record a delivery when feed arrives, then record the daily use per batch.</p>`}
+    </section>
+    <section class="panel">
+      <h2>Deliveries</h2>
+      ${recordList(deliveries, (row) => `<li><div><strong>${esc(row.feedName)}</strong> · ${num(row.qty)} kg <span class="muted">${esc(shortDate(row.date))}</span></div><div>${money(row.cost)}${rowActions('delivery', row.id)}</div></li>`, 'No deliveries recorded yet.')}
+    </section>
+    <section class="panel">
+      <h2>Use per batch</h2>
+      ${recordList(usage, (row) => `<li><div><strong>${esc(row.feedName)}</strong> · ${num(row.qty)} kg → ${esc(batchName(row.batchId))} <span class="muted">${esc(shortDate(row.date))}</span></div><div>${money(Number(row.qty || 0) * feedCostOf(row.feedName))}${rowActions('usage', row.id)}</div></li>`, 'No feed use recorded yet.')}
+    </section>`;
+}
+
+function viewGrowth() {
+  const weighIns = [...state.weights].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const rows = state.batches.map((batch) => ({ batch, stats: batchStats(batch) }));
+  return `
+    <section class="panel">
+      <div class="panel-head"><h2>Growth</h2><button data-action="add-weight">Add weigh-in</button></div>
+      ${state.batches.length === 0
+        ? `<p class="muted">Add a batch before weighing animals.</p>`
+        : `<table class="table">
+            <thead><tr><th>Batch</th><th class="num">Weigh-ins</th><th class="num">First average</th><th class="num">Latest average</th><th class="num">Per day</th></tr></thead>
+            <tbody>${rows.map(({ batch, stats }) => {
+              const first = stats.weights[0];
+              return `<tr><th>${esc(batch.label)}</th><td class="num">${num(stats.weights.length, 0)}</td><td class="num">${first ? `${num(first.avgKg, 2)} kg` : '—'}</td><td class="num">${stats.latest ? `${num(stats.latest.avgKg, 2)} kg` : '—'}</td><td class="num">${stats.adg == null ? '—' : `${num(stats.adg, 3)} kg`}</td></tr>`;
+            }).join('')}</tbody>
+          </table>`}
+    </section>
+    <section class="panel">
+      <h2>Weigh-ins</h2>
+      ${recordList(weighIns, (row) => `<li><div><strong>${esc(batchName(row.batchId))}</strong> · ${num(row.count, 0)} animals at ${num(row.avgKg, 2)} kg average <span class="muted">${esc(shortDate(row.date))}</span></div><div>${rowActions('weight', row.id)}</div></li>`, 'No weigh-ins yet. Weigh a sample every week or two to see growth.')}
+    </section>`;
+}
+
+function viewHealth() {
+  const events = [...state.health].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  return `
+    <section class="panel">
+      <div class="panel-head"><h2>Health</h2><button data-action="add-health">Add health record</button></div>
+      ${state.batches.length === 0
+        ? `<p class="muted">Add a batch before recording vaccinations, treatments or deaths.</p>`
+        : `<table class="table">
+            <thead><tr><th>Batch</th><th class="num">Started with</th><th class="num">Deaths</th><th class="num">Mortality</th><th class="num">Health cost</th></tr></thead>
+            <tbody>${state.batches.map((batch) => {
+              const stats = batchStats(batch);
+              const rate = Number(batch.count || 0) > 0 ? (stats.deaths / Number(batch.count)) * 100 : 0;
+              return `<tr><th>${esc(batch.label)}</th><td class="num">${num(batch.count, 0)}</td><td class="num">${num(stats.deaths, 0)}</td><td class="num">${num(rate, 1)}%</td><td class="num">${money(stats.healthCost)}</td></tr>`;
+            }).join('')}</tbody>
+          </table>`}
+    </section>
+    <section class="panel">
+      <h2>Records</h2>
+      ${recordList(events, (row) => `<li><div><strong>${esc(HEALTH_LABEL[row.kind] || row.kind)}</strong> · ${esc(batchName(row.batchId))}${row.detail ? ` · ${esc(row.detail)}` : ''} <span class="muted">${esc(shortDate(row.date))}</span></div><div>${row.kind === 'mortality' ? `${num(row.count, 0)} died` : `${num(row.count, 0)} animals · ${money(row.cost)}`}${rowActions('health', row.id)}</div></li>`, 'No health records yet.')}
+    </section>`;
+}
+
+function viewSales() {
+  const sales = [...state.sales].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const balances = clientBalances();
+  return `
+    <section class="panel">
+      <div class="panel-head"><h2>Sales</h2><button data-action="add-sale">Add sale</button></div>
+      ${recordList(sales, (sale) => {
+        const total = saleTotal(sale);
+        const balance = total - Number(sale.paid || 0);
+        return `<li><div><span class="tag tag-${sale.species}">${esc(speciesOf(sale.species).farm)}</span> ${esc(OFFERS[sale.kind] || sale.kind)} · ${num(sale.qty)} ${esc(sale.unit)} at ${money(sale.unitPrice)} <span class="muted">${esc(shortDate(sale.date))}${sale.client ? ` · ${esc(sale.client)}` : ''}</span></div><div>${money(total)} <span class="${balance > 0.004 ? 'neg' : 'muted'}">${balance > 0.004 ? `${money(balance)} unpaid` : 'paid'}</span>${rowActions('sale', sale.id)}</div></li>`;
+      }, 'No sales yet.')}
+    </section>
+    <section class="panel">
+      <h2>Clients still to pay</h2>
+      ${balances.length
+        ? `<table class="table"><thead><tr><th>Client</th><th class="num">Sales</th><th class="num">Paid</th><th class="num">Balance</th></tr></thead><tbody>${balances.map((row) => `<tr><th>${esc(row.client)}</th><td class="num">${money(row.total)}</td><td class="num">${money(row.paid)}</td><td class="num neg">${money(row.balance)}</td></tr>`).join('')}</tbody></table>`
+        : `<p class="muted">Every sale is fully paid.</p>`}
+    </section>`;
+}
+
+function viewReports() {
+  const ranged = rangeTotals(reportRange);
+  const chips = [['month', 'This month'], ['30', 'Last 30 days'], ['year', 'This year'], ['all', 'All time']]
+    .map(([value, label]) => `<button class="chip${reportRange === value ? ' is-active' : ''}" data-action="report-range" data-range="${value}">${label}</button>`)
+    .join('');
+  const rows = state.batches.map((batch) => ({ batch, stats: batchStats(batch) }));
+  return `
+    <section class="panel">
+      <div class="panel-head"><h2>Reports</h2></div>
+      <div class="chips">${chips}</div>
+      <div class="grid kpis">
+        ${kpi('Sales', money(ranged.income), `${ranged.salesCount} sale${ranged.salesCount === 1 ? '' : 's'}`)}
+        ${kpi('Collected', money(ranged.paid), `${money(ranged.unpaid)} still unpaid`)}
+        ${kpi('Feed bought', money(ranged.feedCost), 'Cash spent on feed')}
+        ${kpi('Health cost', money(ranged.healthCost), 'Vaccinations and treatments')}
+        ${kpi('Margin', money(ranged.margin), 'Sales less feed and health', ranged.margin >= 0 ? 'pos' : 'neg')}
+        ${kpi('Deaths', num(ranged.deaths, 0), 'In this period')}
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Each batch, all records</h2>
+      ${rows.length
+        ? `<table class="table"><thead><tr><th>Batch</th><th class="num">On hand</th><th class="num">Feed cost</th><th class="num">Health cost</th><th class="num">Sales</th><th class="num">Margin</th></tr></thead><tbody>${rows.map(({ batch, stats }) => `<tr><th>${esc(batch.label)}</th><td class="num">${num(stats.head, 0)}</td><td class="num">${money(stats.feedCost)}</td><td class="num">${money(stats.healthCost)}</td><td class="num">${money(stats.income)}</td><td class="num ${stats.margin >= 0 ? 'pos' : 'neg'}">${money(stats.margin)}</td></tr>`).join('')}</tbody></table>`
+        : `<p class="muted">Add a batch to see per-batch figures.</p>`}
+    </section>`;
+}
+
+function viewSettings() {
+  const counts = [
+    ['Batches', state.batches.length],
+    ['Feed deliveries', state.feedDeliveries.length],
+    ['Feed use records', state.feedUsage.length],
+    ['Weigh-ins', state.weights.length],
+    ['Health records', state.health.length],
+    ['Sales', state.sales.length],
+  ];
+  return `
+    <section class="panel">
+      <h2>Farm</h2>
+      <form id="farm-form" class="inline-form">
+        <label>Farm name<input name="name" value="${esc(state.farm.name)}" placeholder="e.g. Cruz Piggery" maxlength="60" /></label>
+        <label>Currency<input name="currency" value="${esc(state.farm.currency)}" maxlength="4" /></label>
+        <button type="submit">Save</button>
+      </form>
+    </section>
+    <section class="panel">
+      <h2>Backups</h2>
+      <p class="muted">Records stay in this browser until you download a backup. Restoring a backup replaces what is on this device.</p>
+      <div class="actions">
+        <button data-action="export-backup">Download backup</button>
+        <button class="ghost" data-action="import-backup">Restore from file</button>
+        <button class="danger" data-action="reset">Erase all records</button>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>In this book</h2>
+      <table class="table"><tbody>${counts.map(([label, count]) => `<tr><th>${esc(label)}</th><td class="num">${num(count, 0)}</td></tr>`).join('')}</tbody></table>
+    </section>`;
+}
+
+function viewFor(name) {
+  switch (name) {
+    case 'batches':
+      return viewBatches();
+    case 'feed':
+      return viewFeed();
+    case 'growth':
+      return viewGrowth();
+    case 'health':
+      return viewHealth();
+    case 'sales':
+      return viewSales();
+    case 'reports':
+      return viewReports();
+    case 'settings':
+      return viewSettings();
+    default:
+      return viewDashboard();
+  }
+}
+
+/* ------------------------------------------------------------------ modals */
+
+function fieldHtml(field, value) {
+  const id = `field-${field.name}`;
+  const current = value ?? field.value ?? '';
+  const required = field.required ? ' required' : '';
+  if (field.type === 'select') {
+    const options = field.options
+      .map((option) => `<option value="${esc(option.value)}"${String(option.value) === String(current) ? ' selected' : ''}>${esc(option.label)}</option>`)
+      .join('');
+    return `<label for="${id}">${esc(field.label)}<select id="${id}" name="${field.name}"${required}>${options}</select></label>`;
+  }
+  if (field.type === 'textarea') {
+    return `<label for="${id}">${esc(field.label)}<textarea id="${id}" name="${field.name}" rows="2">${esc(current)}</textarea></label>`;
+  }
+  const list = field.suggestions && field.suggestions.length ? ` list="${id}-options"` : '';
+  const datalist =
+    field.suggestions && field.suggestions.length
+      ? `<datalist id="${id}-options">${field.suggestions.map((item) => `<option value="${esc(item)}"></option>`).join('')}</datalist>`
+      : '';
+  const attributes = [
+    field.min != null ? `min="${field.min}"` : '',
+    field.step ? `step="${field.step}"` : '',
+    field.placeholder ? `placeholder="${esc(field.placeholder)}"` : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  return `<label for="${id}">${esc(field.label)}<input id="${id}" name="${field.name}" type="${field.type || 'text'}" value="${esc(current)}"${attributes ? ` ${attributes}` : ''}${list}${required} />${datalist}</label>`;
+}
+
+function openForm({ title, fields, values = {}, submitLabel = 'Save', onSubmit }) {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `<div class="modal-backdrop">
+    <form class="modal" id="record-form">
+      <h2>${esc(title)}</h2>
+      <div class="fields">${fields.map((field) => fieldHtml(field, values[field.name])).join('')}</div>
+      <p class="form-error" hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="ghost" data-action="close-form">Cancel</button>
+        <button type="submit">${esc(submitLabel)}</button>
+      </div>
+    </form>
+  </div>`;
+  const form = root.querySelector('#record-form');
+  const backdrop = root.querySelector('.modal-backdrop');
+  backdrop.addEventListener('click', (event) => {
+    if (event.target === backdrop) closeForm();
+  });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const data = {};
+    for (const field of fields) {
+      const input = form.elements.namedItem(field.name);
+      const raw = input ? input.value : '';
+      data[field.name] = field.type === 'number' ? Number(raw || 0) : String(raw).trim();
+    }
+    const error = onSubmit(data);
+    if (error) {
+      const note = form.querySelector('.form-error');
+      note.textContent = error;
+      note.hidden = false;
+      return;
+    }
+    closeForm();
+  });
+  const first = form.querySelector('input, select, textarea');
+  if (first) first.focus();
+}
+
+function closeForm() {
+  document.getElementById('modal-root').innerHTML = '';
+}
+
+/* ---------------------------------------------------------------- handlers */
+
+function addOrUpdate(listName, id, values) {
+  const list = state[listName];
+  const existing = id ? list.find((row) => row.id === id) : null;
+  if (existing) Object.assign(existing, values);
+  else list.push({ id: uid(), ...values });
+  saveState();
+  render();
+}
+
+function batchOptions(includeEmpty = true) {
+  const options = state.batches.map((batch) => ({ value: batch.id, label: `${batch.label} — ${speciesOf(batch.species).farm}` }));
+  return includeEmpty ? [{ value: '', label: 'No batch (whole farm)' }, ...options] : options;
+}
+
+function openBatchForm(batch) {
+  openForm({
+    title: batch ? 'Edit batch' : 'Add a batch',
+    submitLabel: batch ? 'Save batch' : 'Add batch',
+    values: batch || { species: 'pig', label: '', breed: '', count: '', enclosure: '', startedAt: today(), notes: '' },
+    fields: [
+      { name: 'species', label: 'Livestock group', type: 'select', options: SPECIES_KEYS.map((key) => ({ value: key, label: SPECIES[key].farm })) },
+      { name: 'label', label: 'Batch name', type: 'text', required: true, placeholder: 'e.g. Piglets June' },
+      { name: 'breed', label: 'Breed', type: 'text', suggestions: SPECIES_KEYS.flatMap((key) => SPECIES[key].breeds) },
+      { name: 'count', label: 'Animals in the batch', type: 'number', min: 1, step: '1', required: true },
+      { name: 'enclosure', label: 'Pen / house / herd', type: 'text', placeholder: 'e.g. Pen 2' },
+      { name: 'startedAt', label: 'Started', type: 'date', required: true },
+      { name: 'notes', label: 'Notes', type: 'textarea' },
+    ],
+    onSubmit: (values) => submitBatch(values, batch ? batch.id : ''),
+  });
+}
+
+function openFeedDeliveryForm(record) {
+  openForm({
+    title: record ? 'Edit feed delivery' : 'Add feed delivery',
+    submitLabel: record ? 'Save delivery' : 'Add delivery',
+    values: record || { date: today(), feedName: '', qty: '', cost: '' },
+    fields: [
+      { name: 'date', label: 'Date', type: 'date', required: true },
+      { name: 'feedName', label: 'Feed', type: 'text', required: true, placeholder: 'e.g. Hog grower', suggestions: feedNames() },
+      { name: 'qty', label: 'Quantity (kg)', type: 'number', min: 0, step: '0.1', required: true },
+      { name: 'cost', label: 'Total cost', type: 'number', min: 0, step: '0.01' },
+    ],
+    onSubmit: (values) => submitDelivery(values, record ? record.id : ''),
+  });
+}
+
+function openFeedUsageForm(batchId, record) {
+  openForm({
+    title: record ? 'Edit feed use' : 'Record feed use',
+    submitLabel: record ? 'Save use' : 'Record use',
+    values: record || { date: today(), batchId: batchId || '', feedName: '', qty: '' },
+    fields: [
+      { name: 'date', label: 'Date', type: 'date', required: true },
+      { name: 'batchId', label: 'Fed to', type: 'select', options: batchOptions(), required: true },
+      { name: 'feedName', label: 'Feed', type: 'text', required: true, suggestions: feedNames() },
+      { name: 'qty', label: 'Quantity (kg)', type: 'number', min: 0, step: '0.1', required: true },
+    ],
+    onSubmit: (values) => submitUsage(values, record ? record.id : ''),
+  });
+}
+
+function openWeightForm(batchId, record) {
+  openForm({
+    title: record ? 'Edit weigh-in' : 'Add weigh-in',
+    submitLabel: record ? 'Save weigh-in' : 'Add weigh-in',
+    values: record || { date: today(), batchId: batchId || '', count: '', avgKg: '' },
+    fields: [
+      { name: 'date', label: 'Date', type: 'date', required: true },
+      { name: 'batchId', label: 'Batch', type: 'select', options: batchOptions(false), required: true },
+      { name: 'count', label: 'Animals weighed', type: 'number', min: 1, step: '1', required: true },
+      { name: 'avgKg', label: 'Average weight (kg)', type: 'number', min: 0, step: '0.01', required: true },
+    ],
+    onSubmit: (values) => submitWeight(values, record ? record.id : ''),
+  });
+}
+
+function openHealthForm(batchId, record) {
+  openForm({
+    title: record ? 'Edit health record' : 'Add health record',
+    submitLabel: record ? 'Save record' : 'Add record',
+    values: record || { date: today(), batchId: batchId || '', kind: 'vaccination', detail: '', count: 1, cost: '' },
+    fields: [
+      { name: 'date', label: 'Date', type: 'date', required: true },
+      { name: 'batchId', label: 'Batch', type: 'select', options: batchOptions(false), required: true },
+      { name: 'kind', label: 'Record', type: 'select', options: HEALTH_KINDS.map(([value, label]) => ({ value, label })) },
+      { name: 'detail', label: 'What happened', type: 'text', placeholder: 'e.g. Hog cholera vaccine' },
+      { name: 'count', label: 'Animals (deaths for mortality)', type: 'number', min: 0, step: '1' },
+      { name: 'cost', label: 'Cost', type: 'number', min: 0, step: '0.01' },
+    ],
+    onSubmit: (values) => submitHealth(values, record ? record.id : ''),
+  });
+}
+
+function openSaleForm(batchId, record) {
+  const batch = batchId ? batchById(batchId) : null;
+  openForm({
+    title: record ? 'Edit sale' : 'Add sale',
+    submitLabel: record ? 'Save sale' : 'Add sale',
+    values: record || { date: today(), batchId: batchId || '', species: batch ? batch.species : 'pig', kind: 'live', qty: '', unit: 'head', unitPrice: '', client: '', paid: '' },
+    fields: [
+      { name: 'date', label: 'Date', type: 'date', required: true },
+      { name: 'batchId', label: 'Batch', type: 'select', options: batchOptions() },
+      { name: 'species', label: 'Livestock group', type: 'select', options: SPECIES_KEYS.map((key) => ({ value: key, label: SPECIES[key].farm })) },
+      { name: 'kind', label: 'Sold as', type: 'select', options: Object.entries(OFFERS).map(([value, label]) => ({ value, label })) },
+      { name: 'qty', label: 'Quantity', type: 'number', min: 0, step: '0.01', required: true },
+      { name: 'unit', label: 'Unit', type: 'select', options: UNITS.map((unit) => ({ value: unit, label: unit })) },
+      { name: 'unitPrice', label: 'Price per unit', type: 'number', min: 0, step: '0.01', required: true },
+      { name: 'client', label: 'Client', type: 'text', placeholder: 'Leave empty for a walk-in sale' },
+      { name: 'paid', label: 'Amount paid now', type: 'number', min: 0, step: '0.01' },
+    ],
+    onSubmit: (values) => submitSale(values, record ? record.id : ''),
+  });
+}
+
+function submitBatch(values, id) {
+  if (!SPECIES[values.species]) return 'Choose the livestock group.';
+  if (!values.label) return 'Give the batch a name so you can tell it apart later.';
+  if (!(values.count >= 1)) return 'The batch needs at least one animal.';
+  if (!values.startedAt) return 'Pick the date the batch started.';
+  addOrUpdate('batches', id, {
+    species: values.species,
+    label: values.label,
+    breed: values.breed,
+    enclosure: values.enclosure,
+    count: Math.round(values.count),
+    startedAt: values.startedAt,
+    notes: values.notes,
+  });
+  return null;
+}
+
+function submitDelivery(values, id) {
+  if (!values.feedName) return 'Name the feed, e.g. "Hog grower".';
+  if (!(values.qty > 0)) return 'Quantity must be more than 0 kg.';
+  if (!values.date) return 'Pick the delivery date.';
+  addOrUpdate('feedDeliveries', id, {
+    date: values.date,
+    feedName: values.feedName,
+    qty: values.qty,
+    cost: Math.max(0, values.cost),
+  });
+  return null;
+}
+
+function submitUsage(values, id) {
+  if (!values.batchId) return 'Choose which batch the feed went to.';
+  if (!values.feedName) return 'Name the feed that was used.';
+  if (!(values.qty > 0)) return 'Quantity must be more than 0 kg.';
+  if (!values.date) return 'Pick the date the feed was used.';
+  addOrUpdate('feedUsage', id, {
+    date: values.date,
+    batchId: values.batchId,
+    feedName: values.feedName,
+    qty: values.qty,
+  });
+  return null;
+}
+
+function submitWeight(values, id) {
+  if (!values.batchId) return 'Choose the batch you weighed.';
+  if (!(values.count >= 1)) return 'How many animals were weighed?';
+  if (!(values.avgKg > 0)) return 'The average weight must be more than 0 kg.';
+  if (!values.date) return 'Pick the weigh-in date.';
+  addOrUpdate('weights', id, {
+    date: values.date,
+    batchId: values.batchId,
+    count: Math.round(values.count),
+    avgKg: values.avgKg,
+  });
+  return null;
+}
+
+function submitHealth(values, id) {
+  if (!values.batchId) return 'Choose the batch this health record belongs to.';
+  if (!HEALTH_LABEL[values.kind]) return 'Pick the record type.';
+  if (values.kind === 'mortality' && !(values.count >= 1)) return 'How many animals died?';
+  if (!values.date) return 'Pick the date.';
+  addOrUpdate('health', id, {
+    date: values.date,
+    batchId: values.batchId,
+    kind: values.kind,
+    detail: values.detail,
+    count: Math.max(0, Math.round(values.count)),
+    cost: Math.max(0, values.cost),
+  });
+  return null;
+}
+
+function submitSale(values, id) {
+  const species = SPECIES[values.species];
+  if (!species) return 'Choose the livestock group that was sold.';
+  if (!species.offers.includes(values.kind)) {
+    return `${species.farm} sales can be ${species.offers.map((key) => OFFERS[key].toLowerCase()).join(', ')}.`;
+  }
+  if (!(values.qty > 0)) return 'Quantity sold must be more than 0.';
+  if (!UNITS.includes(values.unit)) return 'Choose the unit sold.';
+  if (!(values.unitPrice >= 0)) return 'The price cannot be negative.';
+  if (values.paid > values.qty * values.unitPrice + 0.004) return 'The amount paid is more than the sale total.';
+  if (!values.date) return 'Pick the sale date.';
+  // A live animal sale cannot take more animals than the batch still has on hand.
+  if (values.batchId && values.kind === 'live' && values.unit === 'head') {
+    const batch = batchById(values.batchId);
+    if (!batch) return 'That batch no longer exists.';
+    const editing = id ? state.sales.find((sale) => sale.id === id) : null;
+    const alreadyCounted =
+      editing && editing.batchId === batch.id && editing.kind === 'live' && editing.unit === 'head'
+        ? Number(editing.qty || 0)
+        : 0;
+    const onHand = batchStats(batch).head + alreadyCounted;
+    if (values.qty > onHand) {
+      return `${batch.label} has ${onHand} animal${onHand === 1 ? '' : 's'} on hand, so ${values.qty} cannot be sold live.`;
+    }
+  }
+  addOrUpdate('sales', id, {
+    date: values.date,
+    batchId: values.batchId,
+    species: values.species,
+    kind: values.kind,
+    qty: values.qty,
+    unit: values.unit,
+    unitPrice: values.unitPrice,
+    client: values.client,
+    paid: Math.max(0, values.paid),
+  });
+  return null;
+}
+
+function deleteRecord(kind, id) {
+  if (kind === 'batch') {
+    const batch = batchById(id);
+    if (!batch) return;
+    if (!window.confirm(`Delete ${batch.label}? Its weigh-ins, health records and feed use are removed. Its sales stay as whole-farm sales.`)) return;
+    state.batches = state.batches.filter((row) => row.id !== id);
+    state.weights = state.weights.filter((row) => row.batchId !== id);
+    state.health = state.health.filter((row) => row.batchId !== id);
+    state.feedUsage = state.feedUsage.filter((row) => row.batchId !== id);
+    state.sales = state.sales.map((row) => (row.batchId === id ? { ...row, batchId: '' } : row));
+  } else {
+    const listName = { delivery: 'feedDeliveries', usage: 'feedUsage', weight: 'weights', health: 'health', sale: 'sales' }[kind];
+    if (!listName) return;
+    if (!window.confirm('Delete this record?')) return;
+    state[listName] = state[listName].filter((row) => row.id !== id);
+  }
+  saveState();
+  render();
+}
+
+function editRecord(kind, id) {
+  if (kind === 'batch') {
+    const batch = batchById(id);
+    if (batch) openBatchForm(batch);
+  } else if (kind === 'delivery') {
+    const record = state.feedDeliveries.find((row) => row.id === id);
+    if (record) openFeedDeliveryForm(record);
+  } else if (kind === 'usage') {
+    const record = state.feedUsage.find((row) => row.id === id);
+    if (record) openFeedUsageForm(record.batchId, record);
+  } else if (kind === 'weight') {
+    const record = state.weights.find((row) => row.id === id);
+    if (record) openWeightForm(record.batchId, record);
+  } else if (kind === 'health') {
+    const record = state.health.find((row) => row.id === id);
+    if (record) openHealthForm(record.batchId, record);
+  } else if (kind === 'sale') {
+    const record = state.sales.find((row) => row.id === id);
+    if (record) openSaleForm(record.batchId, record);
+  }
+}
+
+/* ------------------------------------------------------------------ backups */
+
+function exportBackup() {
+  const payload = JSON.stringify({ ...state, exportedAt: new Date().toISOString() }, null, 2);
+  const blob = new Blob([payload], { type: 'application/json' });
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = `coopbook-backup-${today()}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+async function restoreBackup(file) {
+  try {
+    const parsed = JSON.parse(await file.text());
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.batches)) {
+      throw new Error('this is not a Coopbook backup');
+    }
+    if (!window.confirm(`Restore ${parsed.batches.length} batch(es) from this backup? It replaces the records on this device.`)) return;
+    const base = emptyState();
+    state = {
+      ...base,
+      ...parsed,
+      farm: { ...base.farm, ...(parsed.farm || {}) },
+      batches: Array.isArray(parsed.batches) ? parsed.batches : [],
+      feedDeliveries: Array.isArray(parsed.feedDeliveries) ? parsed.feedDeliveries : [],
+      feedUsage: Array.isArray(parsed.feedUsage) ? parsed.feedUsage : [],
+      weights: Array.isArray(parsed.weights) ? parsed.weights : [],
+      health: Array.isArray(parsed.health) ? parsed.health : [],
+      sales: Array.isArray(parsed.sales) ? parsed.sales : [],
+    };
+    saveState();
+    render();
+  } catch (error) {
+    window.alert(`That file could not be restored: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+function resetAll() {
+  if (!window.confirm('Erase every record on this device? Download a backup first if you need one.')) return;
+  state = emptyState();
+  saveState();
+  render();
+}
+
+function seedSample() {
+  if (!window.confirm('Load a sample farm? This replaces the records on this device.')) return;
+  const pig = { id: uid(), species: 'pig', label: 'Piglets June', breed: 'Large White', enclosure: 'Pen 2', count: 12, startedAt: isoDaysAgo(98), notes: 'Sample batch' };
+  const poultry = { id: uid(), species: 'poultry', label: 'Layers House A', breed: 'Layer', enclosure: 'House A', count: 60, startedAt: isoDaysAgo(140), notes: 'Sample batch' };
+  const cattle = { id: uid(), species: 'cattle', label: 'Calves lower pasture', breed: 'Brahman', enclosure: 'Herd 1', count: 5, startedAt: isoDaysAgo(210), notes: 'Sample batch' };
+  const goat = { id: uid(), species: 'goat', label: 'Does hillside', breed: 'Boer', enclosure: 'Herd 1', count: 8, startedAt: isoDaysAgo(180), notes: 'Sample batch' };
+  const deliveries = [
+    ['Hog grower', 200, 9600, isoDaysAgo(60)],
+    ['Layer mash', 300, 13500, isoDaysAgo(70)],
+    ['Cattle finisher', 150, 7500, isoDaysAgo(50)],
+    ['Goat pellets', 100, 4200, isoDaysAgo(55)],
+  ].map(([feedName, qty, cost, date]) => ({ id: uid(), feedName, qty, cost, date }));
+  const usage = [
+    [pig.id, 'Hog grower', 170, isoDaysAgo(2)],
+    [poultry.id, 'Layer mash', 240, isoDaysAgo(1)],
+    [cattle.id, 'Cattle finisher', 120, isoDaysAgo(3)],
+    [goat.id, 'Goat pellets', 55, isoDaysAgo(2)],
+  ].map(([batchId, feedName, qty, date]) => ({ id: uid(), batchId, feedName, qty, date }));
+  const weights = [
+    [pig.id, isoDaysAgo(35), 8, 26],
+    [pig.id, isoDaysAgo(3), 8, 43],
+    [poultry.id, isoDaysAgo(90), 20, 1.1],
+    [poultry.id, isoDaysAgo(4), 20, 1.9],
+    [cattle.id, isoDaysAgo(60), 5, 165],
+    [cattle.id, isoDaysAgo(5), 5, 214],
+    [goat.id, isoDaysAgo(60), 8, 28],
+    [goat.id, isoDaysAgo(6), 8, 36],
+  ].map(([batchId, date, count, avgKg]) => ({ id: uid(), batchId, date, count, avgKg }));
+  const health = [
+    [pig.id, 'vaccination', 'Hog cholera vaccine', 12, 600, isoDaysAgo(80)],
+    [pig.id, 'mortality', 'One piglet, weak', 1, 0, isoDaysAgo(40)],
+    [poultry.id, 'vaccination', 'Newcastle disease vaccine', 60, 900, isoDaysAgo(100)],
+    [poultry.id, 'mortality', 'Two birds, heat', 2, 0, isoDaysAgo(20)],
+    [cattle.id, 'treatment', 'Deworming', 5, 750, isoDaysAgo(30)],
+    [goat.id, 'treatment', 'Hoof trim', 3, 450, isoDaysAgo(25)],
+  ].map(([batchId, kind, detail, count, cost, date]) => ({ id: uid(), batchId, kind, detail, count, cost, date }));
+  const sales = [
+    [pig.id, 'pig', 'live', 2, 'head', 8500, 'Aling Nena', 12000, isoDaysAgo(10)],
+    [poultry.id, 'poultry', 'eggs', 30, 'tray', 220, 'Mang Ben', 6600, isoDaysAgo(14)],
+    [poultry.id, 'poultry', 'eggs', 30, 'tray', 220, 'Mang Ben', 6600, isoDaysAgo(7)],
+    [poultry.id, 'poultry', 'eggs', 12, 'tray', 220, 'Sari-sari store', 2640, isoDaysAgo(3)],
+    [cattle.id, 'cattle', 'milk', 40, 'litre', 90, 'Neighbor', 2850, isoDaysAgo(6)],
+    [goat.id, 'goat', 'live', 1, 'head', 7200, 'Jun', 5000, isoDaysAgo(4)],
+  ].map(([batchId, species, kind, qty, unit, unitPrice, client, paid, date]) => ({ id: uid(), batchId, species, kind, qty, unit, unitPrice, client, paid, date }));
+
+  state = {
+    version: 1,
+    farm: { name: 'Sample farm', currency: '₱' },
+    batches: [pig, poultry, cattle, goat],
+    feedDeliveries: deliveries,
+    feedUsage: usage,
+    weights,
+    health,
+    sales,
+  };
+  saveState();
+  render();
+}
+
+/* ------------------------------------------------------------------ render */
+
+function route() {
+  return location.hash.replace(/^#\/?/, '') || 'dashboard';
+}
+
+function render() {
+  const current = route();
+  for (const link of document.querySelectorAll('[data-tab]')) {
+    link.classList.toggle('is-active', link.dataset.tab === current);
+  }
+  document.getElementById('farm-name').textContent = state.farm.name || 'Your farm';
+  document.getElementById('view').innerHTML = viewFor(current);
+}
+
+/* ------------------------------------------------------------------ events */
+
+document.addEventListener('click', (event) => {
+  const trigger = event.target.closest('[data-action]');
+  if (!trigger) return;
+  const { action } = trigger.dataset;
+  const { kind, id, batch, species, range } = trigger.dataset;
+
+  if (action === 'add-batch') openBatchForm();
+  else if (action === 'edit-batch') {
+    const record = batchById(id);
+    if (record) openBatchForm(record);
+  } else if (action === 'delete-record') deleteRecord(kind, id);
+  else if (action === 'edit-record') editRecord(kind, id);
+  else if (action === 'filter-batches') {
+    batchFilter = species;
+    render();
+  } else if (action === 'report-range') {
+    reportRange = range;
+    render();
+  } else if (action === 'add-feed-delivery') openFeedDeliveryForm();
+  else if (action === 'add-feed-usage') openFeedUsageForm(batch);
+  else if (action === 'add-weight') openWeightForm(batch);
+  else if (action === 'add-health') openHealthForm(batch);
+  else if (action === 'add-sale') openSaleForm(batch);
+  else if (action === 'close-form') closeForm();
+  else if (action === 'export-backup') exportBackup();
+  else if (action === 'import-backup') document.getElementById('restore-file').click();
+  else if (action === 'reset') resetAll();
+  else if (action === 'seed-sample') seedSample();
+});
+
+document.addEventListener('submit', (event) => {
+  if (event.target.id !== 'farm-form') return;
+  event.preventDefault();
+  const form = event.target;
+  const name = String(form.elements.namedItem('name').value || '').trim();
+  const currency = String(form.elements.namedItem('currency').value || '').trim() || '₱';
+  state.farm = { name, currency: currency.slice(0, 4) };
+  saveState();
+  render();
+});
+
+document.getElementById('restore-file').addEventListener('change', (event) => {
+  const file = event.target.files && event.target.files[0];
+  event.target.value = '';
+  if (file) restoreBackup(file);
+});
+
+window.addEventListener('hashchange', render);
+
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {
+      // Offline support is an extra; the app still works without the service worker.
+    });
+  });
+}
+
+render();
