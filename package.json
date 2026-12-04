@@ -18,7 +18,6 @@
     "check:tag-annotated": "node scripts/check-release-tag-annotated.mjs",
     "deploy:sites": "node scripts/deploy-sites.mjs",
     "deploy:verify": "node scripts/deploy-sites.mjs --verify",
-    "check:live-downloads": "node scripts/check-live-downloads.mjs",
     "prepare:manongtom": "node scripts/prepare-manong-tom-pwa.mjs",
     "icons:manongtom": "node scripts/make-manong-tom-icons.mjs",
     "build:apk:manongtom": "bash scripts/build-apk-manongtom.sh"
