@@ -51,6 +51,15 @@ const guardCode = [
   'daysBetween',
   'today',
   'shortDate',
+  'batchName',
+  'rangeStart',
+  'rangeTotals',
+  'kpi',
+  'emptyFarm',
+  'recentActivity',
+  'totalsBySpecies',
+  'feedRows',
+  'viewDashboard',
   'mortalityCount',
   'liveHeadSold',
   'stockHead',
@@ -76,7 +85,7 @@ const openBook = new Function(
     'let state = null;',
     'function saveState() {}',
     'function render() {}',
-    ...['SPECIES_KEYS', 'SPECIES', 'OFFERS', 'UNITS'].map(lift),
+    ...['SPECIES_KEYS', 'SPECIES', 'OFFERS', 'UNITS', 'HEALTH_KINDS', 'HEALTH_LABEL'].map(lift),
     ...guardCode.map(lift),
     [
       'return {',
@@ -86,6 +95,7 @@ const openBook = new Function(
       '  batchStats,',
       '  batchCard,',
       '  viewSales,',
+      '  viewDashboard,',
       '  saleUnchargedHead,',
       '};',
     ].join('\n'),
@@ -319,5 +329,42 @@ describe('coopbook date guards', () => {
     expect(book.batchStats(book.records().batches[0])).toMatchObject({ head: 0, sold: 3, deaths: 2 });
     expect(book.saleUnchargedHead(book.records().sales[0])).toBe(2);
     expect(book.viewSales()).toContain('2 head uncharged');
+  });
+
+  it('lists the over-sold batch, uncharged sale and unpaid client on the dashboard', () => {
+    const daysAgo = (days) => {
+      const date = new Date();
+      date.setDate(date.getDate() - days);
+      return date.toISOString().slice(0, 10);
+    };
+    const started = daysAgo(20);
+    const soldOn = daysAgo(10);
+    const diedOn = daysAgo(5);
+    const oversold = { ...batch, id: 'batch-over', label: 'Over-sold batch', startedAt: started };
+    const lateDeath = { ...batch, id: 'batch-late', label: 'Late death batch', startedAt: started };
+    const namedSale = {
+      id: 'sale-named',
+      date: soldOn,
+      batchId: oversold.id,
+      species: 'pig',
+      kind: 'live',
+      qty: 5,
+      unit: 'head',
+      unitPrice: 180,
+      client: '',
+      paid: 0,
+    };
+    const wholeSale = { ...namedSale, id: 'sale-whole', batchId: '' };
+    const deaths = [
+      { id: 'death-a', date: diedOn, batchId: oversold.id, kind: 'mortality', detail: '', count: 2, cost: 0 },
+      { id: 'death-b', date: diedOn, batchId: lateDeath.id, kind: 'mortality', detail: '', count: 2, cost: 0 },
+    ];
+    const book = bookWith([oversold, lateDeath], [namedSale, wholeSale], deaths);
+
+    const dashboard = book.viewDashboard();
+    expect(dashboard).toContain('Over-sold batch');
+    expect(dashboard).toContain('is over by 2 head: 2 died and 5 were sold from 5.');
+    expect(dashboard).toContain('2 head uncharged on a 5 head sale');
+    expect(dashboard).toContain('Walk-in still owes');
   });
 });
