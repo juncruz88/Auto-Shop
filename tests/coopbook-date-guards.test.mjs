@@ -967,26 +967,32 @@ describe('coopbook saved supplying picks', () => {
     globalThis.coopbookWrites = [];
     globalThis.coopbookAlerts = [];
     globalThis.coopbookStorageFull = true;
-    legacyStorage.text = JSON.stringify(savedFor(sales()));
-    const book = openBook();
-    book.load(book.loadState());
+    // The full device is put back even when an expectation fails, so the next
+    // test is not left opening a book on a device that cannot save.
+    try {
+      legacyStorage.text = JSON.stringify(savedFor(sales()));
+      const book = openBook();
+      book.load(book.loadState());
 
-    // This device refused the repair, which the farmer never asked for, so
-    // opening the book says nothing about it.
-    expect(globalThis.coopbookWrites).toHaveLength(0);
-    expect(globalThis.coopbookAlerts).toEqual([]);
+      // This device refused the repair, which the farmer never asked for, so
+      // opening the book says nothing about it.
+      expect(globalThis.coopbookWrites).toHaveLength(0);
+      expect(globalThis.coopbookAlerts).toEqual([]);
 
-    // Saving a batch is what the farmer asked for, so its failure is reported.
-    expect(
-      book.submitBatch(
-        { species: 'pig', label: 'Later batch', breed: '', enclosure: '', count: 2, startedAt: '2026-06-02', notes: '' },
-        '',
-      ),
-    ).toBeNull();
-    expect(globalThis.coopbookAlerts).toHaveLength(1);
-    expect(globalThis.coopbookAlerts[0]).toMatch(/^Records could not be saved on this device: storage is full$/);
-
-    globalThis.coopbookStorageFull = false;
+      // Saving a batch is what the farmer asked for, so its failure is reported.
+      expect(
+        book.submitBatch(
+          { species: 'pig', label: 'Later batch', breed: '', enclosure: '', count: 2, startedAt: '2026-06-02', notes: '' },
+          '',
+        ),
+      ).toBeNull();
+      expect(globalThis.coopbookAlerts).toHaveLength(1);
+      expect(globalThis.coopbookAlerts[0]).toMatch(
+        /^Records could not be saved on this device: storage is full$/,
+      );
+    } finally {
+      globalThis.coopbookStorageFull = false;
+    }
   });
 
   it('drops a pick that names a batch missing from a restored backup', async () => {
