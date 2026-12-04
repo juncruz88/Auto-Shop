@@ -556,6 +556,21 @@ function viewDashboard() {
   const recent = rangeTotals('30');
   const outstanding = clientBalances().reduce((total, row) => total + row.balance, 0);
   const activity = recentActivity(8);
+  const attention = [];
+  for (const batch of state.batches) {
+    const stats = batchStats(batch);
+    if (stats.overSold <= 0) continue;
+    const unit = speciesOf(batch.species).unit === 'bird' ? 'birds' : 'head';
+    attention.push(`<li><div><strong>${esc(batch.label)}</strong> is over by ${num(stats.overSold, 0)} ${unit}: ${num(stats.deaths, 0)} died and ${num(stats.sold, 0)} were sold from ${num(batch.count, 0)}.</div><div>${rowActions('batch', batch.id)}</div></li>`);
+  }
+  for (const sale of state.sales) {
+    const head = saleUnchargedHead(sale);
+    if (head <= 0) continue;
+    attention.push(`<li><div><span class="tag tag-${sale.species}">${esc(speciesOf(sale.species).farm)}</span> ${num(head, 0)} ${esc(sale.unit)} uncharged on a ${num(sale.qty)} ${esc(sale.unit)} sale <span class="muted">${esc(shortDate(sale.date))}</span></div><div>${rowActions('sale', sale.id)}</div></li>`);
+  }
+  for (const row of clientBalances()) {
+    attention.push(`<li><div>${esc(row.client)} still owes <span class="neg">${money(row.balance)}</span></div></li>`);
+  }
   return `
     <section class="grid kpis">
       ${kpi('Animals on hand', num(animals, 0), `${state.batches.length} batch${state.batches.length === 1 ? '' : 'es'} in the book`)}
@@ -564,6 +579,12 @@ function viewDashboard() {
       ${kpi('Sales (30 days)', money(recent.income), `${recent.salesCount} sale${recent.salesCount === 1 ? '' : 's'}`)}
       ${kpi('Margin (30 days)', money(recent.margin), 'Sales less feed bought and health', recent.margin >= 0 ? 'pos' : 'neg')}
       ${kpi('Unpaid by clients', money(outstanding), 'Across every sale')}
+    </section>
+    <section class="panel">
+      <h2>Needs attention</h2>
+      ${attention.length
+        ? `<ul class="records">${attention.join('')}</ul>`
+        : `<p class="muted">Nothing needs attention: no over-sold batches, no sales with uncharged animals and no unpaid clients.</p>`}
     </section>
     <section class="panel">
       <h2>Livestock</h2>
