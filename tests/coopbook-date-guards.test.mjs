@@ -60,10 +60,17 @@ const guardCode = [
   'totalsBySpecies',
   'feedRows',
   'viewDashboard',
+  'viewHealth',
   'mortalityCount',
   'liveHeadSold',
   'stockHeadAt',
+  'stockTakeTotals',
+  'bookHeadAt',
+  'expectedHeadAt',
   'headForSale',
+  'averageWeightOn',
+  'liveSaleHead',
+  'saleHead',
   'speciesBatches',
   'allocateWholeFarmSales',
   'wholeFarmAllocation',
@@ -78,6 +85,7 @@ const guardCode = [
   'viewSales',
   'saleUnchargedHead',
   'addOrUpdate',
+  'submitStockTake',
   'submitSale',
 ];
 
@@ -86,24 +94,26 @@ const openBook = new Function(
     'let state = null;',
     'function saveState() {}',
     'function render() {}',
-    ...['SPECIES_KEYS', 'SPECIES', 'OFFERS', 'UNITS', 'HEALTH_KINDS', 'HEALTH_LABEL'].map(lift),
+    ...['SPECIES_KEYS', 'SPECIES', 'OFFERS', 'UNITS', 'HEALTH_KINDS', 'HEALTH_LABEL', 'STOCK_TAKE_REASONS', 'STOCK_TAKE_LABEL'].map(lift),
     ...guardCode.map(lift),
     [
       'return {',
       '  load(records) { state = records; },',
       '  records() { return state; },',
       '  submitSale,',
+      '  submitStockTake,',
       '  batchStats,',
       '  batchCard,',
       '  viewSales,',
       '  viewDashboard,',
+      '  viewHealth,',
       '  saleUnchargedHead,',
       '};',
     ].join('\n'),
   ].join('\n\n'),
 );
 
-function bookWith(batches = [], sales = [], health = []) {
+function bookWith(batches = [], sales = [], health = [], weights = []) {
   const book = openBook();
   book.load({
     version: 1,
@@ -111,9 +121,10 @@ function bookWith(batches = [], sales = [], health = []) {
     batches,
     feedDeliveries: [],
     feedUsage: [],
-    weights: [],
+    weights,
     health,
     sales,
+    stockTakes: [],
   });
   return book;
 }
@@ -461,5 +472,138 @@ describe('coopbook date guards', () => {
     const dashboard = book.viewDashboard();
     expect(dashboard).toContain('Unpaid by clients</dt><dd class="">₱500.00');
     expect(dashboard).toContain('Across sales in the last 30 days');
+  });
+
+  it('resolves an over-sold batch with a stock take adjustment', () => {
+    const saved = {
+      id: 'sale-over',
+      date: batch.startedAt,
+      batchId: batch.id,
+      species: 'pig',
+      kind: 'live',
+      qty: 5,
+      unit: 'head',
+      unitPrice: 180,
+      client: '',
+      paid: 0,
+    };
+    const death = { id: 'death-6', date: '2026-06-10', batchId: batch.id, kind: 'mortality', detail: '', count: 2, cost: 0 };
+    const book = bookWith([batch], [saved], [death]);
+    expect(book.batchStats(book.records().batches[0])).toMatchObject({ head: 0, overSold: 2 });
+
+    // The book had two animals fewer than the pen actually holds; counting them
+    // puts the two back and clears the over-sold warning.
+    expect(book.submitStockTake({ date: '2026-06-15', batchId: batch.id, counted: 2, reason: 'adjustment' })).toBeNull();
+    expect(book.batchStats(book.records().batches[0])).toMatchObject({ head: 2, overSold: 0 });
+    expect(book.records().stockTakes[0]).toMatchObject({ counted: 2, bookHead: -2, delta: 4, reason: 'adjustment' });
+    expect(book.viewHealth()).toContain('counted 2, book said -2');
+    expect(book.viewHealth()).toContain('Adjustment');
+  });
+
+  it('resolves an uncharged whole-farm sale with a stock take', () => {
+    const saved = {
+      id: 'sale-short',
+      date: '2026-06-05',
+      batchId: '',
+      species: 'pig',
+      kind: 'live',
+      qty: 5,
+      unit: 'head',
+      unitPrice: 180,
+      client: '',
+      paid: 0,
+    };
+    const death = { id: 'death-7', date: '2026-06-01', batchId: batch.id, kind: 'mortality', detail: '', count: 2, cost: 0 };
+    const book = bookWith([batch], [saved], [death]);
+    expect(book.saleUnchargedHead(book.records().sales[0])).toBe(2);
+
+    // Counting five on the day of the deaths puts the two missing animals back,
+    // so the whole-farm sale is charged in full.
+    expect(book.submitStockTake({ date: '2026-06-01', batchId: batch.id, counted: 5, reason: 'adjustment' })).toBeNull();
+    expect(book.saleUnchargedHead(book.records().sales[0])).toBe(0);
+  });
+
+  it('records a shortage as a loss and refuses a surplus as mortality', () => {
+    const book = bookWith([batch]);
+
+    expect(book.submitStockTake({ date: '2026-06-05', batchId: batch.id, counted: 3, reason: 'loss' })).toBeNull();
+    expect(book.batchStats(book.records().batches[0])).toMatchObject({ head: 3, losses: 2, deaths: 0 });
+
+    const error = book.submitStockTake({ date: '2026-06-06', batchId: batch.id, counted: 8, reason: 'mortality' });
+    expect(error).toMatch(/can only be recorded as an adjustment/);
+    expect(book.records().stockTakes).toHaveLength(1);
+  });
+
+  it('checks a live sale in kilograms against the head on hand', () => {
+    const weighIn = { id: 'weigh-1', date: '2026-06-01', batchId: batch.id, count: 5, avgKg: 60 };
+
+    // 240 kg at 60 kg a head is four animals, which the batch has.
+    const sold = bookWith([batch], [], [], [weighIn]);
+    expect(
+      sold.submitSale(sale({ batchId: batch.id, date: batch.startedAt, unit: 'kg', qty: 240, unitPrice: 30 }), ''),
+    ).toBeNull();
+    expect(sold.records().sales).toHaveLength(1);
+    expect(sold.batchStats(sold.records().batches[0])).toMatchObject({ sold: 4, head: 1 });
+
+    // 360 kg is six animals, one more than the five on hand.
+    const book = bookWith([batch], [], [], [weighIn]);
+    const error = book.submitSale(
+      sale({ batchId: batch.id, date: batch.startedAt, unit: 'kg', qty: 360, unitPrice: 30 }),
+      '',
+    );
+    expect(error).toBe('Guard test batch has 5 animals on hand, so 6 head (360 kg) cannot be sold live.');
+    expect(book.records().sales).toHaveLength(0);
+  });
+
+  it('expects the head left after whole-farm sales when counting', () => {
+    const wholeSale = {
+      id: 'sale-wf',
+      date: '2026-06-05',
+      batchId: '',
+      species: 'pig',
+      kind: 'live',
+      qty: 2,
+      unit: 'head',
+      unitPrice: 180,
+      client: '',
+      paid: 0,
+    };
+    const book = bookWith([batch], [wholeSale]);
+
+    // Two of the five head were sold on the whole farm, so the book expects three
+    // on the day of the count; counting two records the one animal as lost.
+    expect(book.submitStockTake({ date: '2026-06-06', batchId: batch.id, counted: 2, reason: 'loss' })).toBeNull();
+    expect(book.records().stockTakes[0]).toMatchObject({ bookHead: 3, delta: -1, reason: 'loss' });
+    expect(book.batchStats(book.records().batches[0])).toMatchObject({ losses: 1, sold: 2, head: 2 });
+  });
+
+  it('uses the weigh-in on or before the sale date for kilograms', () => {
+    const weights = [
+      { id: 'weigh-early', date: '2026-06-01', batchId: batch.id, count: 5, avgKg: 60 },
+      { id: 'weigh-late', date: '2026-06-11', batchId: batch.id, count: 5, avgKg: 100 },
+    ];
+
+    const early = bookWith([batch], [], [], weights);
+    expect(
+      early.submitSale(sale({ batchId: batch.id, date: '2026-06-05', unit: 'kg', qty: 240, unitPrice: 30 }), ''),
+    ).toBeNull();
+    expect(early.batchStats(early.records().batches[0])).toMatchObject({ sold: 4 });
+
+    // The later sale sees the 100 kg weigh-in, so 240 kg is three animals.
+    const late = bookWith([batch], [], [], weights);
+    expect(
+      late.submitSale(sale({ batchId: batch.id, date: '2026-06-12', unit: 'kg', qty: 240, unitPrice: 30 }), ''),
+    ).toBeNull();
+    expect(late.batchStats(late.records().batches[0])).toMatchObject({ sold: 3 });
+  });
+
+  it('refuses a live sale in kilograms until the batch has a weigh-in', () => {
+    const book = bookWith([batch]);
+    const error = book.submitSale(sale({ batchId: batch.id, date: batch.startedAt, unit: 'kg', qty: 100, unitPrice: 30 }), '');
+
+    expect(error).toBe(
+      'Record a weigh-in first, so a live sale in kilograms can be checked against the animals on hand.',
+    );
+    expect(book.records().sales).toHaveLength(0);
   });
 });

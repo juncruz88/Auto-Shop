@@ -55,6 +55,12 @@ const HEALTH_KINDS = [
   ['mortality', 'Mortality'],
 ];
 const HEALTH_LABEL = Object.fromEntries(HEALTH_KINDS);
+const STOCK_TAKE_REASONS = [
+  ['mortality', 'Mortality'],
+  ['loss', 'Loss (theft, predator, escape)'],
+  ['adjustment', 'Adjustment'],
+];
+const STOCK_TAKE_LABEL = Object.fromEntries(STOCK_TAKE_REASONS);
 
 let state = loadState();
 let batchFilter = 'all';
@@ -72,6 +78,7 @@ function emptyState() {
     weights: [],
     health: [],
     sales: [],
+    stockTakes: [],
   };
 }
 
@@ -92,6 +99,7 @@ function loadState() {
       weights: Array.isArray(saved.weights) ? saved.weights : [],
       health: Array.isArray(saved.health) ? saved.health : [],
       sales: Array.isArray(saved.sales) ? saved.sales : [],
+      stockTakes: Array.isArray(saved.stockTakes) ? saved.stockTakes : [],
     };
   } catch {
     return base;
@@ -194,31 +202,85 @@ function mortalityCount(batchId) {
     .reduce((total, event) => total + Number(event.count || 0), 0);
 }
 
-function liveHeadSold(batchId) {
-  return state.sales
-    .filter((sale) => sale.batchId === batchId && sale.kind === 'live' && sale.unit === 'head')
-    .reduce((total, sale) => total + Number(sale.qty || 0), 0);
+/** Head a live sale took off the farm; kilograms become head through the weigh-in. */
+function saleHead(sale) {
+  if (!sale || sale.kind !== 'live') return 0;
+  if (sale.unit === 'head') return Number(sale.qty || 0);
+  if (sale.unit !== 'kg') return 0;
+  const average = averageWeightOn(sale.batchId || '', sale.species, sale.date);
+  return average > 0 ? Math.ceil(Number(sale.qty || 0) / average) : 0;
 }
 
-// Head a batch has for a sale dated `date`: only the deaths and named live
-// sales recorded on or before that date come off, so a death written later
-// cannot take animals away from a sale that predates it.
-function stockHeadAt(batch, date) {
-  const upTo = (row) => String(row.date || '') <= String(date || '');
+function liveHeadSold(batchId) {
+  return state.sales
+    .filter((sale) => sale.batchId === batchId && sale.kind === 'live')
+    .reduce((total, sale) => total + saleHead(sale), 0);
+}
+
+/** Corrections from stock takes up to `date`, split by the reason recorded. */
+function stockTakeTotals(batchId, date) {
+  const upTo = (row) => !date || String(row.date || '') <= String(date);
+  const totals = { mortality: 0, loss: 0, adjustment: 0 };
+  for (const take of state.stockTakes) {
+    if (take.batchId !== batchId || !upTo(take)) continue;
+    const delta = Number(take.delta || 0);
+    if (take.reason === 'mortality') totals.mortality += Math.max(0, -delta);
+    else if (take.reason === 'loss') totals.loss += Math.max(0, -delta);
+    else totals.adjustment += delta;
+  }
+  return totals;
+}
+
+// Head the book expects on a date, before clamping at zero. Deaths, losses,
+// named live sales and stock takes dated after it do not come off, so a record
+// written later cannot take animals away from a sale that predates it.
+function bookHeadAt(batch, date) {
+  const upTo = (row) => !date || String(row.date || '') <= String(date);
   const deaths = state.health
     .filter((event) => event.batchId === batch.id && event.kind === 'mortality' && upTo(event))
     .reduce((total, event) => total + Number(event.count || 0), 0);
   const sold = state.sales
-    .filter((sale) => sale.batchId === batch.id && sale.kind === 'live' && sale.unit === 'head' && upTo(sale))
-    .reduce((total, sale) => total + Number(sale.qty || 0), 0);
-  return Math.max(0, Number(batch.count || 0) - deaths - sold);
+    .filter((sale) => sale.batchId === batch.id && sale.kind === 'live' && upTo(sale))
+    .reduce((total, sale) => total + saleHead(sale), 0);
+  const takes = stockTakeTotals(batch.id, date);
+  return Number(batch.count || 0) - deaths - takes.mortality - takes.loss - sold + takes.adjustment;
+}
+
+function stockHeadAt(batch, date) {
+  return Math.max(0, bookHeadAt(batch, date));
+}
+
+/**
+ * Head the book expects on `date`, before clamping at zero: the named sales,
+ * deaths and stock takes up to that date, less the whole-farm head charged to
+ * the batch by then. A stock take compares the count against this figure.
+ */
+function expectedHeadAt(batch, date) {
+  const upTo = (row) => !date || String(row.date || '') <= String(date);
+  const charged = allocateWholeFarmSales(state.sales.filter(upTo)).byBatch.get(batch.id) || 0;
+  return bookHeadAt(batch, date) - charged;
 }
 
 /** Head a batch can give a sale dated `date`, after whole-farm head charged by then. */
 function headForSale(batch, date) {
-  const upTo = (row) => String(row.date || '') <= String(date || '');
-  const charged = allocateWholeFarmSales(state.sales.filter(upTo)).byBatch.get(batch.id) || 0;
-  return Math.max(0, stockHeadAt(batch, date) - charged);
+  return Math.max(0, expectedHeadAt(batch, date));
+}
+
+/** Latest average weight on or before `date` for a batch, or a species' batches. */
+function averageWeightOn(batchId, species, date) {
+  const ids = batchId ? [batchId] : speciesBatches(species).map((batch) => batch.id);
+  const rows = state.weights
+    .filter((row) => ids.includes(row.batchId) && (!date || String(row.date || '') <= String(date)))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  return rows.length ? Number(rows[0].avgKg || 0) : 0;
+}
+
+/** Head a live sale takes; kilograms become head through the weigh-in on its date. */
+function liveSaleHead(values) {
+  if (values.unit === 'head') return Number(values.qty || 0);
+  const average = averageWeightOn(values.batchId || '', values.species, values.date);
+  if (!(average > 0)) return null;
+  return Math.ceil(Number(values.qty || 0) / average);
 }
 
 function speciesBatches(key) {
@@ -249,7 +311,7 @@ function allocateWholeFarmSales(sales) {
         (sale) =>
           !sale.batchId &&
           sale.kind === 'live' &&
-          sale.unit === 'head' &&
+          (sale.unit === 'head' || sale.unit === 'kg') &&
           (SPECIES[sale.species] ? sale.species : 'pig') === key,
       )
       .sort(
@@ -258,7 +320,7 @@ function allocateWholeFarmSales(sales) {
     let left = 0;
     for (const sale of pending) {
       const date = String(sale.date || '');
-      let need = Number(sale.qty || 0);
+      let need = saleHead(sale);
       for (const batch of batches) {
         if (need <= 0) break;
         if (String(batch.startedAt || '') > date) continue;
@@ -279,7 +341,8 @@ function allocateWholeFarmSales(sales) {
 
 /** Head of a whole-farm live sale that no batch had on its sale date. */
 function saleUnchargedHead(sale) {
-  if (!sale || sale.batchId || sale.kind !== 'live' || sale.unit !== 'head') return 0;
+  if (!sale || sale.batchId || sale.kind !== 'live') return 0;
+  if (sale.unit !== 'head' && sale.unit !== 'kg') return 0;
   return allocateWholeFarmSales(state.sales).bySale.get(sale.id) || 0;
 }
 
@@ -291,7 +354,7 @@ function wholeFarmAllocation() {
  * Head of a live head sale that the species cannot cover on that date, worked
  * out by allocating every whole-farm sale again with this one included.
  */
-function uncoveredWholeFarmHead(values, id) {
+function uncoveredWholeFarmHead(values, id, head) {
   const others = state.sales.filter((sale) => sale.id !== id);
   const before = allocateWholeFarmSales(others).uncharged.get(values.species) || 0;
   const candidate = {
@@ -300,7 +363,7 @@ function uncoveredWholeFarmHead(values, id) {
     species: values.species,
     kind: 'live',
     unit: 'head',
-    qty: values.qty,
+    qty: head == null ? values.qty : head,
     date: values.date,
   };
   const after = allocateWholeFarmSales([...others, candidate]).uncharged.get(values.species) || 0;
@@ -308,7 +371,8 @@ function uncoveredWholeFarmHead(values, id) {
 }
 
 function batchStats(batch) {
-  const deaths = mortalityCount(batch.id);
+  const takes = stockTakeTotals(batch.id);
+  const deaths = mortalityCount(batch.id) + takes.mortality;
   const usage = state.feedUsage.filter((row) => row.batchId === batch.id);
   const feedKg = sum(usage, 'qty');
   const feedCost = usage.reduce((total, row) => total + Number(row.qty || 0) * feedCostOf(row.feedName), 0);
@@ -330,14 +394,16 @@ function batchStats(batch) {
   // including the share of whole-farm sales charged to this batch.
   const sold = liveHeadSold(batch.id) + (wholeFarmAllocation().get(batch.id) || 0);
   const started = Number(batch.count || 0);
+  const bookHead = started - deaths - takes.loss - sold + takes.adjustment;
   return {
     deaths,
+    losses: takes.loss,
     sold,
-    head: Math.max(0, started - deaths - sold),
+    head: Math.max(0, bookHead),
     // A death written after the animals were sold can take a batch past zero.
     // The head still clamps at zero, so the shortfall is reported here instead
-    // of disappearing.
-    overSold: Math.max(0, deaths + sold - started),
+    // of disappearing, until a stock take adjusts the book.
+    overSold: Math.max(0, -bookHead),
     feedKg,
     feedCost,
     healthCost,
@@ -540,6 +606,7 @@ function batchCard(batch) {
       <div><dt>Age</dt><dd>${num(stats.age, 0)} days</dd></div>
       <div><dt>${esc(species.unit === 'bird' ? 'Birds' : 'Head')}</dt><dd class="${stats.overSold ? 'neg' : ''}">${num(stats.head, 0)} of ${num(batch.count, 0)}</dd></div>
       <div><dt>Deaths</dt><dd>${num(stats.deaths, 0)}</dd></div>
+      ${stats.losses ? `<div><dt>Losses</dt><dd>${num(stats.losses, 0)}</dd></div>` : ''}
       <div><dt>Sold live</dt><dd>${num(stats.sold, 0)}</dd></div>
       <div><dt>Feed used</dt><dd>${num(stats.feedKg)} kg</dd></div>
       <div><dt>Latest weight</dt><dd>${latest}</dd></div>
@@ -554,6 +621,7 @@ function batchCard(batch) {
       <button data-action="add-weight" data-batch="${batch.id}">Weigh-in</button>
       <button data-action="add-feed-usage" data-batch="${batch.id}">Feed used</button>
       <button data-action="add-health" data-batch="${batch.id}">Health</button>
+      <button data-action="add-stock-take" data-batch="${batch.id}">Stock take</button>
       <button data-action="add-sale" data-batch="${batch.id}">Sale</button>
       <button class="ghost" data-action="edit-batch" data-id="${batch.id}">Edit</button>
       <button class="danger" data-action="delete-record" data-kind="batch" data-id="${batch.id}">Delete</button>
@@ -711,6 +779,7 @@ function viewGrowth() {
 
 function viewHealth() {
   const events = [...state.health].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const takes = [...state.stockTakes].sort((a, b) => String(b.date).localeCompare(String(a.date)));
   return `
     <section class="panel">
       <div class="panel-head"><h2>Health</h2><button data-action="add-health">Add health record</button></div>
@@ -728,6 +797,10 @@ function viewHealth() {
     <section class="panel">
       <h2>Records</h2>
       ${recordList(events, (row) => `<li><div><strong>${esc(HEALTH_LABEL[row.kind] || row.kind)}</strong> · ${esc(batchName(row.batchId))}${row.detail ? ` · ${esc(row.detail)}` : ''} <span class="muted">${esc(shortDate(row.date))}</span></div><div>${row.kind === 'mortality' ? `${num(row.count, 0)} died` : `${num(row.count, 0)} animals · ${money(row.cost)}`}${rowActions('health', row.id)}</div></li>`, 'No health records yet.')}
+    </section>
+    <section class="panel">
+      <div class="panel-head"><h2>Stock takes</h2><button data-action="add-stock-take">Count animals</button></div>
+      ${recordList(takes, (row) => `<li><div><strong>${esc(batchName(row.batchId))}</strong> · counted ${num(row.counted, 0)}, book said ${num(row.bookHead, 0)} · ${esc(STOCK_TAKE_LABEL[row.reason] || row.reason)} <span class="muted">${esc(shortDate(row.date))}</span></div><div class="${row.delta < 0 ? 'neg' : 'pos'}">${row.delta > 0 ? '+' : ''}${num(row.delta, 0)}<span class="row-actions"><button class="link danger" data-action="delete-record" data-kind="stock-take" data-id="${row.id}">Delete</button></span></div></li>`, 'No stock takes yet. Count a batch to correct the book when the numbers drift.')}
     </section>`;
 }
 
@@ -741,7 +814,7 @@ function viewSales() {
         const total = saleTotal(sale);
         const balance = total - Number(sale.paid || 0);
         const uncharged = saleUnchargedHead(sale);
-        return `<li><div><span class="tag tag-${sale.species}">${esc(speciesOf(sale.species).farm)}</span> ${esc(OFFERS[sale.kind] || sale.kind)} · ${num(sale.qty)} ${esc(sale.unit)} at ${money(sale.unitPrice)} <span class="muted">${esc(shortDate(sale.date))}${sale.client ? ` · ${esc(sale.client)}` : ''}</span>${uncharged ? ` <span class="neg">${num(uncharged, 0)} ${esc(sale.unit)} uncharged</span>` : ''}</div><div>${money(total)} <span class="${balance > 0.004 ? 'neg' : 'muted'}">${balance > 0.004 ? `${money(balance)} unpaid` : 'paid'}</span>${rowActions('sale', sale.id)}</div></li>`;
+        return `<li><div><span class="tag tag-${sale.species}">${esc(speciesOf(sale.species).farm)}</span> ${esc(OFFERS[sale.kind] || sale.kind)} · ${num(sale.qty)} ${esc(sale.unit)} at ${money(sale.unitPrice)} <span class="muted">${esc(shortDate(sale.date))}${sale.client ? ` · ${esc(sale.client)}` : ''}</span>${uncharged ? ` <span class="neg">${num(uncharged, 0)} head uncharged</span>` : ''}</div><div>${money(total)} <span class="${balance > 0.004 ? 'neg' : 'muted'}">${balance > 0.004 ? `${money(balance)} unpaid` : 'paid'}</span>${rowActions('sale', sale.id)}</div></li>`;
       }, 'No sales yet.')}
     </section>
     <section class="panel">
@@ -1008,6 +1081,26 @@ function openHealthForm(batchId, record) {
   });
 }
 
+function openStockTakeForm(batchId) {
+  openForm({
+    title: 'Stock take',
+    submitLabel: 'Record count',
+    values: { date: today(), batchId: batchId || '', counted: '', reason: 'mortality' },
+    fields: [
+      { name: 'date', label: 'Counted on', type: 'date', required: true },
+      { name: 'batchId', label: 'Batch', type: 'select', options: batchOptions(false), required: true },
+      { name: 'counted', label: 'Animals counted', type: 'number', min: 0, step: '1', required: true },
+      {
+        name: 'reason',
+        label: 'Record a shortfall as',
+        type: 'select',
+        options: STOCK_TAKE_REASONS.map(([value, label]) => ({ value, label })),
+      },
+    ],
+    onSubmit: (values) => submitStockTake(values),
+  });
+}
+
 function openSaleForm(batchId, record) {
   const batch = batchId ? batchById(batchId) : null;
   openForm({
@@ -1103,6 +1196,22 @@ function submitHealth(values, id) {
   return null;
 }
 
+function submitStockTake(values) {
+  const batch = batchById(values.batchId);
+  if (!batch) return 'Choose the batch you counted.';
+  if (!values.date) return 'Pick the date you counted.';
+  if (!(values.counted >= 0)) return 'How many animals did you count?';
+  const counted = Math.round(values.counted);
+  const reason = STOCK_TAKE_LABEL[values.reason] ? values.reason : 'mortality';
+  const bookHead = expectedHeadAt(batch, values.date);
+  const delta = counted - bookHead;
+  if (delta > 0 && reason !== 'adjustment') {
+    return `The book expects ${num(bookHead, 0)} animals on ${shortDate(values.date)}, so ${num(counted, 0)} can only be recorded as an adjustment.`;
+  }
+  addOrUpdate('stockTakes', '', { date: values.date, batchId: batch.id, counted, reason, bookHead, delta });
+  return null;
+}
+
 function submitSale(values, id) {
   const species = SPECIES[values.species];
   if (!species) return 'Choose the livestock group that was sold.';
@@ -1120,27 +1229,32 @@ function submitSale(values, id) {
     return `${batch.label} started on ${shortDate(batch.startedAt)}, so a sale dated ${shortDate(values.date)} comes before it.`;
   }
   // Live animals cannot be sold if they are not on the farm, whether the sale
-  // names a batch or counts against the whole species.
-  if (values.kind === 'live' && values.unit === 'head') {
+  // names a batch or counts against the whole species, and whether the animals
+  // are recorded by head or by kilograms.
+  if (values.kind === 'live') {
+    const head = liveSaleHead(values);
+    if (head == null) {
+      return 'Record a weigh-in first, so a live sale in kilograms can be checked against the animals on hand.';
+    }
+    const wanted = values.unit === 'head' ? `${head}` : `${head} head (${num(values.qty)} kg)`;
     if (batch) {
       const editing = id ? state.sales.find((sale) => sale.id === id) : null;
       const editingStock =
         editing &&
         editing.kind === 'live' &&
-        editing.unit === 'head' &&
         String(editing.batchId || '') === String(batch.id) &&
         editing.species === values.species
-          ? Number(editing.qty || 0)
+          ? liveSaleHead({ unit: editing.unit, qty: editing.qty, batchId: batch.id, species: editing.species }) || 0
           : 0;
       const onHand = headForSale(batch, values.date) + editingStock;
-      if (values.qty > onHand) {
-        return `${batch.label} has ${onHand} animal${onHand === 1 ? '' : 's'} on hand, so ${values.qty} cannot be sold live.`;
+      if (head > onHand) {
+        return `${batch.label} has ${onHand} animal${onHand === 1 ? '' : 's'} on hand, so ${wanted} cannot be sold live.`;
       }
     } else {
-      const uncovered = uncoveredWholeFarmHead(values, id);
+      const uncovered = uncoveredWholeFarmHead(values, id, head);
       if (uncovered > 0) {
-        const onHand = Math.max(0, values.qty - uncovered);
-        return `${speciesOf(values.species).farm} has ${onHand} animal${onHand === 1 ? '' : 's'} on hand for a sale dated ${shortDate(values.date)}, so ${values.qty} cannot be sold live.`;
+        const onHand = Math.max(0, head - uncovered);
+        return `${speciesOf(values.species).farm} has ${onHand} animal${onHand === 1 ? '' : 's'} on hand for a sale dated ${shortDate(values.date)}, so ${wanted} cannot be sold live.`;
       }
     }
   }
@@ -1169,7 +1283,7 @@ function deleteRecord(kind, id) {
     state.feedUsage = state.feedUsage.filter((row) => row.batchId !== id);
     state.sales = state.sales.map((row) => (row.batchId === id ? { ...row, batchId: '' } : row));
   } else {
-    const listName = { delivery: 'feedDeliveries', usage: 'feedUsage', weight: 'weights', health: 'health', sale: 'sales' }[kind];
+    const listName = { delivery: 'feedDeliveries', usage: 'feedUsage', weight: 'weights', health: 'health', sale: 'sales', 'stock-take': 'stockTakes' }[kind];
     if (!listName) return;
     if (!window.confirm('Delete this record?')) return;
     state[listName] = state[listName].filter((row) => row.id !== id);
@@ -1280,6 +1394,7 @@ async function restoreBackup(file) {
       weights: Array.isArray(parsed.weights) ? parsed.weights : [],
       health: Array.isArray(parsed.health) ? parsed.health : [],
       sales: Array.isArray(parsed.sales) ? parsed.sales : [],
+      stockTakes: Array.isArray(parsed.stockTakes) ? parsed.stockTakes : [],
     };
     saveState();
     render();
@@ -1393,6 +1508,7 @@ document.addEventListener('click', (event) => {
   else if (action === 'add-feed-usage') openFeedUsageForm(batch);
   else if (action === 'add-weight') openWeightForm(batch);
   else if (action === 'add-health') openHealthForm(batch);
+  else if (action === 'add-stock-take') openStockTakeForm(batch);
   else if (action === 'add-sale') openSaleForm(batch);
   else if (action === 'close-form') closeForm();
   else if (action === 'export-backup') exportBackup();
