@@ -661,7 +661,7 @@ function viewDashboard() {
   for (const sale of state.sales) {
     const head = saleUnchargedHead(sale);
     if (head <= 0 || !within(sale.date)) continue;
-    attention.push(`<li><div><span class="tag tag-${sale.species}">${esc(speciesOf(sale.species).farm)}</span> ${num(head, 0)} ${esc(sale.unit)} uncharged on a ${num(sale.qty)} ${esc(sale.unit)} sale <span class="muted">${esc(shortDate(sale.date))}</span></div><div>${rowActions('sale', sale.id)}</div></li>`);
+    attention.push(`<li><div><span class="tag tag-${sale.species}">${esc(speciesOf(sale.species).farm)}</span> ${num(head, 0)} head uncharged on a ${num(sale.qty)} ${esc(sale.unit)} sale <span class="muted">${esc(shortDate(sale.date))}</span></div><div>${rowActions('sale', sale.id)}</div></li>`);
   }
   const owing = new Map();
   for (const sale of state.sales.filter((row) => within(row.date))) {
@@ -942,12 +942,13 @@ function fieldHtml(field, value) {
   return `<label for="${id}">${esc(field.label)}<input id="${id}" name="${field.name}" type="${field.type || 'text'}" value="${esc(current)}"${attributes ? ` ${attributes}` : ''}${list}${required} />${datalist}</label>`;
 }
 
-function openForm({ title, fields, values = {}, submitLabel = 'Save', onSubmit }) {
+function openForm({ title, fields, values = {}, submitLabel = 'Save', onSubmit, hint }) {
   const root = document.getElementById('modal-root');
   root.innerHTML = `<div class="modal-backdrop">
     <form class="modal" id="record-form">
       <h2>${esc(title)}</h2>
       <div class="fields">${fields.map((field) => fieldHtml(field, values[field.name])).join('')}</div>
+      ${hint ? '<p class="form-hint" hidden></p>' : ''}
       <p class="form-error" hidden></p>
       <div class="modal-actions">
         <button type="button" class="ghost" data-action="close-form">Cancel</button>
@@ -960,14 +961,32 @@ function openForm({ title, fields, values = {}, submitLabel = 'Save', onSubmit }
   backdrop.addEventListener('click', (event) => {
     if (event.target === backdrop) closeForm();
   });
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
+  const readValues = () => {
     const data = {};
     for (const field of fields) {
       const input = form.elements.namedItem(field.name);
       const raw = input ? input.value : '';
       data[field.name] = field.type === 'number' ? Number(raw || 0) : String(raw).trim();
     }
+    return data;
+  };
+  // Forms that pass a hint show it under the fields and keep it in step with
+  // the batch and date being chosen, so the numbers are known before saving.
+  const refreshHint = () => {
+    const note = form.querySelector('.form-hint');
+    if (!note) return;
+    const text = hint(readValues());
+    note.textContent = text || '';
+    note.hidden = !text;
+  };
+  if (hint) {
+    form.addEventListener('input', refreshHint);
+    form.addEventListener('change', refreshHint);
+    refreshHint();
+  }
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const data = readValues();
     const error = onSubmit(data);
     if (error) {
       const note = form.querySelector('.form-error');
@@ -1081,10 +1100,23 @@ function openHealthForm(batchId, record) {
   });
 }
 
+/** What the book expects on the chosen batch and date, shown above the count. */
+function stockTakeHint(values) {
+  const batch = batchById(values.batchId);
+  if (!batch || !values.date) return 'Choose a batch and a date to see the head the book expects.';
+  const head = expectedHeadAt(batch, values.date);
+  const date = shortDate(values.date);
+  if (head < 0) {
+    return `The book expects ${num(head, 0)} head on ${date}: more animals are sold than the batch has.`;
+  }
+  return `The book expects ${num(head, 0)} head on ${date}.`;
+}
+
 function openStockTakeForm(batchId) {
   openForm({
     title: 'Stock take',
     submitLabel: 'Record count',
+    hint: stockTakeHint,
     values: { date: today(), batchId: batchId || '', counted: '', reason: 'mortality' },
     fields: [
       { name: 'date', label: 'Counted on', type: 'date', required: true },

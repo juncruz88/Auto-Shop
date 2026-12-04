@@ -67,6 +67,7 @@ const guardCode = [
   'stockTakeTotals',
   'bookHeadAt',
   'expectedHeadAt',
+  'stockTakeHint',
   'headForSale',
   'averageWeightOn',
   'liveSaleHead',
@@ -102,6 +103,7 @@ const openBook = new Function(
       '  records() { return state; },',
       '  submitSale,',
       '  submitStockTake,',
+      '  stockTakeHint,',
       '  batchStats,',
       '  batchCard,',
       '  viewSales,',
@@ -553,6 +555,26 @@ describe('coopbook date guards', () => {
     );
     expect(error).toBe('Guard test batch has 5 animals on hand, so 6 head (360 kg) cannot be sold live.');
     expect(book.records().sales).toHaveLength(0);
+  });
+
+  it('shows the head the book expects before the count is saved', () => {
+    const wholeSale = {
+      id: 'sale-wf2',
+      date: '2026-06-05',
+      batchId: '',
+      species: 'pig',
+      kind: 'live',
+      qty: 2,
+      unit: 'head',
+      unitPrice: 180,
+      client: '',
+      paid: 0,
+    };
+    const book = bookWith([batch], [wholeSale]);
+
+    expect(book.stockTakeHint({ batchId: batch.id, date: '2026-06-06', counted: 2 })).toMatch(/^The book expects 3 head on /);
+    expect(book.stockTakeHint({ batchId: batch.id, date: '2026-06-04' })).toMatch(/^The book expects 5 head on /);
+    expect(book.stockTakeHint({ batchId: '', date: '2026-06-06' })).toMatch(/^Choose a batch and a date/);
   });
 
   it('expects the head left after whole-farm sales when counting', () => {
