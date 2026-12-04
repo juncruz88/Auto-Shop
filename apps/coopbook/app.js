@@ -1149,10 +1149,8 @@ function openForm({ title, fields, values = {}, submitLabel = 'Save', onSubmit, 
     const data = readValues();
     for (const field of fields) {
       const input = form.elements.namedItem(field.name);
-      if (field.when) {
-        const label = input && input.closest('label');
-        if (label) label.hidden = !fieldShown(field, data);
-      }
+      const label = input && input.closest('label');
+      if (field.when && label) label.hidden = !fieldShown(field, data);
       if (input && input.tagName === 'SELECT' && typeof field.options === 'function') {
         input.innerHTML = optionsHtml(field, data, input.value);
       }
