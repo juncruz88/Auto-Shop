@@ -3,10 +3,13 @@
  *
  * Pages and app files are fetched network-first, so the next online load after a
  * deploy picks up the new files instead of replaying an old cached app.js. The
- * cache answers when the device is offline. Caches left by older versions of this
- * app are deleted on activate.
+ * network fetch revalidates through the browser's cache, so a device that kept
+ * the old script cannot replay it. The cache answers when the device is offline.
+ * Caches left by older versions of this app are deleted on activate, and the
+ * cache name is bumped with the deploy that needs it (index.html names the same
+ * version on its app.js script, so an old cached script is never reused).
  */
-const CACHE = 'coopbook-v2';
+const CACHE = 'coopbook-v3';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (event) => {
@@ -41,7 +44,7 @@ self.addEventListener('fetch', (event) => {
 
 
   event.respondWith(
-    fetch(request)
+    fetch(request, { cache: 'no-cache' })
       .then((response) => {
         if (response.ok) {
           const copy = response.clone();

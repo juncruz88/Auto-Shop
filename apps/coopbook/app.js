@@ -1869,7 +1869,9 @@ window.addEventListener('hashchange', render);
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').catch(() => {
+    // Check sw.js itself on every load, so a deploy is noticed without a long
+    // wait, then the new worker drops the old cache and claims this page.
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {
       // Offline support is an extra; the app still works without the service worker.
     });
   });
