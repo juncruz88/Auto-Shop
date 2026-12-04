@@ -878,6 +878,23 @@ describe('coopbook sale supplying batch field', () => {
     expect(sales).toHaveLength(2);
     expect(book.supplierOptions('pig').map((row) => row.value)).toEqual(['', 'batch-2']);
   });
+
+  it('clears the batch a sale names when that batch is deleted', () => {
+    const namedSale = sale({ id: 'sale-named', batchId: batch.id, date: '2026-06-05', qty: 2 });
+    const wholeFarmSale = sale({ id: 'sale-whole', batchId: '', date: '2026-06-05', qty: 2 });
+    const book = bookWith([batch], [namedSale, wholeFarmSale]);
+
+    book.deleteRecord('batch', batch.id);
+
+    const sales = book.records().sales;
+    expect(sales.find((row) => row.id === 'sale-named').batchId).toBe('');
+    expect(sales.find((row) => row.id === 'sale-whole').batchId).toBe('');
+    // The sale stays as a whole-farm sale, so the animals it took are still
+    // recorded instead of vanishing with the batch.
+    expect(sales).toHaveLength(2);
+    expect(book.records().batches).toHaveLength(0);
+    expect(book.saleUnchargedHead(sales.find((row) => row.id === 'sale-named'))).toBe(2);
+  });
 });
 
 /*
