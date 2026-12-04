@@ -898,6 +898,50 @@ describe('coopbook sale supplying batch field', () => {
 });
 
 /*
+ * A backup file can be edited by hand or saved by an older version, so it can
+ * name a batch that is gone. Opening the book or restoring that backup drops
+ * the pick, so the sale falls back to the oldest-first split instead of
+ * pointing at a batch that no longer exists on this device.
+ */
+describe('coopbook saved supplying picks', () => {
+  const savedFor = (sales) => ({
+    version: 1,
+    farm: { name: 'Saved farm', currency: '₱' },
+    batches: [batch],
+    feedDeliveries: [],
+    feedUsage: [],
+    weights: [],
+    health: [],
+    sales,
+    stockTakes: [],
+  });
+  const sales = () => [
+    sale({ id: 'sale-dangling', batchId: '', suppliedBy: 'batch-gone', date: '2026-06-05', qty: 2 }),
+    sale({ id: 'sale-kept', batchId: '', suppliedBy: batch.id, date: '2026-06-05', qty: 1 }),
+  ];
+  const checkPicks = (book) => {
+    const rows = book.records().sales;
+    expect(rows.find((row) => row.id === 'sale-dangling').suppliedBy).toBe('');
+    expect(rows.find((row) => row.id === 'sale-kept').suppliedBy).toBe('batch-1');
+    // Both sales stay on the book; only the pick that cannot be honoured goes.
+    expect(rows).toHaveLength(2);
+  };
+
+  it('drops a pick that names a batch missing from this device', () => {
+    legacyStorage.text = JSON.stringify(savedFor(sales()));
+    const book = openBook();
+    book.load(book.loadState());
+    checkPicks(book);
+  });
+
+  it('drops a pick that names a batch missing from a restored backup', async () => {
+    const book = openBook();
+    await book.restoreBackup({ text: async () => JSON.stringify(savedFor(sales())) });
+    checkPicks(book);
+  });
+});
+
+/*
  * Books saved before the order field existed have no seq on their batches or
  * sales. Opening one, or restoring its backup, must number the rows in the
  * order they are stored, keep that order through a rename, and continue the

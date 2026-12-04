@@ -89,16 +89,17 @@ function loadState() {
     if (!raw) return base;
     const saved = JSON.parse(raw);
     if (!saved || typeof saved !== 'object') return base;
+    const batches = normalizeBatches(Array.isArray(saved.batches) ? saved.batches : []);
     return {
       ...base,
       ...saved,
       farm: { ...base.farm, ...(saved.farm || {}) },
-      batches: normalizeBatches(Array.isArray(saved.batches) ? saved.batches : []),
+      batches,
       feedDeliveries: Array.isArray(saved.feedDeliveries) ? saved.feedDeliveries : [],
       feedUsage: Array.isArray(saved.feedUsage) ? saved.feedUsage : [],
       weights: Array.isArray(saved.weights) ? saved.weights : [],
       health: Array.isArray(saved.health) ? saved.health : [],
-      sales: normalizeSales(Array.isArray(saved.sales) ? saved.sales : []),
+      sales: normalizeSales(Array.isArray(saved.sales) ? saved.sales : [], batches),
       stockTakes: Array.isArray(saved.stockTakes) ? saved.stockTakes : [],
     };
   } catch {
@@ -323,8 +324,18 @@ function normalizeBatches(batches) {
   return numberRows(batches);
 }
 
-function normalizeSales(sales) {
-  return numberRows(sales);
+/**
+ * A sale's Supplied by pick is kept only while the batch it names is in the
+ * book. A backup edited by hand or saved by an older version can name a batch
+ * that is gone, so the pick goes back to the oldest-first split on load.
+ */
+function normalizeSales(sales, batches = []) {
+  numberRows(sales);
+  const ids = new Set(batches.map((batch) => batch.id));
+  for (const sale of sales) {
+    if (sale.suppliedBy && !ids.has(sale.suppliedBy)) sale.suppliedBy = '';
+  }
+  return sales;
 }
 
 /**
@@ -1591,16 +1602,17 @@ async function restoreBackup(file) {
     }
     if (!window.confirm(`Restore ${parsed.batches.length} batch(es) from this backup? It replaces the records on this device.`)) return;
     const base = emptyState();
+    const batches = normalizeBatches(Array.isArray(parsed.batches) ? parsed.batches : []);
     state = {
       ...base,
       ...parsed,
       farm: { ...base.farm, ...(parsed.farm || {}) },
-      batches: normalizeBatches(Array.isArray(parsed.batches) ? parsed.batches : []),
+      batches,
       feedDeliveries: Array.isArray(parsed.feedDeliveries) ? parsed.feedDeliveries : [],
       feedUsage: Array.isArray(parsed.feedUsage) ? parsed.feedUsage : [],
       weights: Array.isArray(parsed.weights) ? parsed.weights : [],
       health: Array.isArray(parsed.health) ? parsed.health : [],
-      sales: normalizeSales(Array.isArray(parsed.sales) ? parsed.sales : []),
+      sales: normalizeSales(Array.isArray(parsed.sales) ? parsed.sales : [], batches),
       stockTakes: Array.isArray(parsed.stockTakes) ? parsed.stockTakes : [],
     };
     saveState();
