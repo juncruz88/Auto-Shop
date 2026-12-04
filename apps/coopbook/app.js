@@ -337,11 +337,12 @@ function normalizeBatches(batches) {
 }
 
 /**
- * Drop the records that name a batch which is not in the book: the weigh-ins,
- * health records, feed use and stock takes deleting that batch would have
- * removed, and the Supplied by pick of a sale that named it, so the sale goes
- * back to the oldest-first split. A backup edited by hand or saved by an older
- * version can name a batch that is gone. Says whether anything was repaired.
+ * Repair the book where it names a batch that is not in it, as a backup
+ * edited by hand or saved by an older version can: the weigh-ins, health
+ * records, feed use and stock takes deleting that batch would have removed go,
+ * and a sale that named it becomes a whole-farm sale, with any Supplied by
+ * pick that named it falling back to the oldest-first split. Says whether
+ * anything was repaired.
  */
 function repairBatchNames(book) {
   const ids = new Set(book.batches.map((batch) => batch.id));
@@ -353,6 +354,10 @@ function repairBatchNames(book) {
     repaired = true;
   }
   for (const sale of book.sales) {
+    if (sale.batchId && !ids.has(sale.batchId)) {
+      sale.batchId = '';
+      repaired = true;
+    }
     if (!sale.suppliedBy || ids.has(sale.suppliedBy)) continue;
     sale.suppliedBy = '';
     repaired = true;

@@ -932,7 +932,8 @@ describe('coopbook sale supplying batch field', () => {
  * A backup file can be edited by hand or saved by an older version, so it can
  * name a batch that is gone. Opening the book or restoring that backup drops
  * the records that name it (weigh-ins, health, feed use and stock takes, which
- * deleting the batch would have removed) and the Supplied by pick, so the sale
+ * deleting the batch would have removed), turns a sale that named it into a
+ * whole-farm sale, and clears the Supplied by pick that named it, so the sale
  * falls back to the oldest-first split instead of pointing at a batch that no
  * longer exists on this device.
  */
@@ -953,14 +954,18 @@ describe('coopbook saved batch names', () => {
   });
   const sales = () => [
     sale({ id: 'sale-dangling', batchId: '', suppliedBy: 'batch-gone', date: '2026-06-05', qty: 2 }),
+    sale({ id: 'sale-named-gone', batchId: 'batch-gone', suppliedBy: '', date: '2026-06-05', qty: 2 }),
     sale({ id: 'sale-kept', batchId: '', suppliedBy: batch.id, date: '2026-06-05', qty: 1 }),
   ];
   const checkPicks = (book) => {
     const rows = book.records().sales;
     expect(rows.find((row) => row.id === 'sale-dangling').suppliedBy).toBe('');
+    // A sale that named the missing batch becomes a whole-farm sale, the same
+    // way deleting that batch would have left it.
+    expect(rows.find((row) => row.id === 'sale-named-gone').batchId).toBe('');
     expect(rows.find((row) => row.id === 'sale-kept').suppliedBy).toBe('batch-1');
-    // Both sales stay on the book; only the pick that cannot be honoured goes.
-    expect(rows).toHaveLength(2);
+    // Every sale stays on the book; only the names that cannot be honoured go.
+    expect(rows).toHaveLength(3);
   };
   const checkRows = (book) => {
     const records = book.records();
@@ -969,8 +974,7 @@ describe('coopbook saved batch names', () => {
     }
   };
 
-  it('drops records and a pick that name a batch missing from this device', () => {
-    globalThis.coopbookSaves = [];
+  it('repairs records and sales that name a batch missing from this device', () => {
     legacyStorage.text = JSON.stringify(savedFor(sales()));
     const book = openBook();
     book.load(book.loadState());
@@ -978,7 +982,7 @@ describe('coopbook saved batch names', () => {
     checkPicks(book);
   });
 
-  it('writes the repaired book back only when a pick was cleared', () => {
+  it('writes the repaired book back only when something was repaired', () => {
     globalThis.coopbookWrites = [];
     legacyStorage.text = JSON.stringify(savedFor(sales()));
     const repaired = openBook();
@@ -986,8 +990,9 @@ describe('coopbook saved batch names', () => {
     expect(globalThis.coopbookWrites).toHaveLength(1);
     const written = JSON.parse(globalThis.coopbookWrites[0]);
     expect(written.sales.find((row) => row.id === 'sale-dangling').suppliedBy).toBe('');
+    expect(written.sales.find((row) => row.id === 'sale-named-gone').batchId).toBe('');
 
-    // A book whose picks all name batches in the book keeps its old save,
+    // A book whose records all name batches in the book keeps its old save,
     // even though its rows still need numbering.
     globalThis.coopbookWrites = [];
     legacyStorage.text = JSON.stringify(
@@ -1033,7 +1038,7 @@ describe('coopbook saved batch names', () => {
     }
   });
 
-  it('drops records and a pick that name a batch missing from a restored backup', async () => {
+  it('repairs records and sales that name a batch missing from a restored backup', async () => {
     const book = openBook();
     await book.restoreBackup({ text: async () => JSON.stringify(savedFor(sales())) });
     checkRows(book);
