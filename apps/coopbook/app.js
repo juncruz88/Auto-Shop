@@ -1176,15 +1176,20 @@ function batchOptions(includeEmpty = true) {
 /**
  * Batches a whole-farm live sale can name as the ones that supplied it. Only
  * the livestock group being sold is offered, oldest first, so a batch from
- * another group is never picked and then refused when the sale is saved.
+ * another group is never picked and then refused when the sale is saved. Each
+ * name carries the head it can give on the sale date, after the whole-farm head
+ * already charged to it, so the farmer can pick a batch that has enough
+ * animals; a batch started after that date shows none, as it cannot supply it.
  */
-function supplierOptions(species = '') {
+function supplierOptions(species = '', date = '') {
+  const on = date || today();
   return [
     { value: '', label: 'Oldest batches first (automatic)' },
-    ...speciesBatches(SPECIES[species] ? species : 'pig').map((batch) => ({
-      value: batch.id,
-      label: `${batch.label} — ${speciesOf(batch.species).farm}`,
-    })),
+    ...speciesBatches(SPECIES[species] ? species : 'pig').map((batch) => {
+      const unit = speciesOf(batch.species).unit === 'bird' ? 'birds' : 'head';
+      const free = String(batch.startedAt || '') > on ? 0 : headForSale(batch, on);
+      return { value: batch.id, label: `${batch.label} — ${num(free, 0)} ${unit}` };
+    }),
   ];
 }
 
@@ -1209,7 +1214,7 @@ function saleFormFields() {
       name: 'suppliedBy',
       label: 'Supplied by',
       type: 'select',
-      options: (values) => supplierOptions(values.species),
+      options: (values) => supplierOptions(values.species, values.date),
       when: suppliedByShown,
     },
     { name: 'species', label: 'Livestock group', type: 'select', options: SPECIES_KEYS.map((key) => ({ value: key, label: SPECIES[key].farm })) },

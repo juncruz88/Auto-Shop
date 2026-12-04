@@ -854,9 +854,14 @@ describe('coopbook sale supplying batch field', () => {
     const book = bookWith([batch, layers]);
     const field = suppliedByField(book);
 
-    expect(book.supplierOptions('pig').map((row) => row.value)).toEqual(['', 'batch-1']);
-    expect(book.supplierOptions('poultry').map((row) => row.value)).toEqual(['', 'batch-layers']);
-    expect(book.supplierOptions('poultry')[0].label).toBe('Oldest batches first (automatic)');
+    expect(book.supplierOptions('pig', '2026-06-05').map((row) => row.value)).toEqual(['', 'batch-1']);
+    expect(book.supplierOptions('poultry', '2026-06-05').map((row) => row.value)).toEqual([
+      '',
+      'batch-layers',
+    ]);
+    expect(book.supplierOptions('poultry', '2026-06-05')[0].label).toBe(
+      'Oldest batches first (automatic)',
+    );
     // The form's list follows the group picked, so the poultry batch is never
     // offered on a pig sale and then refused on save.
     expect(book.optionsOf(field, { species: 'poultry' }).map((row) => row.value)).toEqual([
@@ -871,6 +876,33 @@ describe('coopbook sale supplying batch field', () => {
     expect(book.optionsHtml(field, { species: 'pig' }, 'batch-1')).toContain(
       '<option value="batch-1" selected>',
     );
+  });
+
+  it('shows the head each batch can give on the sale date', () => {
+    const second = { ...batch, id: 'batch-2', label: 'Second batch' };
+    const layers = { ...batch, id: 'batch-layers', species: 'poultry', label: 'Layers' };
+    const earlier = sale({ id: 'sale-earlier', batchId: '', date: '2026-06-02', qty: 3 });
+    const book = bookWith([batch, second, layers], [earlier]);
+    const labels = (species, date) => book.supplierOptions(species, date).map((row) => row.label);
+
+    // The earlier whole-farm sale already charged three head to the oldest
+    // batch, so it can give the other two on the sale date; the second batch
+    // has given nothing. The bird count is named as birds.
+    expect(labels('pig', '2026-06-05')).toEqual([
+      'Oldest batches first (automatic)',
+      'Guard test batch — 2 head',
+      'Second batch — 5 head',
+    ]);
+    expect(labels('poultry', '2026-06-05')).toEqual([
+      'Oldest batches first (automatic)',
+      'Layers — 5 birds',
+    ]);
+    // A batch started after the sale cannot supply it, so it shows no head.
+    expect(labels('pig', '2026-05-31')).toEqual([
+      'Oldest batches first (automatic)',
+      'Guard test batch — 0 head',
+      'Second batch — 0 head',
+    ]);
   });
 
   it('clears the pick when the batch that supplied a whole-farm sale is deleted', () => {
