@@ -72,7 +72,7 @@ const guardCode = [
   'nextBatchSeq',
   'normalizeBatches',
   'normalizeSales',
-  'dropMissingSuppliers',
+  'repairBatchNames',
   'saveState',
   'stockTakeHint',
   'headForSale',
@@ -119,6 +119,7 @@ const guardCode = [
 const legacyStorage = { text: null };
 globalThis.coopbookWrites = [];
 globalThis.coopbookAlerts = [];
+globalThis.coopbookConfirms = [];
 globalThis.coopbookStorageFull = false;
 globalThis.coopbookLegacyStorage = {
   getItem: () => legacyStorage.text,
@@ -128,7 +129,10 @@ globalThis.coopbookLegacyStorage = {
   },
 };
 globalThis.coopbookWindow = {
-  confirm: () => true,
+  confirm: (message) => {
+    globalThis.coopbookConfirms.push(message);
+    return true;
+  },
   alert: (message) => globalThis.coopbookAlerts.push(message),
 };
 
@@ -902,25 +906,50 @@ describe('coopbook sale supplying batch field', () => {
     expect(book.records().batches).toHaveLength(0);
     expect(book.saleUnchargedHead(sales.find((row) => row.id === 'sale-named'))).toBe(2);
   });
+
+  it('warns which sales a deleted batch names or supplied before confirming', () => {
+    const named = sale({ id: 'sale-named', batchId: batch.id, date: '2026-06-05', qty: 1 });
+    const supplied = [
+      sale({ id: 'sale-supplied-1', batchId: '', suppliedBy: batch.id, date: '2026-06-05', qty: 1 }),
+      sale({ id: 'sale-supplied-2', batchId: '', suppliedBy: batch.id, date: '2026-06-05', qty: 1 }),
+    ];
+    globalThis.coopbookConfirms = [];
+    bookWith([batch], [named, ...supplied]).deleteRecord('batch', batch.id);
+
+    expect(globalThis.coopbookConfirms).toEqual([
+      'Delete Guard test batch? Its weigh-ins, health records and feed use are removed. 1 sale naming it stays on the book as a whole-farm sale, and 2 sales it supplied go back to the oldest batches.',
+    ]);
+    // A batch no sale touches says nothing about sales.
+    globalThis.coopbookConfirms = [];
+    bookWith([batch], []).deleteRecord('batch', batch.id);
+    expect(globalThis.coopbookConfirms).toEqual([
+      'Delete Guard test batch? Its weigh-ins, health records and feed use are removed.',
+    ]);
+  });
 });
 
 /*
  * A backup file can be edited by hand or saved by an older version, so it can
  * name a batch that is gone. Opening the book or restoring that backup drops
- * the pick, so the sale falls back to the oldest-first split instead of
- * pointing at a batch that no longer exists on this device.
+ * the records that name it (weigh-ins, health, feed use and stock takes, which
+ * deleting the batch would have removed) and the Supplied by pick, so the sale
+ * falls back to the oldest-first split instead of pointing at a batch that no
+ * longer exists on this device.
  */
-describe('coopbook saved supplying picks', () => {
-  const savedFor = (sales) => ({
+describe('coopbook saved batch names', () => {
+  // Each list holds a row naming the missing batch first and one naming the
+  // batch in the book, so dropping the wrong row or the whole list is caught;
+  // `batchIds` narrows the book to the batches still in it.
+  const savedFor = (sales, batchIds = ['batch-gone', batch.id]) => ({
     version: 1,
     farm: { name: 'Saved farm', currency: '₱' },
     batches: [batch],
     feedDeliveries: [],
-    feedUsage: [],
-    weights: [],
-    health: [],
+    feedUsage: batchIds.map((batchId) => ({ id: 'usage-1', batchId, date: '2026-06-02', feedName: 'Hog grower', qty: 10 })),
+    weights: batchIds.map((batchId) => ({ id: 'weight-1', batchId, date: '2026-06-02', count: 5, avgKg: 40 })),
+    health: batchIds.map((batchId) => ({ id: 'health-1', batchId, date: '2026-06-02', kind: 'vaccination', detail: '', count: 5, cost: 100 })),
     sales,
-    stockTakes: [],
+    stockTakes: batchIds.map((batchId) => ({ id: 'take-1', batchId, date: '2026-06-02', counted: 4, reason: 'loss', bookHead: 4, delta: 0 })),
   });
   const sales = () => [
     sale({ id: 'sale-dangling', batchId: '', suppliedBy: 'batch-gone', date: '2026-06-05', qty: 2 }),
@@ -933,12 +962,19 @@ describe('coopbook saved supplying picks', () => {
     // Both sales stay on the book; only the pick that cannot be honoured goes.
     expect(rows).toHaveLength(2);
   };
+  const checkRows = (book) => {
+    const records = book.records();
+    for (const list of ['weights', 'health', 'feedUsage', 'stockTakes']) {
+      expect(records[list].map((row) => row.batchId)).toEqual([batch.id]);
+    }
+  };
 
-  it('drops a pick that names a batch missing from this device', () => {
+  it('drops records and a pick that name a batch missing from this device', () => {
     globalThis.coopbookSaves = [];
     legacyStorage.text = JSON.stringify(savedFor(sales()));
     const book = openBook();
     book.load(book.loadState());
+    checkRows(book);
     checkPicks(book);
   });
 
@@ -955,7 +991,9 @@ describe('coopbook saved supplying picks', () => {
     // even though its rows still need numbering.
     globalThis.coopbookWrites = [];
     legacyStorage.text = JSON.stringify(
-      savedFor([sale({ id: 'sale-kept', batchId: '', suppliedBy: batch.id, date: '2026-06-05' })]),
+      savedFor([sale({ id: 'sale-kept', batchId: '', suppliedBy: batch.id, date: '2026-06-05' })], [
+        batch.id,
+      ]),
     );
     const clean = openBook();
     clean.load(clean.loadState());
@@ -995,9 +1033,10 @@ describe('coopbook saved supplying picks', () => {
     }
   });
 
-  it('drops a pick that names a batch missing from a restored backup', async () => {
+  it('drops records and a pick that name a batch missing from a restored backup', async () => {
     const book = openBook();
     await book.restoreBackup({ text: async () => JSON.stringify(savedFor(sales())) });
+    checkRows(book);
     checkPicks(book);
   });
 });

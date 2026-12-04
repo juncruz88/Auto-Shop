@@ -91,10 +91,6 @@ function loadState() {
     if (!saved || typeof saved !== 'object') return base;
     const batches = normalizeBatches(Array.isArray(saved.batches) ? saved.batches : []);
     const sales = Array.isArray(saved.sales) ? saved.sales : [];
-    // A pick that names a batch this device no longer has is cleared here, and
-    // the repaired book is written back quietly, so the device stops keeping a
-    // pick it cannot honour. A book that only needed row numbers is not saved.
-    const repaired = dropMissingSuppliers(sales, batches);
     const book = {
       ...base,
       ...saved,
@@ -107,7 +103,10 @@ function loadState() {
       sales: normalizeSales(sales),
       stockTakes: Array.isArray(saved.stockTakes) ? saved.stockTakes : [],
     };
-    if (repaired) saveState(book, true);
+    // A record that names a batch this device no longer has is dropped, the
+    // same rows deleting the batch would have removed, and the repaired book is
+    // written back quietly. A book that only needed row numbers is not saved.
+    if (repairBatchNames(book)) saveState(book, true);
     return book;
   } catch {
     return base;
@@ -338,20 +337,27 @@ function normalizeBatches(batches) {
 }
 
 /**
- * Clear the Supplied by pick of every sale that names a batch which is not in
- * the book, so the sale goes back to the oldest-first split. Says whether any
- * pick was cleared, so the caller knows the book was repaired. A backup edited
- * by hand or saved by an older version can name a batch that is gone.
+ * Drop the records that name a batch which is not in the book: the weigh-ins,
+ * health records, feed use and stock takes deleting that batch would have
+ * removed, and the Supplied by pick of a sale that named it, so the sale goes
+ * back to the oldest-first split. A backup edited by hand or saved by an older
+ * version can name a batch that is gone. Says whether anything was repaired.
  */
-function dropMissingSuppliers(sales, batches) {
-  const ids = new Set(batches.map((batch) => batch.id));
-  let dropped = false;
-  for (const sale of sales) {
+function repairBatchNames(book) {
+  const ids = new Set(book.batches.map((batch) => batch.id));
+  let repaired = false;
+  for (const rows of [book.weights, book.health, book.feedUsage, book.stockTakes]) {
+    const kept = rows.filter((row) => ids.has(row.batchId));
+    if (kept.length === rows.length) continue;
+    rows.splice(0, rows.length, ...kept);
+    repaired = true;
+  }
+  for (const sale of book.sales) {
     if (!sale.suppliedBy || ids.has(sale.suppliedBy)) continue;
     sale.suppliedBy = '';
-    dropped = true;
+    repaired = true;
   }
-    return dropped;
+  return repaired;
 }
 
 function normalizeSales(sales) {
@@ -1505,7 +1511,24 @@ function deleteRecord(kind, id) {
   if (kind === 'batch') {
     const batch = batchById(id);
     if (!batch) return;
-    if (!window.confirm(`Delete ${batch.label}? Its weigh-ins, health records and feed use are removed. Its sales stay as whole-farm sales.`)) return;
+    // The farmer sees what the delete does to the sales before confirming: the
+    // sales that name it stay as whole-farm sales, and the sales it supplied
+    // go back to the oldest batches.
+    const named = state.sales.filter((sale) => sale.batchId === id).length;
+    const supplied = state.sales.filter((sale) => sale.suppliedBy === id).length;
+    const consequence = [];
+    if (named) {
+      consequence.push(
+        `${named} sale${named === 1 ? '' : 's'} naming it stay${named === 1 ? 's' : ''} on the book as ${named === 1 ? 'a whole-farm sale' : 'whole-farm sales'}`,
+      );
+    }
+    if (supplied) {
+      consequence.push(
+        `${supplied} sale${supplied === 1 ? ' it supplied goes' : 's it supplied go'} back to the oldest batches`,
+      );
+    }
+    const salesNote = consequence.length ? ` ${consequence.join(', and ')}.` : '';
+    if (!window.confirm(`Delete ${batch.label}? Its weigh-ins, health records and feed use are removed.${salesNote}`)) return;
     state.batches = state.batches.filter((row) => row.id !== id);
     state.weights = state.weights.filter((row) => row.batchId !== id);
     state.health = state.health.filter((row) => row.batchId !== id);
@@ -1624,7 +1647,6 @@ async function restoreBackup(file) {
     const base = emptyState();
     const batches = normalizeBatches(Array.isArray(parsed.batches) ? parsed.batches : []);
     const sales = Array.isArray(parsed.sales) ? parsed.sales : [];
-    dropMissingSuppliers(sales, batches);
     state = {
       ...base,
       ...parsed,
@@ -1637,6 +1659,7 @@ async function restoreBackup(file) {
       sales: normalizeSales(sales),
       stockTakes: Array.isArray(parsed.stockTakes) ? parsed.stockTakes : [],
     };
+    repairBatchNames(state);
     saveState();
     render();
   } catch (error) {
