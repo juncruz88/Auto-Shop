@@ -47,6 +47,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Key the browser cache on the Playwright version and the lockfile, so a
+      # version bump or a dependency change starts from a fresh download.
       - name: Read the Playwright version
         id: playwright-version
         run: echo "version=$(npx playwright --version)" >> "$GITHUB_OUTPUT"
