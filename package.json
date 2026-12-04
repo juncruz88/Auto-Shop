@@ -13,6 +13,7 @@
     "preview": "vite preview",
     "build:single": "node scripts/build-single-file.mjs",
     "build:apk": "bash scripts/build-apk.sh",
+    "check:download-version": "node scripts/check-download-version.mjs",
     "deploy:sites": "node scripts/deploy-sites.mjs",
     "deploy:verify": "node scripts/deploy-sites.mjs --verify",
     "prepare:manongtom": "node scripts/prepare-manong-tom-pwa.mjs",
