@@ -224,4 +224,26 @@ describe('coopbook date guards', () => {
     expect(book.submitSale(sale({ batchId: batch.id, date: batch.startedAt, qty: 3 }), '')).toBeNull();
     expect(book.batchStats(book.records().batches[0])).toMatchObject({ head: 0, sold: 3, deaths: 2 });
   });
+
+  it('counts a death recorded after a sale against a back-dated sale', () => {
+    const death = {
+      id: 'death-2',
+      date: '2026-06-10',
+      batchId: batch.id,
+      kind: 'mortality',
+      detail: '',
+      count: 2,
+      cost: 0,
+    };
+    const book = bookWith([batch], [], [death]);
+
+    // The death is nine days after the sale date, but the batch still lost those
+    // animals, so a sale dated before it cannot take more than the head left.
+    const error = book.submitSale(sale({ batchId: batch.id, date: batch.startedAt, qty: 4 }), '');
+    expect(error).toBe('Guard test batch has 3 animals on hand, so 4 cannot be sold live.');
+    expect(book.records().sales).toHaveLength(0);
+
+    expect(book.submitSale(sale({ batchId: batch.id, date: batch.startedAt, qty: 3 }), '')).toBeNull();
+    expect(book.batchStats(book.records().batches[0])).toMatchObject({ head: 0, sold: 3, deaths: 2 });
+  });
 });
