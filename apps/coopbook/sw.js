@@ -5,9 +5,9 @@
  * deploy picks up the new files instead of replaying an old cached app.js. The
  * network fetch revalidates through the browser's cache, so a device that kept
  * the old script cannot replay it. The cache answers when the device is offline.
- * Caches left by older versions of this app are deleted on activate, and the
- * cache name is bumped with the deploy that needs it (index.html names the same
- * version on its app.js script, so an old cached script is never reused).
+ * Caches left by older versions of this app are deleted on activate. The cache
+ * name is bumped with the deploy that needs it; the script URL stays
+ * unversioned, so there is no second version to keep in step.
  */
 const CACHE = 'coopbook-v3';
 const SHELL = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest', './icon.svg'];
