@@ -32,11 +32,11 @@ jobs:
 
   tracked-download-version:
     name: Tracked APK version
-    # Pull requests are skipped because the open PRs still carry 1.0.16. A tag
-    # push happens before the APK built from that tag can be committed, so only
-    # branch pushes are checked: every hand-set version must match the newest
-    # v* tag before it can reach the default branch.
-    if: github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/')
+    # Pull requests run with --allow-older: the older open PRs carry 1.0.16 while
+    # the newest tag is 1.0.17, so an older APK passes but a hand-set version
+    # newer than the newest tag fails. Tag pushes are skipped because a tag lands
+    # before the APK built from it can be committed.
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -51,7 +51,27 @@ jobs:
           node-version-file: .nvmrc
 
       - name: Check tracked APK version against the newest v* tag
-        run: node scripts/check-download-version.mjs
+        run: node scripts/check-download-version.mjs ${{ github.event_name == 'pull_request' && '--allow-older' || '' }}
+
+  release-tag-annotated:
+    name: Newest release tag is annotated
+    # Runs on tag pushes too: a lightweight tag fails on the push that creates it,
+    # not only after the APK built from it has been committed.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          # Annotation can only be checked when the tag refs are present.
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check the newest v* tag is annotated
+        run: node scripts/check-release-tag-annotated.mjs
 
   manong-taxi-staging-dry-run:
     name: Manong Tom Taxi Stage 2-4 staging dry run
@@ -198,7 +218,8 @@ jobs:
   release:
     name: Publish GitHub Release
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [build, apk]
+    # A lightweight tag fails the annotation check, so it cannot publish.
+    needs: [build, apk, release-tag-annotated]
     runs-on: ubuntu-latest
     permissions:
       contents: write
