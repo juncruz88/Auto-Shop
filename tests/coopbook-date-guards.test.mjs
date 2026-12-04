@@ -62,7 +62,8 @@ const guardCode = [
   'viewDashboard',
   'mortalityCount',
   'liveHeadSold',
-  'stockHead',
+  'stockHeadAt',
+  'headForSale',
   'speciesBatches',
   'allocateWholeFarmSales',
   'wholeFarmAllocation',
@@ -239,15 +240,15 @@ describe('coopbook date guards', () => {
 
     expect(book.batchStats(book.records().batches[0])).toMatchObject({ head: 3, deaths: 2, sold: 0 });
 
-    const error = book.submitSale(sale({ batchId: batch.id, date: batch.startedAt, qty: 4 }), '');
+    const error = book.submitSale(sale({ batchId: batch.id, date: '2026-06-05', qty: 4 }), '');
     expect(error).toBe('Guard test batch has 3 animals on hand, so 4 cannot be sold live.');
     expect(book.records().sales).toHaveLength(0);
 
-    expect(book.submitSale(sale({ batchId: batch.id, date: batch.startedAt, qty: 3 }), '')).toBeNull();
+    expect(book.submitSale(sale({ batchId: batch.id, date: '2026-06-05', qty: 3 }), '')).toBeNull();
     expect(book.batchStats(book.records().batches[0])).toMatchObject({ head: 0, sold: 3, deaths: 2 });
   });
 
-  it('counts a death recorded after a sale against a back-dated sale', () => {
+  it('lets a named-batch sale take the head that died after it', () => {
     const death = {
       id: 'death-2',
       date: '2026-06-10',
@@ -259,14 +260,16 @@ describe('coopbook date guards', () => {
     };
     const book = bookWith([batch], [], [death]);
 
-    // The death is nine days after the sale date, but the batch still lost those
-    // animals, so a sale dated before it cannot take more than the head left.
-    const error = book.submitSale(sale({ batchId: batch.id, date: batch.startedAt, qty: 4 }), '');
-    expect(error).toBe('Guard test batch has 3 animals on hand, so 4 cannot be sold live.');
-    expect(book.records().sales).toHaveLength(0);
-
-    expect(book.submitSale(sale({ batchId: batch.id, date: batch.startedAt, qty: 3 }), '')).toBeNull();
-    expect(book.batchStats(book.records().batches[0])).toMatchObject({ head: 0, sold: 3, deaths: 2 });
+    // The two deaths are dated nine days after the sale, so at the sale date the
+    // batch still had all five head and the sale takes them.
+    expect(book.submitSale(sale({ batchId: batch.id, date: batch.startedAt, qty: 5 }), '')).toBeNull();
+    expect(book.records().sales).toHaveLength(1);
+    expect(book.batchStats(book.records().batches[0])).toMatchObject({
+      sold: 5,
+      deaths: 2,
+      head: 0,
+      overSold: 2,
+    });
   });
 
   it('shows a batch that a late death pushed past zero head', () => {
@@ -300,10 +303,10 @@ describe('coopbook date guards', () => {
     expect(book.batchCard(book.records().batches[0])).toContain('Over by 2 head');
   });
 
-  it('shows the head a whole-farm sale could not get from a batch', () => {
+  it('shows the head a whole-farm sale could not get when the deaths came first', () => {
     const saved = {
       id: 'sale-2',
-      date: batch.startedAt,
+      date: '2026-06-05',
       batchId: '',
       species: 'pig',
       kind: 'live',
@@ -315,6 +318,37 @@ describe('coopbook date guards', () => {
     };
     const death = {
       id: 'death-4',
+      date: '2026-06-01',
+      batchId: batch.id,
+      kind: 'mortality',
+      detail: '',
+      count: 2,
+      cost: 0,
+    };
+    const book = bookWith([batch], [saved], [death]);
+
+    // The deaths predate the sale, so only three head were left for it and two of
+    // the five sold on the whole farm are not charged to the batch.
+    expect(book.batchStats(book.records().batches[0])).toMatchObject({ head: 0, sold: 3, deaths: 2 });
+    expect(book.saleUnchargedHead(book.records().sales[0])).toBe(2);
+    expect(book.viewSales()).toContain('2 head uncharged');
+  });
+
+  it('charges a whole-farm sale in full when the deaths came after it', () => {
+    const saved = {
+      id: 'sale-3',
+      date: batch.startedAt,
+      batchId: '',
+      species: 'pig',
+      kind: 'live',
+      qty: 5,
+      unit: 'head',
+      unitPrice: 180,
+      client: '',
+      paid: 0,
+    };
+    const death = {
+      id: 'death-5',
       date: '2026-06-10',
       batchId: batch.id,
       kind: 'mortality',
@@ -324,11 +358,11 @@ describe('coopbook date guards', () => {
     };
     const book = bookWith([batch], [saved], [death]);
 
-    // The late death leaves only three head for the sale dated before it, so two
-    // of the five sold on the whole farm are not charged to the batch.
-    expect(book.batchStats(book.records().batches[0])).toMatchObject({ head: 0, sold: 3, deaths: 2 });
-    expect(book.saleUnchargedHead(book.records().sales[0])).toBe(2);
-    expect(book.viewSales()).toContain('2 head uncharged');
+    // The batch had all five head on the sale date, so the sale is charged in full
+    // and nothing is left uncharged; the later deaths show up as over-sold instead.
+    expect(book.saleUnchargedHead(book.records().sales[0])).toBe(0);
+    expect(book.batchStats(book.records().batches[0])).toMatchObject({ sold: 5, head: 0, overSold: 2 });
+    expect(book.viewSales()).not.toContain('uncharged');
   });
 
   it('lists the over-sold batch, uncharged sale and unpaid client on the dashboard', () => {
@@ -339,7 +373,7 @@ describe('coopbook date guards', () => {
     };
     const started = daysAgo(20);
     const soldOn = daysAgo(10);
-    const diedOn = daysAgo(5);
+    const diedOn = daysAgo(15);
     const oversold = { ...batch, id: 'batch-over', label: 'Over-sold batch', startedAt: started };
     const lateDeath = { ...batch, id: 'batch-late', label: 'Late death batch', startedAt: started };
     const namedSale = {

@@ -200,9 +200,25 @@ function liveHeadSold(batchId) {
     .reduce((total, sale) => total + Number(sale.qty || 0), 0);
 }
 
-// Head a batch has before whole-farm sales are charged to it.
-function stockHead(batch) {
-  return Math.max(0, Number(batch.count || 0) - mortalityCount(batch.id) - liveHeadSold(batch.id));
+// Head a batch has for a sale dated `date`: only the deaths and named live
+// sales recorded on or before that date come off, so a death written later
+// cannot take animals away from a sale that predates it.
+function stockHeadAt(batch, date) {
+  const upTo = (row) => String(row.date || '') <= String(date || '');
+  const deaths = state.health
+    .filter((event) => event.batchId === batch.id && event.kind === 'mortality' && upTo(event))
+    .reduce((total, event) => total + Number(event.count || 0), 0);
+  const sold = state.sales
+    .filter((sale) => sale.batchId === batch.id && sale.kind === 'live' && sale.unit === 'head' && upTo(sale))
+    .reduce((total, sale) => total + Number(sale.qty || 0), 0);
+  return Math.max(0, Number(batch.count || 0) - deaths - sold);
+}
+
+/** Head a batch can give a sale dated `date`, after whole-farm head charged by then. */
+function headForSale(batch, date) {
+  const upTo = (row) => String(row.date || '') <= String(date || '');
+  const charged = allocateWholeFarmSales(state.sales.filter(upTo)).byBatch.get(batch.id) || 0;
+  return Math.max(0, stockHeadAt(batch, date) - charged);
 }
 
 function speciesBatches(key) {
@@ -217,8 +233,9 @@ function speciesBatches(key) {
  * A live head sale with no batch still takes animals off the farm, so it is
  * charged to the oldest batches of the species it was sold as, and the head
  * those batches report goes down. A batch cannot supply a sale dated before it
- * started, so those sales skip it; anything that fits nowhere is left over and
- * reported in `uncharged`.
+ * started, and only the head it had on the sale date counts, so a death or a
+ * sale written later cannot take from a sale that predates it; anything that
+ * fits nowhere is left over and reported in `uncharged`.
  */
 function allocateWholeFarmSales(sales) {
   const byBatch = new Map();
@@ -226,7 +243,7 @@ function allocateWholeFarmSales(sales) {
   const bySale = new Map();
   for (const key of SPECIES_KEYS) {
     const batches = speciesBatches(key);
-    const room = new Map(batches.map((batch) => [batch.id, stockHead(batch)]));
+    const used = new Map();
     const pending = sales
       .filter(
         (sale) =>
@@ -240,14 +257,15 @@ function allocateWholeFarmSales(sales) {
       );
     let left = 0;
     for (const sale of pending) {
+      const date = String(sale.date || '');
       let need = Number(sale.qty || 0);
       for (const batch of batches) {
         if (need <= 0) break;
-        if (String(batch.startedAt || '') > String(sale.date || '')) continue;
-        const free = room.get(batch.id) || 0;
+        if (String(batch.startedAt || '') > date) continue;
+        const free = Math.max(0, stockHeadAt(batch, date) - (used.get(batch.id) || 0));
         if (free <= 0) continue;
         const take = Math.min(need, free);
-        room.set(batch.id, free - take);
+        used.set(batch.id, (used.get(batch.id) || 0) + take);
         byBatch.set(batch.id, (byBatch.get(batch.id) || 0) + take);
         need -= take;
       }
@@ -1114,7 +1132,7 @@ function submitSale(values, id) {
         editing.species === values.species
           ? Number(editing.qty || 0)
           : 0;
-      const onHand = batchStats(batch).head + editingStock;
+      const onHand = headForSale(batch, values.date) + editingStock;
       if (values.qty > onHand) {
         return `${batch.label} has ${onHand} animal${onHand === 1 ? '' : 's'} on hand, so ${values.qty} cannot be sold live.`;
       }
