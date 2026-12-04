@@ -954,6 +954,42 @@ describe('coopbook sale supplying batch field', () => {
     );
   });
 
+  it('counts the sale being edited as free beside each batch', () => {
+    const second = { ...batch, id: 'batch-2', label: 'Second batch' };
+    const picked = sale({ id: 'sale-picked', batchId: '', suppliedBy: 'batch-2', date: '2026-06-05', qty: 2 });
+    const book = bookWith([batch, second], [picked]);
+    const labels = (id) =>
+      book.supplierOptions('pig', '2026-06-05', id).map((row) => row.label);
+
+    // A new sale sees the saved pick already short by the two head it took;
+    // the sale being edited leaves its own animals with the picked batch.
+    expect(labels('')).toEqual([
+      'Oldest batches first (automatic)',
+      'Guard test batch — 5 head',
+      'Second batch — 3 head',
+    ]);
+    expect(labels('sale-picked')).toEqual([
+      'Oldest batches first (automatic)',
+      'Guard test batch — 5 head',
+      'Second batch — 5 head',
+    ]);
+    // The split note already treats the sale being edited as free, so it
+    // agrees with the labels: five from the pick and one oldest head.
+    const values = {
+      date: '2026-06-05',
+      batchId: '',
+      species: 'pig',
+      kind: 'live',
+      qty: 6,
+      unit: 'head',
+      unitPrice: 100,
+      suppliedBy: 'batch-2',
+    };
+    expect(book.saleSupplyHint(values, 'sale-picked')).toBe(
+      'Second batch gives 5 head, and 1 head still comes from the oldest batches.',
+    );
+  });
+
   it('clears the pick when the batch that supplied a whole-farm sale is deleted', () => {
     const second = { ...batch, id: 'batch-2', label: 'Second batch' };
     const pickedSale = sale({ id: 'sale-picked', batchId: '', suppliedBy: batch.id, date: '2026-06-05', qty: 2 });

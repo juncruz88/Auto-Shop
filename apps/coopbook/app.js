@@ -1223,15 +1223,26 @@ function batchOptions(includeEmpty = true) {
  * another group is never picked and then refused when the sale is saved. Each
  * name carries the head it can give on the sale date, after the whole-farm head
  * already charged to it, so the farmer can pick a batch that has enough
- * animals; a batch started after that date shows none, as it cannot supply it.
+ * animals; a batch started after that date shows none, as it cannot supply it,
+ * and the sale being edited does not count against itself.
  */
-function supplierOptions(species = '', date = '') {
+function supplierOptions(species = '', date = '', id = '') {
   const on = date || today();
+  // The whole-farm head already charged is worked out once for every label,
+  // not reallocated per batch, and the sale being edited is left out so its
+  // own animals still count as free, the way the split note reads it.
+  const upTo = (sale) => String(sale.date || '') <= String(on);
+  const charged = allocateWholeFarmSales(
+    state.sales.filter((sale) => upTo(sale) && sale.id !== id),
+  ).byBatch;
   return [
     { value: '', label: 'Oldest batches first (automatic)' },
     ...speciesBatches(SPECIES[species] ? species : 'pig').map((batch) => {
       const unit = speciesOf(batch.species).unit === 'bird' ? 'birds' : 'head';
-      const free = String(batch.startedAt || '') > on ? 0 : headForSale(batch, on);
+      const free =
+        String(batch.startedAt || '') > on
+          ? 0
+          : Math.max(0, bookHeadAt(batch, on) - (charged.get(batch.id) || 0));
       return { value: batch.id, label: `${batch.label} — ${num(free, 0)} ${unit}` };
     }),
   ];
@@ -1258,7 +1269,7 @@ function saleFormFields(id = '') {
       name: 'suppliedBy',
       label: 'Supplied by',
       type: 'select',
-      options: (values) => supplierOptions(values.species, values.date),
+      options: (values) => supplierOptions(values.species, values.date, id),
       when: suppliedByShown,
       hint: (values) => saleSupplyHint(values, id),
     },
