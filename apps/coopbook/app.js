@@ -90,7 +90,12 @@ function loadState() {
     const saved = JSON.parse(raw);
     if (!saved || typeof saved !== 'object') return base;
     const batches = normalizeBatches(Array.isArray(saved.batches) ? saved.batches : []);
-    return {
+    const sales = Array.isArray(saved.sales) ? saved.sales : [];
+    // A pick that names a batch this device no longer has is dropped here, and
+    // the repaired book is written back, so the device stops keeping a pick it
+    // cannot honour. A book that only needed row numbers is left as it was.
+    const repaired = dropMissingSuppliers(sales, batches) > 0;
+    const book = {
       ...base,
       ...saved,
       farm: { ...base.farm, ...(saved.farm || {}) },
@@ -99,17 +104,19 @@ function loadState() {
       feedUsage: Array.isArray(saved.feedUsage) ? saved.feedUsage : [],
       weights: Array.isArray(saved.weights) ? saved.weights : [],
       health: Array.isArray(saved.health) ? saved.health : [],
-      sales: normalizeSales(Array.isArray(saved.sales) ? saved.sales : [], batches),
+      sales: normalizeSales(sales, batches),
       stockTakes: Array.isArray(saved.stockTakes) ? saved.stockTakes : [],
     };
+    if (repaired) saveState(book);
+    return book;
   } catch {
     return base;
   }
 }
 
-function saveState() {
+function saveState(book = state) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(book));
   } catch (error) {
     window.alert(`Records could not be saved on this device: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -325,16 +332,30 @@ function normalizeBatches(batches) {
 }
 
 /**
+ * Clear the Supplied by pick of every sale that names a batch which is not in
+ * the book, so the sale goes back to the oldest-first split. Returns how many
+ * picks were cleared, so a caller can tell whether the book needed repairing.
+ */
+function dropMissingSuppliers(sales, batches) {
+  const ids = new Set(batches.map((batch) => batch.id));
+  let dropped = 0;
+  for (const sale of sales) {
+    if (sale.suppliedBy && !ids.has(sale.suppliedBy)) {
+      sale.suppliedBy = '';
+      dropped += 1;
+    }
+  }
+  return dropped;
+}
+
+/**
  * A sale's Supplied by pick is kept only while the batch it names is in the
  * book. A backup edited by hand or saved by an older version can name a batch
  * that is gone, so the pick goes back to the oldest-first split on load.
  */
 function normalizeSales(sales, batches = []) {
   numberRows(sales);
-  const ids = new Set(batches.map((batch) => batch.id));
-  for (const sale of sales) {
-    if (sale.suppliedBy && !ids.has(sale.suppliedBy)) sale.suppliedBy = '';
-  }
+  dropMissingSuppliers(sales, batches);
   return sales;
 }
 

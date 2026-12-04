@@ -72,6 +72,7 @@ const guardCode = [
   'nextBatchSeq',
   'normalizeBatches',
   'normalizeSales',
+  'dropMissingSuppliers',
   'stockTakeHint',
   'headForSale',
   'averageWeightOn',
@@ -115,6 +116,7 @@ const guardCode = [
  * stubs stand in for the browser so the numbering can be tested without a page.
  */
 const legacyStorage = { text: null };
+globalThis.coopbookSaves = [];
 globalThis.coopbookLegacyStorage = {
   getItem: () => legacyStorage.text,
   setItem: () => {},
@@ -127,7 +129,7 @@ globalThis.coopbookWindow = {
 const openBook = new Function(
   [
     'let state = null;',
-    'function saveState() {}',
+    'function saveState(book = state) { globalThis.coopbookSaves.push(book); }',
     'function render() {}',
     'const localStorage = globalThis.coopbookLegacyStorage;',
     'const window = globalThis.coopbookWindow;',
@@ -928,10 +930,33 @@ describe('coopbook saved supplying picks', () => {
   };
 
   it('drops a pick that names a batch missing from this device', () => {
+    globalThis.coopbookSaves = [];
     legacyStorage.text = JSON.stringify(savedFor(sales()));
     const book = openBook();
     book.load(book.loadState());
     checkPicks(book);
+  });
+
+  it('writes the repaired book back only when a pick was cleared', () => {
+    globalThis.coopbookSaves = [];
+    legacyStorage.text = JSON.stringify(savedFor(sales()));
+    const repaired = openBook();
+    repaired.load(repaired.loadState());
+    expect(globalThis.coopbookSaves).toHaveLength(1);
+    expect(
+      globalThis.coopbookSaves[0].sales.find((row) => row.id === 'sale-dangling').suppliedBy,
+    ).toBe('');
+
+    // A book whose picks all name batches in the book keeps its old save,
+    // even though its rows still need numbering.
+    globalThis.coopbookSaves = [];
+    legacyStorage.text = JSON.stringify(
+      savedFor([sale({ id: 'sale-kept', batchId: '', suppliedBy: batch.id, date: '2026-06-05' })]),
+    );
+    const clean = openBook();
+    clean.load(clean.loadState());
+    expect(clean.records().sales[0].suppliedBy).toBe('batch-1');
+    expect(globalThis.coopbookSaves).toHaveLength(0);
   });
 
   it('drops a pick that names a batch missing from a restored backup', async () => {
