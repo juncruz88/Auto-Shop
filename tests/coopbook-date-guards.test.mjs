@@ -74,6 +74,7 @@ const openBook = new Function(
       '  load(records) { state = records; },',
       '  records() { return state; },',
       '  submitSale,',
+      '  batchStats,',
       '};',
     ].join('\n'),
   ].join('\n\n'),
@@ -154,6 +155,31 @@ describe('coopbook date guards', () => {
     const error = book.submitSale(sale({ batchId: '', date: batch.startedAt }), '');
 
     expect(error).toBeNull();
+    expect(book.records().sales).toHaveLength(1);
+    // The whole-farm sale is charged to the batch, so its head comes down and
+    // its sold count goes up by the animals it supplied.
+    const stats = book.batchStats(book.records().batches[0]);
+    expect(stats.head).toBe(0);
+    expect(stats.sold).toBe(5);
+    expect(stats.deaths).toBe(0);
+  });
+
+  it('rejects a named-batch sale larger than the head on hand', () => {
+    const book = bookWith([batch]);
+    const error = book.submitSale(sale({ batchId: batch.id, date: batch.startedAt, qty: 6 }), '');
+
+    expect(error).toBe('Guard test batch has 5 animals on hand, so 6 cannot be sold live.');
+    expect(book.records().sales).toHaveLength(0);
+  });
+
+  it('rejects a whole-farm sale that would sell the same animals twice', () => {
+    const book = bookWith([batch]);
+    expect(book.submitSale(sale({ date: batch.startedAt, qty: 5 }), '')).toBeNull();
+
+    const error = book.submitSale(sale({ date: batch.startedAt, qty: 5 }), '');
+
+    expect(error).toBeTypeOf('string');
+    expect(error).toMatch(/^Piggery has 0 animals on hand for a sale dated .+, so 5 cannot be sold live\.$/);
     expect(book.records().sales).toHaveLength(1);
   });
 });
