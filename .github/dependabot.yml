@@ -16,6 +16,15 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    # React and React DOM must move together with their type packages. Splitting
+    # them leaves react-dom 18 installed against React 19 types, so npm ci fails.
+    groups:
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react"
+          - "@types/react-dom"
     # The vite 8 / @vitejs/plugin-react 6 jump is carried by a stacked branch
     # (PR #14 onto the app branch, then PR #2 onto this branch), because the two
     # bumps cannot install alone: plugin-react 4 accepts vite up to 7 only, and
