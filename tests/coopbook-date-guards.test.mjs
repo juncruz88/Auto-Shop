@@ -62,6 +62,11 @@ const guardCode = [
   'saleTotal',
   'batchStats',
   'batchCard',
+  'clientBalances',
+  'rowActions',
+  'recordList',
+  'viewSales',
+  'saleUnchargedHead',
   'addOrUpdate',
   'submitSale',
 ];
@@ -80,6 +85,8 @@ const openBook = new Function(
       '  submitSale,',
       '  batchStats,',
       '  batchCard,',
+      '  viewSales,',
+      '  saleUnchargedHead,',
       '};',
     ].join('\n'),
   ].join('\n\n'),
@@ -281,5 +288,36 @@ describe('coopbook date guards', () => {
     const stats = book.batchStats(book.records().batches[0]);
     expect(stats).toMatchObject({ head: 0, sold: 5, deaths: 2, overSold: 2 });
     expect(book.batchCard(book.records().batches[0])).toContain('Over by 2 head');
+  });
+
+  it('shows the head a whole-farm sale could not get from a batch', () => {
+    const saved = {
+      id: 'sale-2',
+      date: batch.startedAt,
+      batchId: '',
+      species: 'pig',
+      kind: 'live',
+      qty: 5,
+      unit: 'head',
+      unitPrice: 180,
+      client: '',
+      paid: 0,
+    };
+    const death = {
+      id: 'death-4',
+      date: '2026-06-10',
+      batchId: batch.id,
+      kind: 'mortality',
+      detail: '',
+      count: 2,
+      cost: 0,
+    };
+    const book = bookWith([batch], [saved], [death]);
+
+    // The late death leaves only three head for the sale dated before it, so two
+    // of the five sold on the whole farm are not charged to the batch.
+    expect(book.batchStats(book.records().batches[0])).toMatchObject({ head: 0, sold: 3, deaths: 2 });
+    expect(book.saleUnchargedHead(book.records().sales[0])).toBe(2);
+    expect(book.viewSales()).toContain('2 head uncharged');
   });
 });

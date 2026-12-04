@@ -223,6 +223,7 @@ function speciesBatches(key) {
 function allocateWholeFarmSales(sales) {
   const byBatch = new Map();
   const uncharged = new Map();
+  const bySale = new Map();
   for (const key of SPECIES_KEYS) {
     const batches = speciesBatches(key);
     const room = new Map(batches.map((batch) => [batch.id, stockHead(batch)]));
@@ -251,10 +252,17 @@ function allocateWholeFarmSales(sales) {
         need -= take;
       }
       left += need;
+      if (need > 0) bySale.set(sale.id, need);
     }
     if (left > 0) uncharged.set(key, left);
   }
-  return { byBatch, uncharged };
+  return { byBatch, uncharged, bySale };
+}
+
+/** Head of a whole-farm live sale that no batch had on its sale date. */
+function saleUnchargedHead(sale) {
+  if (!sale || sale.batchId || sale.kind !== 'live' || sale.unit !== 'head') return 0;
+  return allocateWholeFarmSales(state.sales).bySale.get(sale.id) || 0;
 }
 
 function wholeFarmAllocation() {
@@ -677,7 +685,8 @@ function viewSales() {
       ${recordList(sales, (sale) => {
         const total = saleTotal(sale);
         const balance = total - Number(sale.paid || 0);
-        return `<li><div><span class="tag tag-${sale.species}">${esc(speciesOf(sale.species).farm)}</span> ${esc(OFFERS[sale.kind] || sale.kind)} · ${num(sale.qty)} ${esc(sale.unit)} at ${money(sale.unitPrice)} <span class="muted">${esc(shortDate(sale.date))}${sale.client ? ` · ${esc(sale.client)}` : ''}</span></div><div>${money(total)} <span class="${balance > 0.004 ? 'neg' : 'muted'}">${balance > 0.004 ? `${money(balance)} unpaid` : 'paid'}</span>${rowActions('sale', sale.id)}</div></li>`;
+        const uncharged = saleUnchargedHead(sale);
+        return `<li><div><span class="tag tag-${sale.species}">${esc(speciesOf(sale.species).farm)}</span> ${esc(OFFERS[sale.kind] || sale.kind)} · ${num(sale.qty)} ${esc(sale.unit)} at ${money(sale.unitPrice)} <span class="muted">${esc(shortDate(sale.date))}${sale.client ? ` · ${esc(sale.client)}` : ''}</span>${uncharged ? ` <span class="neg">${num(uncharged, 0)} ${esc(sale.unit)} uncharged</span>` : ''}</div><div>${money(total)} <span class="${balance > 0.004 ? 'neg' : 'muted'}">${balance > 0.004 ? `${money(balance)} unpaid` : 'paid'}</span>${rowActions('sale', sale.id)}</div></li>`;
       }, 'No sales yet.')}
     </section>
     <section class="panel">
