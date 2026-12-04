@@ -554,21 +554,37 @@ function viewDashboard() {
   const feed = feedRows();
   const feedStock = feed.reduce((total, row) => total + row.onHand, 0);
   const recent = rangeTotals('30');
-  const outstanding = clientBalances().reduce((total, row) => total + row.balance, 0);
+  const outstanding = recent.unpaid;
   const activity = recentActivity(8);
+  // The panel uses the same 30-day window as the totals above it, so a problem
+  // fixed months ago stops asking for attention.
+  const from = rangeStart('30');
+  const within = (iso) => !from || String(iso || '') >= from;
   const attention = [];
   for (const batch of state.batches) {
     const stats = batchStats(batch);
     if (stats.overSold <= 0) continue;
+    const moved = [
+      ...state.health.filter((event) => event.batchId === batch.id),
+      ...state.sales.filter((sale) => sale.batchId === batch.id),
+    ].some((record) => within(record.date));
+    if (!moved) continue;
     const unit = speciesOf(batch.species).unit === 'bird' ? 'birds' : 'head';
     attention.push(`<li><div><strong>${esc(batch.label)}</strong> is over by ${num(stats.overSold, 0)} ${unit}: ${num(stats.deaths, 0)} died and ${num(stats.sold, 0)} were sold from ${num(batch.count, 0)}.</div><div>${rowActions('batch', batch.id)}</div></li>`);
   }
   for (const sale of state.sales) {
     const head = saleUnchargedHead(sale);
-    if (head <= 0) continue;
+    if (head <= 0 || !within(sale.date)) continue;
     attention.push(`<li><div><span class="tag tag-${sale.species}">${esc(speciesOf(sale.species).farm)}</span> ${num(head, 0)} ${esc(sale.unit)} uncharged on a ${num(sale.qty)} ${esc(sale.unit)} sale <span class="muted">${esc(shortDate(sale.date))}</span></div><div>${rowActions('sale', sale.id)}</div></li>`);
   }
-  for (const row of clientBalances()) {
+  const owing = new Map();
+  for (const sale of state.sales.filter((row) => within(row.date))) {
+    const client = String(sale.client || '').trim() || 'Walk-in';
+    const row = owing.get(client) || { client, balance: 0 };
+    row.balance += saleTotal(sale) - Number(sale.paid || 0);
+    owing.set(client, row);
+  }
+  for (const row of [...owing.values()].filter((entry) => entry.balance > 0.004)) {
     attention.push(`<li><div>${esc(row.client)} still owes <span class="neg">${money(row.balance)}</span></div></li>`);
   }
   return `
@@ -578,13 +594,13 @@ function viewDashboard() {
       ${kpi('Deaths (30 days)', num(recent.deaths, 0), 'All livestock groups')}
       ${kpi('Sales (30 days)', money(recent.income), `${recent.salesCount} sale${recent.salesCount === 1 ? '' : 's'}`)}
       ${kpi('Margin (30 days)', money(recent.margin), 'Sales less feed bought and health', recent.margin >= 0 ? 'pos' : 'neg')}
-      ${kpi('Unpaid by clients', money(outstanding), 'Across every sale')}
+      ${kpi('Unpaid by clients', money(outstanding), 'Across sales in the last 30 days')}
     </section>
     <section class="panel">
-      <h2>Needs attention</h2>
+      <h2>Needs attention (last 30 days)</h2>
       ${attention.length
         ? `<ul class="records">${attention.join('')}</ul>`
-        : `<p class="muted">Nothing needs attention: no over-sold batches, no sales with uncharged animals and no unpaid clients.</p>`}
+        : `<p class="muted">Nothing needs attention in the last 30 days: no over-sold batches, no sales with uncharged animals and no unpaid clients.</p>`}
     </section>
     <section class="panel">
       <h2>Livestock</h2>

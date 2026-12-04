@@ -367,4 +367,65 @@ describe('coopbook date guards', () => {
     expect(dashboard).toContain('2 head uncharged on a 5 head sale');
     expect(dashboard).toContain('Walk-in still owes');
   });
+
+  it('leaves out a problem older than the 30-day totals', () => {
+    const oldBatch = { ...batch, id: 'batch-old', label: 'Old over-sold', startedAt: '2026-06-01' };
+    const oldSale = {
+      id: 'sale-old',
+      date: '2026-06-01',
+      batchId: oldBatch.id,
+      species: 'pig',
+      kind: 'live',
+      qty: 5,
+      unit: 'head',
+      unitPrice: 180,
+      client: 'Old buyer',
+      paid: 0,
+    };
+    const oldDeath = {
+      id: 'death-old',
+      date: '2026-06-10',
+      batchId: oldBatch.id,
+      kind: 'mortality',
+      detail: '',
+      count: 2,
+      cost: 0,
+    };
+    const book = bookWith([oldBatch], [oldSale], [oldDeath]);
+
+    const dashboard = book.viewDashboard();
+    // The batch still shows in Recent activity, but its old problem stays out of
+    // the panel that matches the 30-day totals.
+    expect(dashboard).toContain('Nothing needs attention in the last 30 days');
+    expect(dashboard).not.toContain('Old over-sold</strong> is over by');
+    expect(dashboard).not.toContain('Old buyer still owes');
+    expect(dashboard).toContain('Unpaid by clients</dt><dd class="">₱0.00');
+  });
+
+  it('counts only the last 30 days of unpaid sales in the total', () => {
+    const daysAgo = (days) => {
+      const date = new Date();
+      date.setDate(date.getDate() - days);
+      return date.toISOString().slice(0, 10);
+    };
+    const started = daysAgo(40);
+    const batch40 = { ...batch, startedAt: started };
+    const meatSale = {
+      id: 'sale-meat',
+      date: daysAgo(5),
+      batchId: '',
+      species: 'pig',
+      kind: 'meat',
+      qty: 5,
+      unit: 'kg',
+      unitPrice: 100,
+      client: 'Walk-in',
+      paid: 0,
+    };
+    const book = bookWith([batch40], [meatSale]);
+
+    const dashboard = book.viewDashboard();
+    expect(dashboard).toContain('Unpaid by clients</dt><dd class="">₱500.00');
+    expect(dashboard).toContain('Across sales in the last 30 days');
+  });
 });
