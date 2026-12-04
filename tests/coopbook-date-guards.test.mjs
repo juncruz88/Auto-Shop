@@ -182,4 +182,24 @@ describe('coopbook date guards', () => {
     expect(error).toMatch(/^Piggery has 0 animals on hand for a sale dated .+, so 5 cannot be sold live\.$/);
     expect(book.records().sales).toHaveLength(1);
   });
+
+  it('rejects moving an existing sale to a date before its batch started', () => {
+    const book = bookWith([batch]);
+    expect(book.submitSale(sale({ batchId: batch.id, date: batch.startedAt }), '')).toBeNull();
+    const [existing] = book.records().sales;
+
+    const error = book.submitSale(sale({ batchId: batch.id, date: '2026-05-31' }), existing.id);
+
+    expect(error).toBeTypeOf('string');
+    expect(error).toMatch(
+      /^Guard test batch started on .+2026, so a sale dated .+2026 comes before it\.$/,
+    );
+    // The rejected edit changes nothing: the sale stays where it was and the head
+    // it already sold still comes off the batch.
+    expect(book.records().sales).toHaveLength(1);
+    const [kept] = book.records().sales;
+    expect(kept.id).toBe(existing.id);
+    expect(kept.date).toBe(batch.startedAt);
+    expect(book.batchStats(book.records().batches[0])).toMatchObject({ head: 0, sold: 5 });
+  });
 });
