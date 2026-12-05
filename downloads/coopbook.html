@@ -1869,7 +1869,7 @@ function releaseNotesHtml(text) {
     .filter(Boolean)
     .map((block) => {
       const heading = /^(#{1,6})\s+(.+)$/.exec(block);
-      if (!heading) return `<p>${esc(block).replace(/\n/g, '<br />')}</p>`;
+      if (!heading) return `<p>${esc(block.replace(/\s*\n\s*/g, ' '))}</p>`;
       // The dialog already says "Release notes", so the document title is skipped.
       if (heading[1].length === 1) return '';
       const level = Math.min(heading[1].length + 1, 4);
