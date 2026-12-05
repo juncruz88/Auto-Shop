@@ -118,8 +118,11 @@ jobs:
 
   build:
     name: Web and single-file build
-    if: github.event_name != 'pull_request'
-    needs: test
+    # A Coopbook tag only publishes the Coopbook app, so skip the Ridgeline web
+    # build entirely instead of doing Ridgeline work for that tag;
+    # see release-scope.
+    if: github.event_name != 'pull_request' && needs.release-scope.outputs.publish == 'true'
+    needs: [test, release-scope]
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
