@@ -127,6 +127,9 @@ mkdir -p "$ROOT/downloads"
   "$BUILD/app-aligned.apk"
 
 echo "7/7 Verifying"
+# Record which key signed it, so staging the download can refuse to publish a
+# debug build without re-reading the certificate.
+printf '%s\n' "$SIGNING_MODE" > "$ROOT/downloads/coopbook.apk.signing"
 "$BUILD_TOOLS/aapt2" dump badging "$OUT" | sed -n '1p'
 "$BUILD_TOOLS/apksigner" verify --print-certs "$OUT" | sed -n '1p'
 rm -rf "$BUILD"
