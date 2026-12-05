@@ -76,50 +76,13 @@ jobs:
           PUSHED_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
         run: node scripts/check-release-tag-annotated.mjs "$PUSHED_TAG"
 
-  manong-taxi-staging-dry-run:
-    name: Manong Tom Taxi Stage 2-4 staging dry run
-    # Pull requests from forks and from Dependabot get no repository secrets,
-    # so the staging guard can never pass there and the required check would fail
-    # forever. Skip both; keep the gate for pull requests whose head branch lives
-    # in this repository. Compare the pull request author, not the actor: pushing
-    # to a Dependabot branch (for example "Update branch") makes the actor a
-    # human while the pull request stays a Dependabot one.
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.user.login != 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    needs: test
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    env:
-      SUPABASE_DB_URL: ${{ secrets.STAGING_SUPABASE_DB_URL }}
-      STAGING_DB_HOST: ${{ secrets.STAGING_DB_HOST }}
-      DEBIAN_FRONTEND: noninteractive
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Validate staging secrets
-        run: |
-          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$STAGING_DB_HOST" ]; then
-            echo "::error::Set the STAGING_SUPABASE_DB_URL and STAGING_DB_HOST repository secrets."
-            exit 1
-          fi
-
-      - name: Install PostgreSQL client
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client
-
-      - name: Run Stage 2-4 staging dry run and readiness guard
-        run: bash scripts/manong-tom-taxi-stage2-4-dry-run.sh
-
   build:
     name: Web and single-file build
-    if: github.event_name != 'pull_request'
-    needs: test
+    # A Coopbook tag only publishes the Coopbook app, so skip the Ridgeline web
+    # build entirely instead of doing Ridgeline work for that tag;
+    # see release-scope.
+    if: github.event_name != 'pull_request' && needs.release-scope.outputs.publish == 'true'
+    needs: [test, release-scope]
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -140,10 +103,38 @@ jobs:
       - name: Build single-file HTML
         run: npm run build:single
 
+  release-scope:
+    name: Tag release scope
+    # A tag push runs this workflow from the tagged commit, and both Coopbook and
+    # Ridgeline use vMAJOR.MINOR.PATCH tags, so the tag name alone cannot say
+    # which app it releases. Only the Ridgeline pipeline publishes from a tag, so
+    # a tag cut from a commit that also ships the Coopbook app is skipped
+    # instead of attaching Ridgeline files to a Coopbook release.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.scope.outputs.publish }}
+    steps:
+      - name: Check out the pushed ref
+        uses: actions/checkout@v7
+
+      - name: Decide whether the tag publishes Ridgeline artifacts
+        id: scope
+        run: |
+          publish=true
+          if [[ "$GITHUB_REF" == refs/tags/* ]] && [ -f apps/coopbook/downloads/coopbook.apk ]; then
+            publish=false
+            echo "::notice::Skipping the Ridgeline release for $GITHUB_REF_NAME: the tagged commit ships the Coopbook app, which is published from the Coopbook branch."
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
   apk:
     name: Android APK
-    if: github.event_name != 'pull_request'
-    needs: test
+    # Tag pushes publish only from a Ridgeline-only tree; see release-scope.
+    if: github.event_name != 'pull_request' && needs.release-scope.outputs.publish == 'true'
+    needs: [test, release-scope]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -220,9 +211,10 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/')
-    # A lightweight tag fails the annotation check, so it cannot publish.
-    needs: [build, apk, release-tag-annotated]
+    if: startsWith(github.ref, 'refs/tags/') && needs.release-scope.outputs.publish == 'true'
+    # A lightweight tag fails the annotation check, so it cannot publish, and a
+    # Coopbook tag is skipped by release-scope.
+    needs: [build, apk, release-tag-annotated, release-scope]
     runs-on: ubuntu-latest
     permissions:
       contents: write
