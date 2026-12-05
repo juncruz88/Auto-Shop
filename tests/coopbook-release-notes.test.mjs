@@ -20,8 +20,8 @@ const builder = readFileSync(path.join(root, 'scripts', 'build-coopbook-html.mjs
 const single = readFileSync(path.join(root, 'downloads', 'coopbook.html'), 'utf8');
 
 describe('coopbook release notes link', () => {
-  it('has a 1.0.3 entry to show', () => {
-    expect(notes).toMatch(/^## 1\.0\.3$/m);
+  it('has a 1.0.4 entry to show', () => {
+    expect(notes).toMatch(/^## 1\.0\.4$/m);
   });
 
   it('opens the notes from the Settings panel', () => {
@@ -47,7 +47,7 @@ describe('coopbook release notes link', () => {
 
   it('ships a single file that already carries the notes', () => {
     expect(single).toContain('id="release-notes-source"');
-    expect(single).toContain('## 1.0.3');
+    expect(single).toContain('## 1.0.4');
   });
 
   it('caches the notes for the offline shell', () => {
