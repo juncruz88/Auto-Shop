@@ -16,3 +16,4 @@ downloads/*.signing
 *.keystore
 .DS_Store
 *.log
+keys-private/
