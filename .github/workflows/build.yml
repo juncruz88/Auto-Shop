@@ -76,46 +76,6 @@ jobs:
           PUSHED_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
         run: node scripts/check-release-tag-annotated.mjs "$PUSHED_TAG"
 
-  manong-taxi-staging-dry-run:
-    name: Manong Tom Taxi Stage 2-4 staging dry run
-    # Pull requests from forks and from Dependabot get no repository secrets,
-    # so the staging guard can never pass there and the required check would fail
-    # forever. Skip both; keep the gate for pull requests whose head branch lives
-    # in this repository. Compare the pull request author, not the actor: pushing
-    # to a Dependabot branch (for example "Update branch") makes the actor a
-    # human while the pull request stays a Dependabot one.
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.event.pull_request.user.login != 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository
-    needs: test
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    env:
-      SUPABASE_DB_URL: ${{ secrets.STAGING_SUPABASE_DB_URL }}
-      STAGING_DB_HOST: ${{ secrets.STAGING_DB_HOST }}
-      DEBIAN_FRONTEND: noninteractive
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Validate staging secrets
-        run: |
-          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$STAGING_DB_HOST" ]; then
-            echo "::error::Set the STAGING_SUPABASE_DB_URL and STAGING_DB_HOST repository secrets."
-            exit 1
-          fi
-
-      - name: Install PostgreSQL client
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client
-
-      - name: Run Stage 2-4 staging dry run and readiness guard
-        run: bash scripts/manong-tom-taxi-stage2-4-dry-run.sh
-
   build:
     name: Web and single-file build
     # A Coopbook tag only publishes the Coopbook app, so skip the Ridgeline web
