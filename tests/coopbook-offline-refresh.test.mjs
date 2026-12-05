@@ -14,6 +14,15 @@ const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'ap
 const worker = readFileSync(path.join(appDir, 'sw.js'), 'utf8');
 const page = readFileSync(path.join(appDir, 'index.html'), 'utf8');
 
+/** The worker source from the first `start` marker up to the next `end` one. */
+function between(start, end) {
+  const from = worker.indexOf(start);
+  expect(from, `sw.js no longer has ${start}`).toBeGreaterThan(-1);
+  const to = worker.indexOf(end, from + start.length);
+  expect(to, `sw.js no longer closes ${start}`).toBeGreaterThan(from);
+  return worker.slice(from, to);
+}
+
 describe('coopbook offline script refresh', () => {
   it('revalidates the script instead of replaying the browser cache', () => {
     expect(worker).toMatch(/fetch\(request,\s*\{\s*cache:\s*'no-cache'\s*\}\)/);
@@ -23,5 +32,16 @@ describe('coopbook offline script refresh', () => {
     const script = page.match(/<script\b[^>]*\bsrc="([^"]*app\.js[^"]*)"/);
     expect(script, 'index.html no longer loads app.js').not.toBeNull();
     expect(script[1]).toBe('app.js');
+  });
+
+  it('drops the cache left by older versions on activate', () => {
+    const activate = between("addEventListener('activate'", "});\n\nself.addEventListener");
+    expect(activate).toMatch(/key !== CACHE/);
+    expect(activate).toMatch(/key\.startsWith\('coopbook-'\)/);
+    expect(activate).toMatch(/caches\.delete\(key\)/);
+  });
+
+  it('prefetches app.js for the offline shell', () => {
+    expect(between('const SHELL = [', '];')).toContain("'./app.js'");
   });
 });
