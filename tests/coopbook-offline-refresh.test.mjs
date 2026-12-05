@@ -1,47 +1,55 @@
 /*
  * Coopbook's offline shell: a device can keep the old app.js from its browser
- * cache after a deploy. The worker must revalidate its network fetches, and the
- * page must load app.js without a version query, so the script version lives
- * only in the worker cache name. These tests read the shipped files, so either
- * half cannot silently regress without a failing test.
+ * cache after a deploy, so the worker revalidates its network fetches and drops
+ * older coopbook-* caches, prefetches the shell, and the page loads app.js
+ * without a version query. The rules live in scripts/check-coopbook-offline.mjs,
+ * which also runs them against the deployed site, so the source and the deploy
+ * are checked by the same code.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { offlineRefreshProblems } from '../scripts/check-coopbook-offline.mjs';
 
 const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'coopbook');
 const worker = readFileSync(path.join(appDir, 'sw.js'), 'utf8');
 const page = readFileSync(path.join(appDir, 'index.html'), 'utf8');
 
-/** The worker source from the first `start` marker up to the next `end` one. */
-function between(start, end) {
-  const from = worker.indexOf(start);
-  expect(from, `sw.js no longer has ${start}`).toBeGreaterThan(-1);
-  const to = worker.indexOf(end, from + start.length);
-  expect(to, `sw.js no longer closes ${start}`).toBeGreaterThan(from);
-  return worker.slice(from, to);
+function problems({ worker: changedWorker = worker, page: changedPage = page } = {}) {
+  return offlineRefreshProblems({ worker: changedWorker, page: changedPage });
 }
 
 describe('coopbook offline script refresh', () => {
-  it('revalidates the script instead of replaying the browser cache', () => {
-    expect(worker).toMatch(/fetch\(request,\s*\{\s*cache:\s*'no-cache'\s*\}\)/);
+  it('passes on the shipped worker and page', () => {
+    expect(problems()).toEqual([]);
   });
 
-  it('loads app.js without a version query of its own', () => {
-    const script = page.match(/<script\b[^>]*\bsrc="([^"]*app\.js[^"]*)"/);
-    expect(script, 'index.html no longer loads app.js').not.toBeNull();
-    expect(script[1]).toBe('app.js');
+  it('catches a worker that replays the browser cache', () => {
+    const replayed = worker.replace("fetch(request, { cache: 'no-cache' })", 'fetch(request)');
+    expect(problems({ worker: replayed })).toEqual([
+      expect.stringContaining('revalidates its network fetch'),
+    ]);
   });
 
-  it('drops the cache left by older versions on activate', () => {
-    const activate = between("addEventListener('activate'", "});\n\nself.addEventListener");
-    expect(activate).toMatch(/key !== CACHE/);
-    expect(activate).toMatch(/key\.startsWith\('coopbook-'\)/);
-    expect(activate).toMatch(/caches\.delete\(key\)/);
+  it('catches a page that names a versioned app.js again', () => {
+    const versioned = page.replace('src="app.js"', 'src="app.js?v=3"');
+    expect(problems({ page: versioned })).toEqual([
+      expect.stringContaining('loads app.js?v=3 instead of the unversioned app.js'),
+    ]);
   });
 
-  it('prefetches app.js for the offline shell', () => {
-    expect(between('const SHELL = [', '];')).toContain("'./app.js'");
+  it('catches an activate handler that deletes other caches', () => {
+    const leaky = worker.replace("key !== CACHE && key.startsWith('coopbook-')", 'key !== CACHE');
+    expect(problems({ worker: leaky })).toEqual([
+      expect.stringContaining('limits deletion to coopbook-* caches'),
+    ]);
+  });
+
+  it('catches an install prefetch that drops app.js', () => {
+    const dropped = worker.replace("'./app.js', ", '');
+    expect(problems({ worker: dropped })).toEqual([
+      expect.stringContaining('SHELL no longer lists ./app.js'),
+    ]);
   });
 });
