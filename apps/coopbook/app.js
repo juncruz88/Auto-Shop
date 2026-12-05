@@ -1024,6 +1024,13 @@ function viewSettings() {
       </p>
     </section>
     <section class="panel">
+      <h2>About</h2>
+      <div class="actions">
+        <button class="ghost" data-action="release-notes">Release notes</button>
+      </div>
+      <p class="muted">What changed in each Coopbook version. It opens in this app, so it reads offline too.</p>
+    </section>
+    <section class="panel">
       <h2>In this book</h2>
       <table class="table"><tbody>${counts.map(([label, count]) => `<tr><th>${esc(label)}</th><td class="num">${num(count, 0)}</td></tr>`).join('')}</tbody></table>
     </section>`;
@@ -1199,6 +1206,58 @@ function openForm({ title, fields, values = {}, submitLabel = 'Save', onSubmit, 
 
 function closeForm() {
   document.getElementById('modal-root').innerHTML = '';
+}
+
+/**
+ * The release notes as text: the bundled copy when the single file runs inside
+ * the APK, otherwise the RELEASE-NOTES.md the site serves next to the app.
+ */
+async function releaseNotesText() {
+  const bundled = document.getElementById('release-notes-source');
+  if (bundled && bundled.textContent.trim()) return bundled.textContent;
+  const response = await fetch('RELEASE-NOTES.md', { cache: 'no-cache' });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.text();
+}
+
+/** The headings and paragraphs of the release notes, escaped for the modal. */
+function releaseNotesHtml(text) {
+  return text
+    .split(/\n\s*\n/)
+    .map((block) => block.trim())
+    .filter(Boolean)
+    .map((block) => {
+      const heading = /^(#{1,6})\s+(.+)$/.exec(block);
+      if (!heading) return `<p>${esc(block).replace(/\n/g, '<br />')}</p>`;
+      // The dialog already says "Release notes", so the document title is skipped.
+      if (heading[1].length === 1) return '';
+      const level = Math.min(heading[1].length + 1, 4);
+      return `<h${level}>${esc(heading[2])}</h${level}>`;
+    })
+    .join('');
+}
+
+/** Shows the release notes over the app, so a farmer can read them on the phone. */
+async function openReleaseNotes() {
+  const root = document.getElementById('modal-root');
+  root.innerHTML = `<div class="modal-backdrop">
+    <div class="modal">
+      <h2>Release notes</h2>
+      <div id="release-notes-body"><p class="muted">Loading…</p></div>
+      <div class="modal-actions"><button data-action="close-form">Close</button></div>
+    </div>
+  </div>`;
+  const backdrop = root.querySelector('.modal-backdrop');
+  backdrop.addEventListener('click', (event) => {
+    if (event.target === backdrop) closeForm();
+  });
+  const body = document.getElementById('release-notes-body');
+  try {
+    body.innerHTML = releaseNotesHtml(await releaseNotesText());
+  } catch (error) {
+    body.innerHTML =
+      '<p class="muted">Could not load the release notes. Open Coopbook once with internet, then try again.</p>';
+  }
 }
 
 /* ---------------------------------------------------------------- handlers */
@@ -1841,6 +1900,7 @@ document.addEventListener('click', (event) => {
   else if (action === 'add-stock-take') openStockTakeForm(batch);
   else if (action === 'add-sale') openSaleForm(batch);
   else if (action === 'close-form') closeForm();
+  else if (action === 'release-notes') openReleaseNotes();
   else if (action === 'export-backup') exportBackup();
   else if (action === 'export-backup-cloud') exportBackupToCloud();
   else if (action === 'import-backup') document.getElementById('restore-file').click();

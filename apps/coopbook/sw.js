@@ -9,8 +9,8 @@
  * name is bumped with the deploy that needs it; the script URL stays
  * unversioned, so there is no second version to keep in step.
  */
-const CACHE = 'coopbook-v3';
-const SHELL = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest', './icon.svg'];
+const CACHE = 'coopbook-v4';
+const SHELL = ['./', './index.html', './styles.css', './app.js', './manifest.webmanifest', './icon.svg', './RELEASE-NOTES.md'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

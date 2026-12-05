@@ -21,6 +21,11 @@ const [source, css, js, icon] = await Promise.all([
 
 const iconUri = `data:image/svg+xml;utf8,${encodeURIComponent(icon.trim())}`;
 
+// The release notes travel inside the single file, so the app shows them on the
+// phone without a network fetch; the site reads the same file next to the app.
+const notes = await readFile(path.join(appDir, 'RELEASE-NOTES.md'), 'utf8');
+const notesTag = `<script type="text/plain" id="release-notes-source">\n${notes.replace(/<\/script/gi, '<\\/script')}\n</script>`;
+
 const html = source
   .replace(/<link rel="stylesheet"[^>]*>/, () => `<style>\n${css}</style>`)
   .replace(
@@ -44,6 +49,12 @@ if (!html.includes('<script type="module">') || !html.includes('<style>')) {
   process.exit(1);
 }
 
+const single = html.replace('</body>', () => `${notesTag}\n</body>`);
+if (!single.includes('id="release-notes-source"')) {
+  console.error('The release notes did not inline — index.html changed shape');
+  process.exit(1);
+}
+
 await mkdir(path.dirname(target), { recursive: true });
-await writeFile(target, html);
-console.log(`Single-file app: ${path.relative(root, target)} (${Math.round(html.length / 1024)} KB)`);
+await writeFile(target, single);
+console.log(`Single-file app: ${path.relative(root, target)} (${Math.round(single.length / 1024)} KB)`);
