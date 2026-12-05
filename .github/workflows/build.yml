@@ -161,8 +161,10 @@ jobs:
     # A tag push runs this workflow from the tagged commit, and both Coopbook and
     # Ridgeline use vMAJOR.MINOR.PATCH tags, so the tag name alone cannot say
     # which app it releases. Only the Ridgeline pipeline publishes from a tag, so
-    # a tag cut from a commit that also ships the Coopbook app is skipped
-    # instead of attaching Ridgeline files to a Coopbook release.
+    # a tag whose annotation names Coopbook is skipped instead of attaching
+    # Ridgeline files to a Coopbook release. The annotation decides it, not a
+    # file in the tree: the Coopbook app ships from the default branch too, so
+    # its presence says nothing about what any one tag releases.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -172,20 +174,27 @@ jobs:
     steps:
       - name: Check out the pushed ref
         uses: actions/checkout@v7
+        with:
+          # The tag object, and so its annotation, is only present with the tags.
+          fetch-depth: 0
 
       - name: Decide whether the tag publishes Ridgeline artifacts
         id: scope
         run: |
           publish=true
-          if [[ "$GITHUB_REF" == refs/tags/* ]] && [ -f apps/coopbook/downloads/coopbook.apk ]; then
-            publish=false
-            echo "::notice::Skipping the Ridgeline release for $GITHUB_REF_NAME: the tagged commit ships the Coopbook app, which is published from the Coopbook branch."
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            subject=$(git for-each-ref --format='%(contents:subject)' "refs/tags/$GITHUB_REF_NAME")
+            if [[ "$subject" == Coopbook* ]]; then
+              publish=false
+              echo "::notice::Skipping the Ridgeline release for $GITHUB_REF_NAME: the tag names Coopbook, which is published from the Coopbook branch."
+            fi
           fi
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
   apk:
     name: Android APK
-    # Tag pushes publish only from a Ridgeline-only tree; see release-scope.
+    # Tag pushes publish only from a tag that does not name Coopbook; see
+    # release-scope.
     if: github.event_name != 'pull_request' && needs.release-scope.outputs.publish == 'true'
     needs: [test, release-scope]
     runs-on: ubuntu-latest
