@@ -1,0 +1,40 @@
+name: Live sites
+
+# Scheduled workflows only run from the default branch, which is the pushed
+# source both environments are compared against. No secrets are needed: the
+# deployed build ID, commit label, HTML meta tag and tracked download
+# checksums are all public.
+on:
+  schedule:
+    - cron: '17 6 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  live-sites:
+    name: Sites serve the pushed source
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # deploy:verify compares the live build ID against dist/version.json, so
+      # dist/ has to be built from this checkout first. That build is also
+      # what makes a stale deploy fail here: a live commit other than HEAD
+      # reports DRIFTED and exits 1.
+      - name: Build and fingerprint this checkout
+        run: npm run deploy:sites
+
+      - name: Compare both environments to this build and the tracked downloads
+        run: npm run deploy:verify

@@ -46,7 +46,16 @@ Inlines the JavaScript and CSS into `downloads/ridgeline-auto-shop.html`, a self
 npm test
 ```
 
-Runs the backup-normalisation, startup-recovery, local-backup and release-tag parser tests with Vitest. The same command runs in CI before either build job.
+Runs the backup-normalisation, startup-recovery, local-backup, Coopbook date-guard and release-tag parser tests with Vitest. The same command runs in CI before either build job. Vitest runs every test except the Playwright browser specs under `tests/browser`.
+
+### Browser scanner smoke test
+
+```bash
+npx playwright install chromium
+npm run test:browser
+```
+
+Runs the scanner against a synthetic camera. The test paints a QR code for the `WB-22` inventory item onto a canvas, exposes it through a stubbed `getUserMedia`, and waits for the real ZXing decode path to open the matching part and show the `WB-22` SKU. A second test decodes a code with no matching part and checks the no-match message. No physical camera is needed. A CI job installs Chromium and runs this test on every pull request. The job caches the downloaded browser and only reinstalls it when the Playwright version or the lockfile changes. Playwright starts Vite directly on port 4173 in CI; locally it reuses a server already running there. On Linux, run `npx playwright install-deps chromium` if Chromium's shared libraries are missing.
 
 ## End-of-day cash-up
 
