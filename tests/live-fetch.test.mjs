@@ -1,11 +1,18 @@
 /*
  * Both live-site checks fetch a deployed site once a day, so a single dropped
  * connection or one 502 from the edge must not fail the run. scripts/live-fetch.mjs
- * holds that retry; these tests cover what it retries, what it does not, and
- * that it gives up.
+ * holds that retry, and a deadline on every attempt so a stalled connection
+ * cannot hang the scheduled run; these tests cover what it retries, what it
+ * does not, when it gives up, and that an attempt cannot outlive its timeout.
  */
 import { describe, expect, it } from 'vitest';
-import { cacheBusted, fetchLive, fetchOnce, transientStatus } from '../scripts/live-fetch.mjs';
+import {
+  ATTEMPT_TIMEOUT_MS,
+  cacheBusted,
+  fetchLive,
+  fetchOnce,
+  transientStatus,
+} from '../scripts/live-fetch.mjs';
 
 function response(status, body = `status ${status}`) {
   return new Response(body, { status });
@@ -117,6 +124,72 @@ describe('live fetch retry', () => {
   it('refuses an attempt count that could not run', async () => {
     await expect(fetchLive('https://example.test/', { attempts: 0 })).rejects.toThrow(
       /positive integer/,
+    );
+  });
+});
+
+describe('live fetch deadline', () => {
+  /** A fetch that never answers until the attempt's own signal aborts it. */
+  function stalledFetch() {
+    const calls = [];
+    const fetchImpl = (url, init) => {
+      calls.push(url);
+      return new Promise((_resolve, reject) => {
+        init.signal.addEventListener('abort', () => reject(init.signal.reason));
+      });
+    };
+    return { calls, fetchImpl };
+  }
+
+  it('is a short deadline, not an open connection', () => {
+    expect(ATTEMPT_TIMEOUT_MS).toBeGreaterThan(0);
+    expect(ATTEMPT_TIMEOUT_MS).toBeLessThanOrEqual(30_000);
+  });
+
+  it('gives the attempt an abort signal to cut it off', async () => {
+    const { calls, fetchImpl } = stubFetch(response(200, 'ok'));
+    await fetchOnce('https://example.test/sw.js', { fetchImpl, timeoutMs: 50 });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].init.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('abandons a stalled attempt, names it, and retries it', async () => {
+    const calls = [];
+    const fetchImpl = (url, init) => {
+      calls.push(url);
+      if (calls.length > 1) return Promise.resolve(response(200, 'ok'));
+      return new Promise((_resolve, reject) => {
+        init.signal.addEventListener('abort', () => reject(init.signal.reason));
+      });
+    };
+    const result = await fetchLive('https://example.test/sw.js', {
+      attempts: 2,
+      delayMs: 0,
+      timeoutMs: 20,
+      fetchImpl,
+    });
+    expect(result.status).toBe(200);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('reports a deadline rather than a bare abort', async () => {
+    const { fetchImpl } = stalledFetch();
+    await expect(
+      fetchOnce('https://example.test/sw.js', { fetchImpl, timeoutMs: 20 }),
+    ).rejects.toThrow(/no response within 20ms/);
+  });
+
+  it('gives up after the last stalled attempt', async () => {
+    const { calls, fetchImpl } = stalledFetch();
+    await expect(
+      fetchLive('https://example.test/sw.js', { attempts: 2, delayMs: 0, timeoutMs: 20, fetchImpl }),
+    ).rejects.toThrow(/no response within 20ms/);
+    expect(calls).toHaveLength(2);
+  });
+
+  it('refuses a deadline that could not work', async () => {
+    await expect(fetchOnce('https://example.test/', { timeoutMs: 0 })).rejects.toThrow(
+      /positive number/,
     );
   });
 });
