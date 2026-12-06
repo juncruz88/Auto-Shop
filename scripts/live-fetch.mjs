@@ -1,11 +1,10 @@
 #!/usr/bin/env node
 /**
- * The one retry the live-site checks share. A scheduled run against a live site
- * fails on a single dropped connection or one 502 from the edge, which says
- * nothing about the deploy, so check:coopbook-deploy and check:coopbook-offline
- * fetch through here: a network error, a 5xx, a 408 or a 429 is retried a
- * couple of times. A 404 is not retried unless the caller asks for it, because
- * for a settled deploy a missing file is a real failure rather than a blip.
+ * What the live-site checks share about a flaky network: one cache-busted fetch,
+ * the rule for which failures are worth another try, and a short retry built on
+ * both. check:coopbook-deploy uses the retry; check:coopbook-offline drives its
+ * own loop over `fetchOnce` because it also has to wait for a deploy to land.
+ * Either way there is one policy per check, never a retry inside a retry.
  *
  * The retry is short on purpose: three attempts a second apart cost about two
  * seconds, so a run that is genuinely broken still reports within seconds.
@@ -30,6 +29,11 @@ export function cacheBusted(url) {
   return `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`;
 }
 
+/** One cache-busted, uncached fetch. No retry: the caller owns that decision. */
+export async function fetchOnce(url, { fetchImpl = fetch } = {}) {
+  return fetchImpl(cacheBusted(url), { cache: 'no-store' });
+}
+
 /**
  * Fetch a live URL, retrying a transient failure up to `attempts` times. The
  * last response is returned whatever its status, so the caller names the HTTP
@@ -46,7 +50,7 @@ export async function fetchLive(
   let lastError = null;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
-      const response = await fetchImpl(cacheBusted(url), { cache: 'no-store' });
+      const response = await fetchOnce(url, { fetchImpl });
       if (!retry(response.status) || attempt === attempts) return response;
       lastError = new Error(`${url}: HTTP ${response.status}`);
     } catch (error) {

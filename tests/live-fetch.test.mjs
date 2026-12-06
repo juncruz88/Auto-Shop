@@ -5,7 +5,7 @@
  * that it gives up.
  */
 import { describe, expect, it } from 'vitest';
-import { cacheBusted, fetchLive, transientStatus } from '../scripts/live-fetch.mjs';
+import { cacheBusted, fetchLive, fetchOnce, transientStatus } from '../scripts/live-fetch.mjs';
 
 function response(status, body = `status ${status}`) {
   return new Response(body, { status });
@@ -98,6 +98,15 @@ describe('live fetch retry', () => {
       expect.stringMatching(/^https:\/\/example\.test\/sw\.js\?t=\d+$/),
     ]);
     expect(calls.every((call) => call.init.cache === 'no-store')).toBe(true);
+  });
+
+  it('fetches once, uncached and unretried, for a caller with its own loop', async () => {
+    const { calls, fetchImpl } = stubFetch(response(503), response(200, 'ok'));
+    const result = await fetchOnce('https://example.test/sw.js', { fetchImpl });
+    expect(result.status).toBe(503);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toMatch(/\?t=\d+$/);
+    expect(calls[0].init.cache).toBe('no-store');
   });
 
   it('adds the cache buster after an existing query', () => {

@@ -10,11 +10,12 @@
  *   node scripts/check-coopbook-offline.mjs https://preview.example.com
  *
  * tests/coopbook-offline-refresh.test.mjs runs `offlineRefreshProblems` on
- * the shipped files, so the same rules guard the source and the deploy.
+ * the shipped files, so the same rules guard the source and the deploy, and
+ * covers the single retry loop below.
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { fetchLive } from './live-fetch.mjs';
+import { fetchOnce, sleep, transientStatus } from './live-fetch.mjs';
 
 export const SITE = 'https://coopbook-yhb3wz.freebuff.site';
 
@@ -71,45 +72,90 @@ export function offlineRefreshProblems({ worker, page }) {
   return problems;
 }
 
-async function read(url) {
-  // A dropped connection or a 5xx from the edge is a blip, not a stale shell,
-  // so the shared retry absorbs it before the file is reported as unreadable.
-  const response = await fetchLive(url);
-  if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
-  return response.text();
+/** A deployed file that could not be read, and whether waiting might fix it. */
+export class Unreadable extends Error {
+  constructor(message, { worthWaiting }) {
+    super(message);
+    this.name = 'Unreadable';
+    this.worthWaiting = worthWaiting;
+  }
 }
 
 /**
- * Fetch the deployed shell until it is ready, then report what is missing. The
- * outer loop is about the deploy rather than the network: a site that has just
- * been replaced can answer 404 or serve a stale shell for a few seconds.
+ * One fetch of one deployed file, no retry of its own: `checkSite` owns the
+ * single retry policy, so a failure here is classified and handed back to it
+ * rather than retried twice over.
  */
-export async function checkSite(base, { attempts = 6, delayMs = 5000 } = {}) {
-  let problems = [];
+async function read(url, fetchImpl) {
+  let response;
+  try {
+    response = await fetchOnce(url, { fetchImpl });
+  } catch (error) {
+    // A dropped connection says nothing about the deploy, so it is worth a wait.
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Unreadable(`${url}: ${reason}`, { worthWaiting: true });
+  }
+  if (response.ok) return response.text();
+
+  // A 5xx, 408 or 429 is the edge having a bad moment and a 404 is a deploy
+  // that has not reached this file yet; both clear on their own. A 403 or a 410
+  // will not, so it is reported at once instead of after every attempt.
+  throw new Unreadable(`${url}: HTTP ${response.status}`, {
+    worthWaiting: transientStatus(response.status) || response.status === 404,
+  });
+}
+
+/**
+ * Read the deployed shell until it is ready, then report what is wrong. This is
+ * the check's only retry policy: one fetch per file per attempt, so a site that
+ * is genuinely broken costs at most `attempts` x 2 requests and is named within
+ * seconds when the failure is one waiting cannot fix.
+ *
+ * The last outcome says which kind of failure it was — a site that could not be
+ * read, or one that answered but serves a stale shell — so the report can tell a
+ * blip from a deploy that needs replacing.
+ */
+export async function checkSite(
+  base,
+  { attempts = 6, delayMs = 5000, fetchImpl = fetch } = {},
+) {
+  let last = { kind: 'unreadable', problems: ['no attempt was made'] };
+
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
-      problems = offlineRefreshProblems({
-        worker: await read(`${base}/sw.js`),
-        page: await read(`${base}/index.html`),
+      const problems = offlineRefreshProblems({
+        worker: await read(`${base}/sw.js`, fetchImpl),
+        page: await read(`${base}/index.html`, fetchImpl),
       });
+      last = { kind: problems.length === 0 ? 'ready' : 'stale', problems };
     } catch (error) {
-      problems = [error instanceof Error ? error.message : String(error)];
+      if (!(error instanceof Unreadable)) throw error;
+      last = { kind: 'unreadable', problems: [error.message] };
+      if (!error.worthWaiting) return { attempt, ...last };
     }
-    if (problems.length === 0) return { attempt, problems };
-    if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, delayMs));
+
+    if (last.kind === 'ready') return { attempt, ...last };
+    if (attempt < attempts) await sleep(delayMs);
   }
-  return { attempt: attempts, problems };
+
+  return { attempt: attempts, ...last };
 }
 
 async function main() {
   const base = (process.argv[2] ?? SITE).replace(/\/+$/, '');
   try {
-    const { attempt, problems } = await checkSite(base);
-    if (problems.length === 0) {
+    const { attempt, kind, problems } = await checkSite(base);
+    if (kind === 'ready') {
       console.log(`OK ${base} still refreshes the offline shell (ready on attempt ${attempt}).`);
       return;
     }
     for (const problem of problems) console.error(`::error::${base}: ${problem}`);
+    console.error(
+      kind === 'stale'
+        ? `\n${base} serves a stale offline shell. Deploy it from this commit.`
+        : `\n${base} could not be read after ${attempt} attempt${attempt === 1 ? '' : 's'}. ` +
+            'That is a failure of the site rather than of its shell; check it is up.',
+    );
     process.exitCode = 1;
   } catch (error) {
     console.error(`::error::${error instanceof Error ? error.message : String(error)}`);
