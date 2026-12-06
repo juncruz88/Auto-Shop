@@ -24,6 +24,7 @@
     "check:coopbook-offline": "node scripts/check-coopbook-offline.mjs",
     "check:coopbook-apk": "node scripts/check-coopbook-apk.mjs",
     "check:coopbook-single-file": "node scripts/check-coopbook-single-file.mjs",
+    "check:coopbook-download-copies": "node scripts/check-coopbook-download-copies.mjs",
     "check:coopbook-deploy": "node scripts/check-coopbook-deploy.mjs",
     "deploy:sites": "node scripts/deploy-sites.mjs",
     "deploy:verify": "node scripts/deploy-sites.mjs --verify",

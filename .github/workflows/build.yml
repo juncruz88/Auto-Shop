@@ -36,6 +36,14 @@ jobs:
       - name: Check the committed single file matches a fresh build
         run: npm run check:coopbook-single-file
 
+      # Each download exists twice on purpose: downloads/ is what the build
+      # writes and apps/coopbook/downloads/ is what the site serves. Staging is
+      # a separate command, so a rebuild that was never staged leaves the older
+      # file on the site; the APK is never rebuilt here, so nothing else compares
+      # the two copies.
+      - name: Check the duplicated downloads are byte-identical
+        run: npm run check:coopbook-download-copies
+
       # A debug-signed APK can never be replaced by a release build on a phone
       # that installed it, and committing one by hand would bypass both the
       # build's refusal and the staging step that withholds it.
