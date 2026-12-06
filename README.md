@@ -64,7 +64,7 @@ npx playwright install chromium
 npm run test:coopbook-offline
 ```
 
-Adds a batch and a record, waits for the service worker to control the page, then turns the network off and reloads: the shell and the records must still be there, which is what a farmer with no signal sees. The test serves `apps/coopbook` on port 4174 with `scripts/serve-coopbook.mjs`, because the app is plain static files that Vite's server does not serve. A CI job installs Chromium and runs this test on every pull request and on every push to the default branch, so a merge is covered without waiting for the next pull request. The job shares the scanner job's browser cache, so the two jobs download Chromium once. Playwright starts the server itself in CI; locally it reuses a server already running on 4174.
+Adds a batch and a record, waits for the service worker to control the page, then turns the network off and reloads: the shell and the records must still be there, which is what a farmer with no signal sees. The test serves `apps/coopbook` on port 4174 with `scripts/serve-coopbook.mjs`, because the app is plain static files that Vite's server does not serve. A CI job installs Chromium and runs this test on every pull request and on every push to the default branch, so a merge is covered without waiting for the next pull request. It installs the browser on every run instead of restoring a cache: with the cache the job took 50 seconds against 35 without it, because the restore and the uncacheable system libraries cost more than the install they replaced. Playwright starts the server itself in CI; locally it reuses a server already running on 4174.
 
 ## End-of-day cash-up
 
