@@ -30,6 +30,40 @@ jobs:
       - name: Run tests
         run: npm test
 
+      # The single-file page is built from the app's sources and committed, so a
+      # source change that was never rebuilt ships a page that no longer matches
+      # the app; nothing else compares the two.
+      - name: Check the committed single file matches a fresh build
+        run: npm run check:coopbook-single-file
+
+      # Each download exists twice on purpose: downloads/ is what the build
+      # writes and apps/coopbook/downloads/ is what the site serves. Staging is
+      # a separate command, so a rebuild that was never staged leaves the older
+      # file on the site; the APK is never rebuilt here, so nothing else compares
+      # the two copies.
+      - name: Check the duplicated downloads are byte-identical
+        run: npm run check:coopbook-download-copies
+
+      # The site hands out /downloads/SHA256SUMS so a download can be checked,
+      # and the manifest and the files are separate writes: a hand-edited
+      # download or a half-finished staging run leaves digests that no longer
+      # describe what is served.
+      - name: Check the staged SHA256SUMS matches the downloads
+        run: npm run check:coopbook-sha256sums
+
+      # A debug-signed APK can never be replaced by a release build on a phone
+      # that installed it, and committing one by hand would bypass both the
+      # build's refusal and the staging step that withholds it.
+      - name: Check the handed-out APKs are release-signed
+        run: npm run check:coopbook-apk
+
+      # The build takes both version values from the environment, so an APK
+      # built before a version bump can be committed after the notes already
+      # describe the new release. The notes are what a farmer reads before
+      # installing, so nothing else compares them with the binary.
+      - name: Check the handed-out APK matches the newest release notes
+        run: npm run check:coopbook-apk-version
+
   scanner-smoke-test:
     name: Scanner browser smoke test
     runs-on: ubuntu-latest
@@ -82,6 +116,37 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  coopbook-offline-test:
+    name: Coopbook offline reload test
+    # The app's records have to survive a reload with no network, which only
+    # its service worker provides; nothing else in the pipeline covers it. The
+    # default branch runs it too, so a merge is covered without waiting for
+    # the next pull request to open.
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # No browser cache here: restoring it (6 s) and then installing its
+      # uncacheable system libraries (20 s) cost at least as much as this one
+      # install step, and the apt packages dominate the job either way.
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the Coopbook offline reload test
+        run: npm run test:coopbook-offline
 
   tracked-download-version:
     name: Tracked APK version
@@ -161,8 +226,10 @@ jobs:
     # A tag push runs this workflow from the tagged commit, and both Coopbook and
     # Ridgeline use vMAJOR.MINOR.PATCH tags, so the tag name alone cannot say
     # which app it releases. Only the Ridgeline pipeline publishes from a tag, so
-    # a tag cut from a commit that also ships the Coopbook app is skipped
-    # instead of attaching Ridgeline files to a Coopbook release.
+    # a tag whose annotation names Coopbook is skipped instead of attaching
+    # Ridgeline files to a Coopbook release. The annotation decides it, not a
+    # file in the tree: the Coopbook app ships from the default branch too, so
+    # its presence says nothing about what any one tag releases.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -172,20 +239,27 @@ jobs:
     steps:
       - name: Check out the pushed ref
         uses: actions/checkout@v7
+        with:
+          # The tag object, and so its annotation, is only present with the tags.
+          fetch-depth: 0
 
       - name: Decide whether the tag publishes Ridgeline artifacts
         id: scope
         run: |
           publish=true
-          if [[ "$GITHUB_REF" == refs/tags/* ]] && [ -f apps/coopbook/downloads/coopbook.apk ]; then
-            publish=false
-            echo "::notice::Skipping the Ridgeline release for $GITHUB_REF_NAME: the tagged commit ships the Coopbook app, which is published from the Coopbook branch."
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            subject=$(git for-each-ref --format='%(contents:subject)' "refs/tags/$GITHUB_REF_NAME")
+            if [[ "$subject" == Coopbook* ]]; then
+              publish=false
+              echo "::notice::Skipping the Ridgeline release for $GITHUB_REF_NAME: the tag names Coopbook, which is published from the Coopbook branch."
+            fi
           fi
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
   apk:
     name: Android APK
-    # Tag pushes publish only from a Ridgeline-only tree; see release-scope.
+    # Tag pushes publish only from a tag that does not name Coopbook; see
+    # release-scope.
     if: github.event_name != 'pull_request' && needs.release-scope.outputs.publish == 'true'
     needs: [test, release-scope]
     runs-on: ubuntu-latest
