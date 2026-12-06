@@ -103,6 +103,7 @@ describe('readBackup', () => {
     expect(preview.state.creditMoves).toEqual([]);
     expect(preview.state.nextJobNumber).toBe(1006);
     expect(preview.state.taxRate).toBe(0.1);
+    expect(preview.state.jobs[0].taxRate).toBe(0.1);
   });
 
   it('accepts a bare state object', () => {
@@ -110,6 +111,13 @@ describe('readBackup', () => {
 
     expect(preview.state.jobs).toHaveLength(1);
     expect(preview.state.customers).toHaveLength(1);
+  });
+
+  it('keeps a work order marked tax exempt', () => {
+    const raw = fixture();
+    (raw.jobs[0] as { taxExempt?: boolean }).taxExempt = true;
+
+    expect(readBackup(backup(raw), FALLBACK).state.jobs[0].taxExempt).toBe(true);
   });
 
   it('rejects JSON from another app', () => {

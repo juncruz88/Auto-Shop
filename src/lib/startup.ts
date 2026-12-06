@@ -56,6 +56,14 @@ export function loadStoredState(raw: string | null): LoadedShopState {
           : seeded.nextJobNumber,
     } as AppState;
 
+    // A work order keeps the tax rate it was written with. Shops saved before
+    // per-job rates existed freeze at the rate in force when they load.
+    const jobs = state.jobs.map((job) =>
+      typeof job?.taxRate === 'number' && Number.isFinite(job.taxRate)
+        ? job
+        : { ...job, taxRate: state.taxRate },
+    );
+
     // Shops saved before payments existed only had a paid flag per job.
     const payments: Payment[] = Array.isArray(parsed.payments)
       ? parsed.payments
@@ -76,7 +84,7 @@ export function loadStoredState(raw: string | null): LoadedShopState {
         )
       : [];
 
-    return { corrupt: false, state: { ...state, payments, creditMoves, dayCloses } };
+    return { corrupt: false, state: { ...state, jobs, payments, creditMoves, dayCloses } };
   } catch {
     return { state: seeded, corrupt: true };
   }

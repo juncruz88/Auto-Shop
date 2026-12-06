@@ -48,6 +48,12 @@ const move = (
 });
 
 describe('jobPaymentTotals', () => {
+  it('adds no tax to a tax-exempt work order', () => {
+    const totals = jobPaymentTotals({ ...job('a', 100), taxExempt: true }, [], 0.1);
+
+    expect(totals).toMatchObject({ total: 100, balance: 100, status: 'unpaid' });
+  });
+
   it('carries an overpayment as credit', () => {
     const totals = jobPaymentTotals(job('a', 100), [payment('p1', 'a', 120)], 0);
 

@@ -7,6 +7,7 @@ import {
   addDays,
   jobTotals,
   prettyDate,
+  taxPercent,
   uid,
 } from '../lib/format';
 import {
@@ -59,6 +60,8 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
   });
 
   const vehicles = state.vehicles.filter((vehicle) => vehicle.customerId === form.customerId);
+  // A saved work order keeps the rate it was written with; a new one uses the shop rate.
+  const jobTaxRate = form.taxRate ?? state.taxRate;
   const totals = jobTotals(form, state.taxRate);
   // Payments always attach to the saved work order, not to unsaved edits above.
   const savedJob = job ? state.jobs.find((entry) => entry.id === job.id) ?? null : null;
@@ -146,7 +149,7 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
               Parts <strong>{money(totals.parts)}</strong>
             </span>
             <span>
-              Tax <strong>{money(totals.tax)}</strong>
+              Tax <strong>{form.taxExempt ? 'Exempt' : money(totals.tax)}</strong>
             </span>
             <span className="grand">
               Total <strong>{money(totals.total)}</strong>
@@ -235,6 +238,26 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
             value={form.mileageIn || ''}
             onChange={(event) => patch({ mileageIn: Number(event.target.value) || 0 })}
           />
+        </Field>
+        <Field
+          label="Tax"
+          hint={
+            form.taxExempt
+              ? 'No tax is added to this work order.'
+              : form.taxRate !== undefined && form.taxRate !== state.taxRate
+                ? `This work order keeps its ${taxPercent(jobTaxRate)} rate. New work orders use ${taxPercent(state.taxRate)}.`
+                : `Tax ${taxPercent(jobTaxRate)} is added to labor and parts.`
+          }
+        >
+          <span className="check-row">
+            <input
+              type="checkbox"
+              aria-label="Tax exempt"
+              checked={form.taxExempt === true}
+              onChange={(event) => patch({ taxExempt: event.target.checked })}
+            />
+            <span>Tax exempt</span>
+          </span>
         </Field>
         <Field label="Notes" className="span-2">
           <textarea

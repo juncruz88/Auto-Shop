@@ -113,6 +113,22 @@ afterEach(() => {
   cleanup();
 });
 
+describe('Settings tax rate', () => {
+  it('saves an edited tax rate with the shop details', () => {
+    render(<Settings />);
+
+    fireEvent.change(screen.getByLabelText(/tax rate/i), { target: { value: '7.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'settings/save',
+      settings: { shopName: 'Current Shop', currency: 'PHP' },
+      taxRate: 0.075,
+    });
+  });
+});
+
 describe('Settings safety gate', () => {
   it('does not dispatch when a local snapshot restore cannot save its safety snapshot', async () => {
     render(<Settings />);

@@ -57,7 +57,7 @@ export type Action =
   | { type: 'appt/save'; appointment: Appointment }
   | { type: 'appt/delete'; id: ID }
   | { type: 'appt/setStatus'; id: ID; status: ApptStatus }
-  | { type: 'settings/save'; settings: ShopSettings }
+  | { type: 'settings/save'; settings: ShopSettings; taxRate: number }
   | { type: 'data/import'; state: AppState }
   | { type: 'reset' };
 
@@ -137,16 +137,19 @@ export function reducer(state: AppState, action: Action): AppState {
 
     case 'job/save': {
       const previous = state.jobs.find((j) => j.id === action.job.id);
+      // Freeze the tax rate on the work order so a later shop rate change cannot
+      // re-tax a job that is already quoted, invoiced or paid.
+      const saved: Job = { ...action.job, taxRate: previous?.taxRate ?? state.taxRate };
       const jobs = previous
-        ? state.jobs.map((j) => (j.id === action.job.id ? action.job : j))
-        : [action.job, ...state.jobs];
+        ? state.jobs.map((j) => (j.id === saved.id ? saved : j))
+        : [saved, ...state.jobs];
       return {
         ...state,
         jobs,
-        items: applyStock(state.items, previous, action.job),
+        items: applyStock(state.items, previous, saved),
         nextJobNumber: previous
           ? state.nextJobNumber
-          : Math.max(state.nextJobNumber, action.job.number + 1),
+          : Math.max(state.nextJobNumber, saved.number + 1),
       };
     }
 
@@ -298,14 +301,19 @@ export function reducer(state: AppState, action: Action): AppState {
         ),
       };
 
-    case 'settings/save':
-      return { ...state, settings: action.settings };
+    case 'settings/save': {
+      const taxRate = Number.isFinite(action.taxRate)
+        ? Math.round(Math.min(0.5, Math.max(0, action.taxRate)) * 10000) / 10000
+        : state.taxRate;
+      return { ...state, settings: action.settings, taxRate };
+    }
 
     case 'data/import':
       return action.state;
 
     case 'reset':
-      return { ...seedState(), settings: state.settings };
+      // The shop's own details and tax rate survive a demo reset.
+      return { ...seedState(), settings: state.settings, taxRate: state.taxRate };
 
     default:
       return state;

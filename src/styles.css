@@ -956,6 +956,23 @@ textarea {
   justify-content: flex-end;
 }
 
+/* A single checkbox inside a field, e.g. the tax-exempt switch on a work order. */
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 0;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.field .check-row input {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  accent-color: #ea580c;
+}
+
 .form-grid {
   display: grid;
   gap: 14px;

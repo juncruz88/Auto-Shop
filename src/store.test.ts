@@ -78,6 +78,48 @@ function shopState(
   };
 }
 
+describe('settings/save', () => {
+  it('stores the shop tax rate with the shop details', () => {
+    const state = shopState([], []);
+
+    const next = reducer(state, {
+      type: 'settings/save',
+      settings: { shopName: 'New Name', currency: 'USD' },
+      taxRate: 0.0725,
+    });
+
+    expect(next.taxRate).toBe(0.0725);
+    expect(next.settings).toEqual({ shopName: 'New Name', currency: 'USD' });
+  });
+
+  it('keeps the shop tax rate through a demo reset', () => {
+    const state = { ...shopState([], []), taxRate: 0.05 };
+
+    expect(reducer(state, { type: 'reset' }).taxRate).toBe(0.05);
+  });
+});
+
+describe('job/save tax rate', () => {
+  it('stamps the shop tax rate on a new work order', () => {
+    const state = { ...shopState([], []), taxRate: 0.1 };
+
+    const next = reducer(state, { type: 'job/save', job: job('c', 1046, 100) });
+
+    expect(next.jobs[0].taxRate).toBe(0.1);
+    expect(jobPaymentTotals(next.jobs[0], [], next.taxRate).total).toBe(110);
+  });
+
+  it('keeps the rate an existing work order was written with', () => {
+    const written = { ...job('a', 1044, 100), taxRate: 0.0825 };
+    const state = { ...shopState([], []), jobs: [written], taxRate: 0.1 };
+
+    const next = reducer(state, { type: 'job/save', job: { ...written, notes: 'Edited' } });
+
+    expect(next.jobs[0].taxRate).toBe(0.0825);
+    expect(jobPaymentTotals(next.jobs[0], [], next.taxRate).total).toBe(108.25);
+  });
+});
+
 describe('payment/delete', () => {
   it('keeps the receipt that funded credit applied to another job', () => {
     const payments = [payment('p1', 'a', 120)];
