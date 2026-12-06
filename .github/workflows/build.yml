@@ -86,8 +86,10 @@ jobs:
   coopbook-offline-test:
     name: Coopbook offline reload test
     # The app's records have to survive a reload with no network, which only
-    # its service worker provides; nothing else in the pipeline covers it.
-    if: github.event_name == 'pull_request'
+    # its service worker provides; nothing else in the pipeline covers it. The
+    # default branch runs it too, so a merge is covered without waiting for
+    # the next pull request to open.
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -103,8 +105,31 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Key the browser cache on the Playwright version and the lockfile, so a
+      # version bump or a dependency change starts from a fresh download. The
+      # scanner job uses the same key, so one download serves both jobs.
+      - name: Read the Playwright version
+        id: playwright-version
+        run: echo "version=$(npx playwright --version)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-
+
       - name: Install Chromium for Playwright
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: npx playwright install --with-deps chromium
+
+      # System packages cannot be cached, so install them here when the browser
+      # itself came from the cache.
+      - name: Install Chromium system libraries
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
 
       - name: Run the Coopbook offline reload test
         run: npm run test:coopbook-offline
