@@ -38,3 +38,9 @@ jobs:
 
       - name: Compare both environments to this build and the tracked downloads
         run: npm run deploy:verify
+
+      # Coopbook is a separate site with its own worker and offline shell, which
+      # deploy:verify never looks at: fetch its sw.js and index.html, and fail
+      # when a deploy left a shell that can no longer refresh itself.
+      - name: Check the deployed Coopbook offline shell
+        run: npm run check:coopbook-offline
