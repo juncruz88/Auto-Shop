@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /**
- * Checks the page committed inside the Coopbook APK is the page
- * downloads/coopbook.html holds now. build:apk:coopbook copies that file into
- * assets/index.html before packaging, but the APK is never rebuilt in CI, so
- * rebuilding the page without repackaging the APK leaves the installed app
- * serving the older page: its own offline copy, not the site's. Nothing else
- * compares the binary with the page it was built from.
+ * Checks the payload assets committed inside the Coopbook APK are the files
+ * their sources hold now: the page downloads/coopbook.html and the download
+ * hook android-apk-coopbook/assets/download-hook.js. build:apk:coopbook copies
+ * both into assets/ before packaging, but the APK is never rebuilt in CI, so
+ * changing either source without repackaging the APK leaves the installed app
+ * serving the older copy. Nothing else compares the binary with what it was
+ * built from.
  *
- * The APK is a zip, so its assets/index.html is read directly — stored or
- * deflated — with no Android tools or unzip binary needed.
+ * The APK is a zip, so its assets are read directly — stored or deflated — with
+ * no Android tools or unzip binary needed.
  */
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -18,45 +19,65 @@ import { zipEntry } from './apk-manifest.mjs';
 /** The page the build copies into the APK. */
 export const PAGE = 'downloads/coopbook.html';
 
+/** The download hook the build copies into the APK. */
+export const HOOK = 'android-apk-coopbook/assets/download-hook.js';
+
+/** Each asset in the APK, and the source file the build copies it from. */
+export const PAYLOADS = [
+  { source: PAGE, entry: 'assets/index.html' },
+  { source: HOOK, entry: 'assets/download-hook.js' },
+];
+
 /** Where the build writes the APK, and the copy the deployed site serves. */
 export const APK_FILES = ['downloads/coopbook.apk', 'apps/coopbook/downloads/coopbook.apk'];
 
-/** The asset build:apk:coopbook writes the page to inside the APK. */
-export const ENTRY = 'assets/index.html';
-
-/** The page bytes embedded in one APK. */
-export function embeddedPage(apk) {
-  return zipEntry(apk, ENTRY);
+/** The asset bytes embedded in one APK. */
+export function embeddedAsset(apk, entry) {
+  return zipEntry(apk, entry);
 }
 
 /**
- * What is wrong with one APK's embedded page, or null when it matches. `apk` is
- * the file's bytes and `page` is what PAGE holds.
+ * What is wrong with one APK's embedded payload assets, or an empty list when
+ * each matches its source. `apk` is the file's bytes and `sources` maps each
+ * payload's source path to the bytes that file holds.
  */
-export function compare(file, apk, page) {
-  let embedded;
-  try {
-    embedded = embeddedPage(apk);
-  } catch (error) {
-    return `${file} cannot be unpacked: ${error.message}. Rebuild it with npm run build:apk:coopbook.`;
-  }
+export function compare(file, apk, sources) {
+  const problems = [];
+  for (const { source, entry } of PAYLOADS) {
+    const wanted = sources[source];
+    let embedded;
+    try {
+      embedded = embeddedAsset(apk, entry);
+    } catch (error) {
+      problems.push(
+        `${file} cannot be unpacked: ${error.message}. Rebuild it with npm run build:apk:coopbook.`,
+      );
+      return problems;
+    }
 
-  if (embedded.equals(page)) return null;
-  return (
-    `${file} embeds a different page: ${ENTRY} inside it is ${embedded.length} bytes, but ${PAGE} is ` +
-    `${page.length} bytes. Rebuild it with npm run build:apk:coopbook (signed with COOPBOOK_KEYSTORE), ` +
-    'then run npm run stage:coopbook-downloads and commit both copies.'
-  );
+    if (embedded.equals(wanted)) continue;
+    problems.push(
+      `${file} embeds a different ${entry}: ${entry} inside it is ${embedded.length} bytes, but ` +
+        `${source} is ${wanted.length} bytes. Rebuild it with npm run build:apk:coopbook ` +
+        '(signed with COOPBOOK_KEYSTORE), then run npm run stage:coopbook-downloads and commit both copies.',
+    );
+  }
+  return problems;
 }
 
 async function main() {
-  const page = await readFile(path.join(process.cwd(), PAGE)).catch(() => null);
-  if (page === null) {
-    console.error(
-      `::error::Missing ${PAGE}, so there is no page to compare an APK against. Run npm run build:coopbook-html.`,
-    );
-    process.exitCode = 1;
-    return;
+  const sources = {};
+  for (const { source, entry } of PAYLOADS) {
+    const bytes = await readFile(path.join(process.cwd(), source)).catch(() => null);
+    if (bytes === null) {
+      console.error(
+        `::error::Missing ${source}, so there is no ${entry} to compare an APK against. ` +
+          (source === PAGE ? 'Run npm run build:coopbook-html.' : 'Restore it from git.'),
+      );
+      process.exitCode = 1;
+      return;
+    }
+    sources[source] = bytes;
   }
 
   let checked = 0;
@@ -67,14 +88,16 @@ async function main() {
     if (apk === null) continue;
     checked += 1;
 
-    const problem = compare(file, apk, page);
-    if (problem === null) {
-      console.log(`OK ${file} embeds the page ${PAGE} holds now`);
+    const problems = compare(file, apk, sources);
+    if (problems.length === 0) {
+      console.log(
+        `OK ${file} embeds ${PAYLOADS.map((payload) => payload.entry).join(' and ')} as their sources hold them`,
+      );
       continue;
     }
 
     failed = true;
-    console.error(`::error::${problem}`);
+    for (const problem of problems) console.error(`::error::${problem}`);
   }
 
   if (checked === 0) console.log('No Coopbook APK is tracked, so there is nothing to check.');
