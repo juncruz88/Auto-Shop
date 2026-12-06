@@ -10,8 +10,9 @@
  *   node scripts/check-coopbook-deploy.mjs https://preview.example.com
  *
  * The file list is sw.js's SHELL list plus sw.js itself, which the worker can
- * never cache, and the URL is the offline check's, so the two scripts cannot
- * drift apart. tests/coopbook-build-id.test.mjs guards both rules.
+ * never cache, plus the two downloads the site hands out, and the URL is the
+ * offline check's, so the two scripts cannot drift apart.
+ * tests/coopbook-build-id.test.mjs guards both rules.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -41,6 +42,13 @@ export function buildId(files) {
 }
 
 /**
+ * The staged downloads apps/coopbook/downloads holds, which the site serves from
+ * /downloads/: stage:coopbook-downloads copies them there, and a deploy that
+ * kept an older copy hands out an older APK or single file.
+ */
+export const DOWNLOAD_FILES = ['coopbook.apk', 'coopbook.html'];
+
+/**
  * The files a deploy replaces: the shell sw.js prefetches, plus the worker
  * itself, which its own SHELL list can never hold.
  */
@@ -61,7 +69,9 @@ function headFile(file) {
 function headFiles() {
   // The list comes from HEAD's worker too, so the check is about what HEAD
   // deploys rather than about what this working tree would.
-  return deployedFiles(headFile('sw.js').toString('utf8')).map((file) => ({
+  const shell = deployedFiles(headFile('sw.js').toString('utf8'));
+  const downloads = DOWNLOAD_FILES.map((file) => `downloads/${file}`);
+  return [...shell, ...downloads].map((file) => ({
     path: file,
     bytes: headFile(file),
   }));

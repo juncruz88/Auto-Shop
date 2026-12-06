@@ -1,10 +1,12 @@
 name: Live sites
 
 # Scheduled workflows only run from the default branch, which is the pushed
-# source both environments are compared against. No secrets are needed: the
-# deployed build ID, commit label, HTML meta tag and tracked download
-# checksums are all public.
+# source both environments are compared against. A manual run can pick any
+# branch, and then the live sites are compared with that branch instead.
+# No secrets are needed: the deployed build ID, commit label, HTML meta tag and
+# tracked download checksums are all public.
 on:
+  workflow_dispatch:
   schedule:
     - cron: '17 6 * * *'
 
