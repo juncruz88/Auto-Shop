@@ -64,6 +64,12 @@ jobs:
       - name: Check the handed-out APK matches the newest release notes
         run: npm run check:coopbook-apk-version
 
+      # The APK embeds the page it was built from, and the APK is never rebuilt
+      # here: rebuilding the page without repackaging leaves the installed app
+      # serving its older offline copy while the site serves the new one.
+      - name: Check the APK embeds the current page
+        run: npm run check:coopbook-apk-payload
+
   scanner-smoke-test:
     name: Scanner browser smoke test
     runs-on: ubuntu-latest
