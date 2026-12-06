@@ -14,6 +14,7 @@
  */
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { fetchLive } from './live-fetch.mjs';
 
 export const SITE = 'https://coopbook-yhb3wz.freebuff.site';
 
@@ -71,12 +72,18 @@ export function offlineRefreshProblems({ worker, page }) {
 }
 
 async function read(url) {
-  const response = await fetch(`${url}?t=${Date.now()}`, { cache: 'no-store' });
+  // A dropped connection or a 5xx from the edge is a blip, not a stale shell,
+  // so the shared retry absorbs it before the file is reported as unreadable.
+  const response = await fetchLive(url);
   if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
   return response.text();
 }
 
-/** Fetch the deployed shell until it is ready, then report what is missing. */
+/**
+ * Fetch the deployed shell until it is ready, then report what is missing. The
+ * outer loop is about the deploy rather than the network: a site that has just
+ * been replaced can answer 404 or serve a stale shell for a few seconds.
+ */
 export async function checkSite(base, { attempts = 6, delayMs = 5000 } = {}) {
   let problems = [];
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
@@ -86,8 +93,6 @@ export async function checkSite(base, { attempts = 6, delayMs = 5000 } = {}) {
         page: await read(`${base}/index.html`),
       });
     } catch (error) {
-      // A fresh deploy can answer 404 or drop a connection for a moment while
-      // it moves, so a failed fetch is retried like a stale shell.
       problems = [error instanceof Error ? error.message : String(error)];
     }
     if (problems.length === 0) return { attempt, problems };

@@ -10,7 +10,7 @@
  *   node scripts/check-coopbook-deploy.mjs https://preview.example.com
  *
  * The file list is sw.js's SHELL list plus sw.js itself, which the worker can
- * never cache, plus the two downloads the site hands out, and the URL is the
+ * never cache, plus the three files staging hands out, and the URL is the
  * offline check's, so the two scripts cannot drift apart.
  * tests/coopbook-build-id.test.mjs guards both rules.
  */
@@ -19,6 +19,7 @@ import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { SITE } from './check-coopbook-offline.mjs';
+import { fetchLive } from './live-fetch.mjs';
 
 /**
  * The shell sw.js prefetches, which is what a deploy has to replace together.
@@ -42,11 +43,11 @@ export function buildId(files) {
 }
 
 /**
- * The staged downloads apps/coopbook/downloads holds, which the site serves from
- * /downloads/: stage:coopbook-downloads copies them there, and a deploy that
- * kept an older copy hands out an older APK or single file.
+ * The files staging puts in apps/coopbook/downloads, which the site serves from
+ * /downloads/: a deploy that kept an older copy hands out an older APK, single
+ * file or manifest, and the manifest is what a download is checked against.
  */
-export const DOWNLOAD_FILES = ['coopbook.apk', 'coopbook.html'];
+export const DOWNLOAD_FILES = ['SHA256SUMS', 'coopbook.apk', 'coopbook.html'];
 
 /**
  * The files a deploy replaces: the shell sw.js prefetches, plus the worker
@@ -56,6 +57,13 @@ export function deployedFiles(worker) {
   const files = shellFiles(worker);
   if (files.length === 0) throw new Error("sw.js's SHELL list names no ./ files");
   return files.includes('sw.js') ? files : [...files, 'sw.js'];
+}
+
+/**
+ * Every path the check compares: the shell, the worker, and the downloads.
+ */
+export function deployedPaths(worker) {
+  return [...deployedFiles(worker), ...DOWNLOAD_FILES.map((file) => `downloads/${file}`)];
 }
 
 function headFile(file) {
@@ -69,18 +77,22 @@ function headFile(file) {
 function headFiles() {
   // The list comes from HEAD's worker too, so the check is about what HEAD
   // deploys rather than about what this working tree would.
-  const shell = deployedFiles(headFile('sw.js').toString('utf8'));
-  const downloads = DOWNLOAD_FILES.map((file) => `downloads/${file}`);
-  return [...shell, ...downloads].map((file) => ({
+  return deployedPaths(headFile('sw.js').toString('utf8')).map((file) => ({
     path: file,
     bytes: headFile(file),
   }));
 }
 
 async function deployedFile(base, file) {
-  const response = await fetch(`${base}/${file}?t=${Date.now()}`, { cache: 'no-store' });
-  if (!response.ok) return { path: file, error: `HTTP ${response.status}` };
-  return { path: file, bytes: Buffer.from(await response.arrayBuffer()) };
+  try {
+    // A blip on one file must not fail the daily run, so a network error or a
+    // 5xx is retried before it is reported.
+    const response = await fetchLive(`${base}/${file}`);
+    if (!response.ok) return { path: file, error: `HTTP ${response.status}` };
+    return { path: file, bytes: Buffer.from(await response.arrayBuffer()) };
+  } catch (error) {
+    return { path: file, error: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 async function main() {
@@ -97,7 +109,7 @@ async function main() {
     const missing = live.filter((file) => file.error);
     if (missing.length > 0) {
       for (const file of missing) console.error(`::error::${base}/${file.path}: ${file.error}`);
-      console.error(`\n${base} does not serve the shell files. Deploy it from this commit.`);
+      console.error(`\n${base} does not serve every file HEAD deploys. Deploy it from this commit.`);
       process.exitCode = 1;
       return;
     }
