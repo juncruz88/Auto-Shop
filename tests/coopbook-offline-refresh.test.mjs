@@ -10,7 +10,12 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { checkSite, offlineRefreshProblems } from '../scripts/check-coopbook-offline.mjs';
+import {
+  checkSite,
+  closingLine,
+  main,
+  offlineRefreshProblems,
+} from '../scripts/check-coopbook-offline.mjs';
 
 const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'coopbook');
 const worker = readFileSync(path.join(appDir, 'sw.js'), 'utf8');
@@ -135,5 +140,97 @@ describe('coopbook offline check retry', () => {
     const site = deployedSite({ 'sw.js': [new Error('fetch failed'), 200] });
     const result = await checkSite(SITE, { ...fast, fetchImpl: site.fetchImpl });
     expect(result).toMatchObject({ attempt: 2, kind: 'ready' });
+  });
+});
+
+/** Run main() against a stub site and capture everything it printed. */
+async function run(base, queues, { attempts = 2, fetchImpl } = {}) {
+  const site = deployedSite(queues);
+  const out = [];
+  const err = [];
+  const exit = [];
+  const code = await main({
+    base,
+    run: (target) =>
+      checkSite(target, {
+        attempts,
+        delayMs: 0,
+        fetchImpl: fetchImpl ?? site.fetchImpl,
+      }),
+    log: (line) => out.push(line),
+    error: (line) => err.push(line),
+    setExitCode: (value) => exit.push(value),
+  });
+  return { code, out, err, exit, hits: site.hits };
+}
+
+describe('coopbook offline report', () => {
+  it('closes with a redeploy when the site answers but serves a stale shell', async () => {
+    const stale = page.replace('src="app.js"', 'src="app.js?v=3"');
+    const { code, out, err, exit } = await run(SITE, {}, {
+      fetchImpl: async (url) =>
+        new URL(url).pathname === '/index.html'
+          ? new Response(stale, { status: 200 })
+          : new Response(worker, { status: 200 }),
+    });
+
+    expect(code).toBe(1);
+    expect(out).toEqual([]);
+    expect(err.at(-1)).toBe(`\n${SITE} serves a stale offline shell. Deploy it from this commit.`);
+    expect(err.join('\n')).toContain('index.html loads app.js?v=3');
+    expect(err.join('\n')).not.toContain('could not be read');
+    expect(exit).toEqual([1]);
+  });
+
+  it('closes with the site being down when it could not be read', async () => {
+    const { code, out, err, exit } = await run(SITE, { 'sw.js': [500] });
+
+    expect(code).toBe(1);
+    expect(out).toEqual([]);
+    expect(err.at(-1)).toBe(
+      `\n${SITE} could not be read after 2 attempts. ` +
+        'That is a failure of the site rather than of its shell; check it is up.',
+    );
+    expect(err[0]).toBe(`::error::${SITE}: ${SITE}/sw.js: HTTP 500`);
+    expect(err.join('\n')).not.toContain('stale offline shell');
+    expect(exit).toEqual([1]);
+  });
+
+  it('says one attempt when waiting could not have helped', async () => {
+    const { err } = await run(SITE, { 'sw.js': [403] }, { attempts: 6 });
+    expect(err.at(-1)).toContain('could not be read after 1 attempt.');
+  });
+
+  it('prints the OK line and sets no exit code for a healthy site', async () => {
+    const { code, out, err, exit } = await run(SITE, {});
+
+    expect(code).toBe(0);
+    expect(out).toEqual([`OK ${SITE} still refreshes the offline shell (ready on attempt 1).`]);
+    expect(err).toEqual([]);
+    expect(exit).toEqual([]);
+  });
+
+  it('reports a check that blew up instead of a verdict', async () => {
+    const errors = [];
+    const exit = [];
+    const code = await main({
+      base: SITE,
+      run: async () => {
+        throw new Error('something unexpected');
+      },
+      log: () => {},
+      error: (line) => errors.push(line),
+      setExitCode: (value) => exit.push(value),
+    });
+
+    expect(code).toBe(1);
+    expect(errors).toEqual(['::error::something unexpected']);
+    expect(exit).toEqual([1]);
+  });
+
+  it('names the outcome in one closing line, whatever the kind', () => {
+    expect(closingLine(SITE, { kind: 'ready', attempt: 1 })).toContain('still refreshes');
+    expect(closingLine(SITE, { kind: 'stale', attempt: 2 })).toContain('stale offline shell');
+    expect(closingLine(SITE, { kind: 'unreadable', attempt: 6 })).toContain('after 6 attempts');
   });
 });

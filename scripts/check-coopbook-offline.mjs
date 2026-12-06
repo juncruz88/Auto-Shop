@@ -141,25 +141,60 @@ export async function checkSite(
   return { attempt: attempts, ...last };
 }
 
-async function main() {
-  const base = (process.argv[2] ?? SITE).replace(/\/+$/, '');
+/**
+ * The report the check leaves behind. Every failing kind ends with one closing
+ * line, because the reader's next move is different: a stale shell needs a
+ * deploy from this commit, while a site that could not be read needs looking at
+ * rather than redeploying. `main` and its tests both go through here.
+ */
+export function closingLine(base, { kind, attempt }) {
+  if (kind === 'ready') {
+    return `OK ${base} still refreshes the offline shell (ready on attempt ${attempt}).`;
+  }
+  if (kind === 'stale') {
+    return `${base} serves a stale offline shell. Deploy it from this commit.`;
+  }
+  return (
+    `${base} could not be read after ${attempt} attempt${attempt === 1 ? '' : 's'}. ` +
+    'That is a failure of the site rather than of its shell; check it is up.'
+  );
+}
+
+/**
+ * Report one outcome and return the exit code it deserves. The writers are
+ * injected so a test can read exactly what a run would print.
+ */
+export function report(base, outcome, { log = console.log, error = console.error } = {}) {
+  if (outcome.kind === 'ready') {
+    log(closingLine(base, outcome));
+    return 0;
+  }
+  for (const problem of outcome.problems) error(`::error::${base}: ${problem}`);
+  error(`\n${closingLine(base, outcome)}`);
+  return 1;
+}
+
+/**
+ * Run the check against `base` and report it. Every part is injectable so the
+ * closing line for each outcome is covered by a test rather than by a live site.
+ */
+export async function main({
+  base = (process.argv[2] ?? SITE).replace(/\/+$/, ''),
+  run = checkSite,
+  log = console.log,
+  error = console.error,
+  setExitCode = (code) => {
+    process.exitCode = code;
+  },
+} = {}) {
   try {
-    const { attempt, kind, problems } = await checkSite(base);
-    if (kind === 'ready') {
-      console.log(`OK ${base} still refreshes the offline shell (ready on attempt ${attempt}).`);
-      return;
-    }
-    for (const problem of problems) console.error(`::error::${base}: ${problem}`);
-    console.error(
-      kind === 'stale'
-        ? `\n${base} serves a stale offline shell. Deploy it from this commit.`
-        : `\n${base} could not be read after ${attempt} attempt${attempt === 1 ? '' : 's'}. ` +
-            'That is a failure of the site rather than of its shell; check it is up.',
-    );
-    process.exitCode = 1;
-  } catch (error) {
-    console.error(`::error::${error instanceof Error ? error.message : String(error)}`);
-    process.exitCode = 1;
+    const code = report(base, await run(base), { log, error });
+    if (code !== 0) setExitCode(code);
+    return code;
+  } catch (failure) {
+    error(`::error::${failure instanceof Error ? failure.message : String(failure)}`);
+    setExitCode(1);
+    return 1;
   }
 }
 
