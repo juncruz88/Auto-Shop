@@ -9,29 +9,26 @@
  *   npm run check:coopbook-deploy
  *   node scripts/check-coopbook-deploy.mjs https://preview.example.com
  *
- * tests/coopbook-offline-refresh.test.mjs guards the shell rules themselves;
- * this checks which build the deployed site actually serves.
+ * The file list is sw.js's SHELL list and the URL is the offline check's, so
+ * the two scripts cannot drift apart. tests/coopbook-build-id.test.mjs guards
+ * both rules.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-
-export const SITE = 'https://coopbook-yhb3wz.freebuff.site';
+import { SITE } from './check-coopbook-offline.mjs';
 
 /**
- * The shell sw.js keeps, which is what a deploy replaces: a page, script,
- * stylesheet, worker, manifest, icon or release-notes change all move the ID.
+ * The shell sw.js prefetches, which is what a deploy has to replace together.
+ * './' is the page itself, so it names index.html and collapses with it.
  */
-export const SHELL_FILES = [
-  'index.html',
-  'app.js',
-  'styles.css',
-  'sw.js',
-  'manifest.webmanifest',
-  'icon.svg',
-  'RELEASE-NOTES.md',
-];
+export function shellFiles(worker) {
+  const list = worker.match(/const SHELL = \[([\s\S]*?)\];/);
+  if (!list) throw new Error('sw.js has no SHELL list to read the deployed files from');
+  const files = [...list[1].matchAll(/'\.\/([^']*)'/g)].map((match) => match[1] || 'index.html');
+  return [...new Set(files)];
+}
 
 /** A build ID over file names and bytes, so a rename or an edit moves it. */
 export function buildId(files) {
@@ -43,15 +40,20 @@ export function buildId(files) {
   return hash.digest('hex').slice(0, 16);
 }
 
-function headFiles() {
-  return SHELL_FILES.map((file) => ({
-    path: file,
-    // HEAD's bytes, not the working tree's: a local edit must not make an
-    // older deploy look current.
-    bytes: execFileSync('git', ['show', `HEAD:apps/coopbook/${file}`], {
-      maxBuffer: 16 * 1024 * 1024,
-    }),
-  }));
+function headFile(file) {
+  // HEAD's bytes, not the working tree's: a local edit must not make an older
+  // deploy look current.
+  return execFileSync('git', ['show', `HEAD:apps/coopbook/${file}`], {
+    maxBuffer: 16 * 1024 * 1024,
+  });
+}
+
+function headShell() {
+  // The list comes from HEAD's worker too, so the check is about what HEAD
+  // deploys rather than about what this working tree would.
+  const files = shellFiles(headFile('sw.js').toString('utf8'));
+  if (files.length === 0) throw new Error("sw.js's SHELL list names no ./ files");
+  return files.map((file) => ({ path: file, bytes: headFile(file) }));
 }
 
 async function deployedFile(base, file) {
@@ -63,13 +65,13 @@ async function deployedFile(base, file) {
 async function main() {
   const base = (process.argv[2] ?? SITE).replace(/\/+$/, '');
   try {
-    const head = headFiles();
+    const head = headShell();
     const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
       encoding: 'utf8',
     }).trim();
 
     const live = [];
-    for (const file of SHELL_FILES) live.push(await deployedFile(base, file));
+    for (const file of head) live.push(await deployedFile(base, file.path));
 
     const missing = live.filter((file) => file.error);
     if (missing.length > 0) {
