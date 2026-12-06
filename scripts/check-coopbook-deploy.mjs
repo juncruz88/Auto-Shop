@@ -8,6 +8,7 @@
  *
  *   npm run check:coopbook-deploy
  *   node scripts/check-coopbook-deploy.mjs https://preview.example.com
+ *   npm run deploy:coopbook:verify   this check and the offline one, post-deploy
  *
  * The file list is sw.js's SHELL list plus sw.js itself, which the worker can
  * never cache, plus the three files staging hands out, and the URL is the
