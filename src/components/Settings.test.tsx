@@ -74,15 +74,30 @@ vi.mock('../lib/backup', async (importOriginal) => {
 const SAFETY_ERROR =
   'Could not save a safety snapshot: Quota exceeded. The current shop was not replaced.';
 
-async function confirm(phrase: string, action: string) {
+async function submitTypedConfirm(phrase: string, action: string) {
   const dialog = await screen.findByRole('dialog');
   fireEvent.change(within(dialog).getByLabelText(/Type .* to confirm/i), {
     target: { value: phrase },
   });
   fireEvent.click(within(dialog).getByRole('button', { name: action }));
+  return dialog;
+}
+
+async function expectBlocked(phrase: string, action: string) {
+  const dialog = await submitTypedConfirm(phrase, action);
   await waitFor(() =>
     expect(within(dialog).getByRole('alert').textContent).toContain(SAFETY_ERROR),
   );
+}
+
+async function expectCompleted(phrase: string, action: string) {
+  await submitTypedConfirm(phrase, action);
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+}
+
+function expectImportDispatched() {
+  expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+  expect(mocks.dispatch).toHaveBeenCalledWith(expect.objectContaining({ type: 'data/import' }));
 }
 
 beforeEach(() => {
@@ -103,7 +118,7 @@ describe('Settings safety gate', () => {
     render(<Settings />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
-    await confirm('REPLACE', 'Replace data');
+    await expectBlocked('REPLACE', 'Replace data');
 
     expect(mocks.saveLocalBackup).toHaveBeenCalledTimes(1);
     expect(mocks.dispatch).not.toHaveBeenCalled();
@@ -116,7 +131,7 @@ describe('Settings safety gate', () => {
 
     const input = document.querySelector('input[type="file"]')!;
     fireEvent.change(input, { target: { files: [file] } });
-    await confirm('REPLACE', 'Replace data');
+    await expectBlocked('REPLACE', 'Replace data');
 
     expect(mocks.saveLocalBackup).toHaveBeenCalledTimes(1);
     expect(mocks.dispatch).not.toHaveBeenCalled();
@@ -126,9 +141,49 @@ describe('Settings safety gate', () => {
     render(<Settings />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Reset demo data' }));
-    await confirm('RESET', 'Reset data');
+    await expectBlocked('RESET', 'Reset data');
 
     expect(mocks.saveLocalBackup).toHaveBeenCalledTimes(1);
     expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+});
+
+describe('Settings destructive actions', () => {
+  beforeEach(() => {
+    mocks.saveLocalBackup.mockResolvedValue({ storage: 'app' });
+  });
+
+  it('dispatches a local restore and closes the dialog when the safety snapshot succeeds', async () => {
+    render(<Settings />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+    await expectCompleted('REPLACE', 'Replace data');
+
+    expect(mocks.saveLocalBackup).toHaveBeenCalledTimes(1);
+    expectImportDispatched();
+  });
+
+  it('dispatches a file restore and closes the dialog when the safety snapshot succeeds', async () => {
+    const json = JSON.stringify({ app: 'ridgeline-autoshop', state: mocks.state });
+    const file = new File([json], 'shop-backup.json', { type: 'application/json' });
+    render(<Settings />);
+
+    const input = document.querySelector('input[type="file"]')!;
+    fireEvent.change(input, { target: { files: [file] } });
+    await expectCompleted('REPLACE', 'Replace data');
+
+    expect(mocks.saveLocalBackup).toHaveBeenCalledTimes(1);
+    expectImportDispatched();
+  });
+
+  it('dispatches a demo reset and closes the dialog when the safety snapshot succeeds', async () => {
+    render(<Settings />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset demo data' }));
+    await expectCompleted('RESET', 'Reset data');
+
+    expect(mocks.saveLocalBackup).toHaveBeenCalledTimes(1);
+    expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'reset' });
   });
 });
