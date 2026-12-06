@@ -40,7 +40,14 @@ jobs:
         run: npm run deploy:verify
 
       # Coopbook is a separate site with its own worker and offline shell, which
-      # deploy:verify never looks at: fetch its sw.js and index.html, and fail
-      # when a deploy left a shell that can no longer refresh itself.
+      # deploy:verify never looks at. Both steps below run even when the
+      # comparison above failed, so one stale environment cannot hide another.
+      - name: Compare the deployed Coopbook build to this checkout
+        if: always()
+        run: npm run check:coopbook-deploy
+
+      # A current shell can still be one that can no longer refresh itself, so
+      # the build comparison above does not cover it.
       - name: Check the deployed Coopbook offline shell
+        if: always()
         run: npm run check:coopbook-offline

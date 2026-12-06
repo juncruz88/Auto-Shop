@@ -22,6 +22,7 @@
     "check:download-version": "node scripts/check-download-version.mjs",
     "check:tag-annotated": "node scripts/check-release-tag-annotated.mjs",
     "check:coopbook-offline": "node scripts/check-coopbook-offline.mjs",
+    "check:coopbook-deploy": "node scripts/check-coopbook-deploy.mjs",
     "deploy:sites": "node scripts/deploy-sites.mjs",
     "deploy:verify": "node scripts/deploy-sites.mjs --verify",
     "prepare:manongtom": "node scripts/prepare-manong-tom-pwa.mjs",
