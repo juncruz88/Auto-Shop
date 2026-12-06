@@ -30,6 +30,18 @@ jobs:
       - name: Run tests
         run: npm test
 
+      # The single-file page is built from the app's sources and committed, so a
+      # source change that was never rebuilt ships a page that no longer matches
+      # the app; nothing else compares the two.
+      - name: Check the committed single file matches a fresh build
+        run: npm run check:coopbook-single-file
+
+      # A debug-signed APK can never be replaced by a release build on a phone
+      # that installed it, and committing one by hand would bypass both the
+      # build's refusal and the staging step that withholds it.
+      - name: Check the handed-out APKs are release-signed
+        run: npm run check:coopbook-apk
+
   scanner-smoke-test:
     name: Scanner browser smoke test
     runs-on: ubuntu-latest

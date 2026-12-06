@@ -16,7 +16,7 @@ const appDir = path.join(root, 'apps', 'coopbook');
 const app = readFileSync(path.join(appDir, 'app.js'), 'utf8');
 const notes = readFileSync(path.join(appDir, 'RELEASE-NOTES.md'), 'utf8');
 const worker = readFileSync(path.join(appDir, 'sw.js'), 'utf8');
-const builder = readFileSync(path.join(root, 'scripts', 'build-coopbook-html.mjs'), 'utf8');
+const builder = readFileSync(path.join(root, 'scripts', 'coopbook-single-file.mjs'), 'utf8');
 const single = readFileSync(path.join(root, 'downloads', 'coopbook.html'), 'utf8');
 
 describe('coopbook release notes link', () => {
