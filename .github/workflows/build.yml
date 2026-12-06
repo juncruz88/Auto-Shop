@@ -57,6 +57,13 @@ jobs:
       - name: Check the handed-out APKs are release-signed
         run: npm run check:coopbook-apk
 
+      # The build takes both version values from the environment, so an APK
+      # built before a version bump can be committed after the notes already
+      # describe the new release. The notes are what a farmer reads before
+      # installing, so nothing else compares them with the binary.
+      - name: Check the handed-out APK matches the newest release notes
+        run: npm run check:coopbook-apk-version
+
   scanner-smoke-test:
     name: Scanner browser smoke test
     runs-on: ubuntu-latest

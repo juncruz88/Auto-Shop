@@ -23,6 +23,7 @@
     "check:tag-annotated": "node scripts/check-release-tag-annotated.mjs",
     "check:coopbook-offline": "node scripts/check-coopbook-offline.mjs",
     "check:coopbook-apk": "node scripts/check-coopbook-apk.mjs",
+    "check:coopbook-apk-version": "node scripts/check-coopbook-apk-version.mjs",
     "check:coopbook-single-file": "node scripts/check-coopbook-single-file.mjs",
     "check:coopbook-download-copies": "node scripts/check-coopbook-download-copies.mjs",
     "check:coopbook-sha256sums": "node scripts/check-coopbook-sha256sums.mjs",
