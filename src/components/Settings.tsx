@@ -13,6 +13,7 @@ import {
   type ExternalBackupStatus,
   type LocalBackupSummary,
 } from '../lib/localBackups';
+import { runWithSafetySnapshot } from '../lib/safetyGate';
 import { useBackupHealth } from '../lib/useBackupHealth';
 import { PIN_LENGTH, hasPin, requestLock } from '../lib/pin';
 import PinModal, { type PinMode } from './PinModal';
@@ -154,19 +155,6 @@ export default function Settings() {
     }
   }
 
-  async function snapshotCurrent(): Promise<string | null> {
-    try {
-      await saveLocalBackup(state);
-      return null;
-    } catch (err) {
-      const reason =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Local snapshot storage is unavailable.';
-      return `Could not save a safety snapshot: ${reason} The current shop was not replaced.`;
-    }
-  }
-
   async function snapshotNow() {
     setError('');
     setFolderError('');
@@ -207,10 +195,12 @@ export default function Settings() {
     try {
       const record = await getLocalBackup(backup.id);
       if (!record) return 'That local backup is no longer available.';
-      const failure = await snapshotCurrent();
-      if (failure) return failure;
       const preview = readBackup(JSON.stringify(record.state), state.settings);
-      dispatch({ type: 'data/import', state: preview.state });
+      const result = await runWithSafetySnapshot(
+        () => saveLocalBackup(state),
+        () => dispatch({ type: 'data/import', state: preview.state }),
+      );
+      if (!result.ok) return result.error;
       flash('Local backup restored.');
       await reloadLocalBackups();
       return null;
@@ -508,9 +498,11 @@ export default function Settings() {
           confirmLabel="Replace data"
           onClose={() => setPending(null)}
           onConfirm={async () => {
-            const failure = await snapshotCurrent();
-            if (failure) return failure;
-            dispatch({ type: 'data/import', state: pending.state });
+            const result = await runWithSafetySnapshot(
+              () => saveLocalBackup(state),
+              () => dispatch({ type: 'data/import', state: pending.state }),
+            );
+            if (!result.ok) return result.error;
             flash('Backup restored.');
             await reloadLocalBackups();
             return null;
@@ -599,9 +591,11 @@ export default function Settings() {
           onClose={() => setPendingReset(false)}
           onConfirm={async () => {
             setError('');
-            const failure = await snapshotCurrent();
-            if (failure) return failure;
-            dispatch({ type: 'reset' });
+            const result = await runWithSafetySnapshot(
+              () => saveLocalBackup(state),
+              () => dispatch({ type: 'reset' }),
+            );
+            if (!result.ok) return result.error;
             flash('Demo data restored.');
             await reloadLocalBackups();
             return null;
