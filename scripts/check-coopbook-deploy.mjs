@@ -12,7 +12,8 @@
  * The file list is sw.js's SHELL list plus sw.js itself, which the worker can
  * never cache, plus the three files staging hands out, and the URL is the
  * offline check's, so the two scripts cannot drift apart.
- * tests/coopbook-build-id.test.mjs guards both rules.
+ * tests/coopbook-build-id.test.mjs guards both rules, and
+ * tests/coopbook-deploy-report.test.mjs pins the report below.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -95,40 +96,110 @@ async function deployedFile(base, file) {
   }
 }
 
-async function main() {
-  const base = (process.argv[2] ?? SITE).replace(/\/+$/, '');
-  try {
-    const head = headFiles();
-    const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
-      encoding: 'utf8',
-    }).trim();
+function headCommit() {
+  return execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+}
 
-    const live = [];
-    for (const file of head) live.push(await deployedFile(base, file.path));
+/**
+ * HEAD's files and what the site serves for each. `head`, `commit` and
+ * `fetchFile` are injectable so a test can stand in for the repository and the
+ * site instead of needing both.
+ */
+export async function checkDeploy(
+  base,
+  { head = headFiles(), commit = headCommit(), fetchFile = deployedFile } = {},
+) {
+  const live = [];
+  for (const file of head) live.push(await fetchFile(base, file.path));
+  return deployOutcome({ head, live, commit });
+}
 
-    const missing = live.filter((file) => file.error);
-    if (missing.length > 0) {
-      for (const file of missing) console.error(`::error::${base}/${file.path}: ${file.error}`);
-      console.error(`\n${base} does not serve every file HEAD deploys. Deploy it from this commit.`);
-      process.exitCode = 1;
-      return;
-    }
+/**
+ * Compare what HEAD deploys with what the site serves. The outcome says which
+ * kind of failure it was, because the reader's next move differs: a file the
+ * site does not serve at all needs a deploy that lands, while a served file that
+ * differs is an older deploy to replace.
+ */
+export function deployOutcome({ head, live, commit }) {
+  const missing = live.filter((file) => file.error);
+  if (missing.length > 0) {
+    return {
+      kind: 'missing',
+      commit,
+      build: buildId(head),
+      missing: missing.map((file) => ({ path: file.path, message: file.error })),
+    };
+  }
 
-    const drifted = live
-      .filter((file, index) => !file.bytes.equals(head[index].bytes))
-      .map((file) => file.path);
-    if (drifted.length === 0) {
-      console.log(`OK ${base} serves HEAD ${commit} (build ${buildId(head)}).`);
-      return;
-    }
-    console.error(
-      `::error::${base} does not serve HEAD ${commit}: ${drifted.join(', ')} differ ` +
-        `(live build ${buildId(live)}, expected ${buildId(head)}). Redeploy it.`,
+  const drifted = live
+    .filter((file, index) => !file.bytes.equals(head[index].bytes))
+    .map((file) => file.path);
+  if (drifted.length === 0) return { kind: 'ready', commit, build: buildId(head) };
+  return {
+    kind: 'drifted',
+    commit,
+    build: buildId(head),
+    liveBuild: buildId(live),
+    drifted,
+  };
+}
+
+/**
+ * The report's closing line. Every failing kind ends with one, so the reader
+ * learns what to do rather than only what differs.
+ */
+export function closingLine(base, outcome) {
+  if (outcome.kind === 'ready') {
+    return `OK ${base} serves HEAD ${outcome.commit} (build ${outcome.build}).`;
+  }
+  if (outcome.kind === 'drifted') {
+    return (
+      `${base} does not serve HEAD ${outcome.commit}: ${outcome.drifted.join(', ')} differ ` +
+      `(live build ${outcome.liveBuild}, expected ${outcome.build}). Redeploy it.`
     );
-    process.exitCode = 1;
-  } catch (error) {
-    console.error(`::error::${error instanceof Error ? error.message : String(error)}`);
-    process.exitCode = 1;
+  }
+  return `${base} does not serve every file HEAD deploys. Deploy it from this commit.`;
+}
+
+/**
+ * Report one outcome and return the exit code it deserves. The writers are
+ * injected so a test can read exactly what a run would print.
+ */
+export function report(base, outcome, { log = console.log, error = console.error } = {}) {
+  if (outcome.kind === 'ready') {
+    log(closingLine(base, outcome));
+    return 0;
+  }
+  if (outcome.kind === 'missing') {
+    for (const file of outcome.missing) error(`::error::${base}/${file.path}: ${file.message}`);
+    error(`\n${closingLine(base, outcome)}`);
+    return 1;
+  }
+  error(`::error::${closingLine(base, outcome)}`);
+  return 1;
+}
+
+/**
+ * Run the check against `base` and report it. Every part is injectable so each
+ * kind of failure has its lines pinned by a test rather than by a live site.
+ */
+export async function main({
+  base = (process.argv[2] ?? SITE).replace(/\/+$/, ''),
+  run = checkDeploy,
+  log = console.log,
+  error = console.error,
+  setExitCode = (code) => {
+    process.exitCode = code;
+  },
+} = {}) {
+  try {
+    const code = report(base, await run(base), { log, error });
+    if (code !== 0) setExitCode(code);
+    return code;
+  } catch (failure) {
+    error(`::error::${failure instanceof Error ? failure.message : String(failure)}`);
+    setExitCode(1);
+    return 1;
   }
 }
 
