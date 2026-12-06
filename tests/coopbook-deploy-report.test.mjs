@@ -204,6 +204,6 @@ describe('coopbook deploy report', () => {
     expect(closingLine(SITE, drifted)).toContain('sw.js differ');
     expect(closingLine(SITE, drifted)).toContain("Redeploy it.");
     expect(closingLine(SITE, missing)).toContain('does not serve every file');
-    expect(() => report(SITE, missing, { log: () => {}, error: () => {} })).not.toThrow();
+    expect(report(SITE, missing, { log: () => {}, error: () => {} })).toBe(1);
   });
 });
