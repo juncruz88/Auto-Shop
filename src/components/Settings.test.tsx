@@ -1,0 +1,134 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import Settings from './Settings';
+
+const mocks = vi.hoisted(() => {
+  const state = {
+    customers: [],
+    vehicles: [],
+    items: [],
+    jobs: [],
+    appointments: [],
+    settings: { shopName: 'Current Shop', currency: 'PHP' },
+    taxRate: 0.1,
+    nextJobNumber: 1001,
+  };
+  const backup = {
+    id: 'idb:1',
+    storage: 'app' as const,
+    savedAt: '2026-12-06T10:00:00.000Z',
+    customers: 0,
+    vehicles: 0,
+    jobs: 0,
+    items: 0,
+    appointments: 0,
+    state,
+  };
+  return {
+    state,
+    backup,
+    dispatch: vi.fn(),
+    saveLocalBackup: vi.fn(),
+    listLocalBackups: vi.fn(),
+    getLocalBackup: vi.fn(),
+  };
+});
+
+vi.mock('../store', () => ({
+  useShop: () => ({ state: mocks.state, dispatch: mocks.dispatch }),
+}));
+
+vi.mock('../lib/useBackupHealth', () => ({
+  useBackupHealth: () => ({ summary: '' }),
+}));
+
+vi.mock('../lib/pin', () => ({
+  PIN_LENGTH: 4,
+  hasPin: () => false,
+  requestLock: vi.fn(),
+}));
+
+vi.mock('./PinModal', () => ({ default: () => null }));
+
+vi.mock('../lib/localBackups', () => ({
+  MAX_LOCAL_BACKUPS: 10,
+  chooseExternalBackupFolder: vi.fn(),
+  clearExternalBackupFolder: vi.fn(),
+  getExternalBackupStatus: () => ({
+    available: false,
+    configured: false,
+    ready: false,
+    label: '',
+  }),
+  getLocalBackup: mocks.getLocalBackup,
+  listLocalBackups: mocks.listLocalBackups,
+  saveLocalBackup: mocks.saveLocalBackup,
+}));
+
+vi.mock('../lib/backup', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../lib/backup')>();
+  return { ...actual, saveBackupFile: vi.fn() };
+});
+
+const SAFETY_ERROR =
+  'Could not save a safety snapshot: Quota exceeded. The current shop was not replaced.';
+
+async function confirm(phrase: string, action: string) {
+  const dialog = await screen.findByRole('dialog');
+  fireEvent.change(within(dialog).getByLabelText(/Type .* to confirm/i), {
+    target: { value: phrase },
+  });
+  fireEvent.click(within(dialog).getByRole('button', { name: action }));
+  await waitFor(() =>
+    expect(within(dialog).getByRole('alert').textContent).toContain(SAFETY_ERROR),
+  );
+}
+
+beforeEach(() => {
+  mocks.dispatch.mockReset();
+  mocks.saveLocalBackup.mockReset().mockRejectedValue(new Error('Quota exceeded.'));
+  mocks.listLocalBackups.mockReset().mockResolvedValue([mocks.backup]);
+  mocks.getLocalBackup
+    .mockReset()
+    .mockResolvedValue({ ...mocks.backup, state: mocks.state });
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('Settings safety gate', () => {
+  it('does not dispatch when a local snapshot restore cannot save its safety snapshot', async () => {
+    render(<Settings />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+    await confirm('REPLACE', 'Replace data');
+
+    expect(mocks.saveLocalBackup).toHaveBeenCalledTimes(1);
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('does not dispatch when a file restore cannot save its safety snapshot', async () => {
+    const json = JSON.stringify({ app: 'ridgeline-autoshop', state: mocks.state });
+    const file = new File([json], 'shop-backup.json', { type: 'application/json' });
+    render(<Settings />);
+
+    const input = document.querySelector('input[type="file"]')!;
+    fireEvent.change(input, { target: { files: [file] } });
+    await confirm('REPLACE', 'Replace data');
+
+    expect(mocks.saveLocalBackup).toHaveBeenCalledTimes(1);
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('does not dispatch when a demo reset cannot save its safety snapshot', async () => {
+    render(<Settings />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset demo data' }));
+    await confirm('RESET', 'Reset data');
+
+    expect(mocks.saveLocalBackup).toHaveBeenCalledTimes(1);
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+});
