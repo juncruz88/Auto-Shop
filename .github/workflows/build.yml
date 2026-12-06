@@ -83,6 +83,32 @@ jobs:
           path: playwright-report/
           retention-days: 7
 
+  coopbook-offline-test:
+    name: Coopbook offline reload test
+    # The app's records have to survive a reload with no network, which only
+    # its service worker provides; nothing else in the pipeline covers it.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Run the Coopbook offline reload test
+        run: npm run test:coopbook-offline
+
   tracked-download-version:
     name: Tracked APK version
     # Pull requests run with --allow-older: the older open PRs carry 1.0.16 while

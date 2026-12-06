@@ -57,6 +57,15 @@ npm run test:browser
 
 Runs the scanner against a synthetic camera. The test paints a QR code for the `WB-22` inventory item onto a canvas, exposes it through a stubbed `getUserMedia`, and waits for the real ZXing decode path to open the matching part and show the `WB-22` SKU. A second test decodes a code with no matching part and checks the no-match message. No physical camera is needed. A CI job installs Chromium and runs this test on every pull request. The job caches the downloaded browser and only reinstalls it when the Playwright version or the lockfile changes. Playwright starts Vite directly on port 4173 in CI; locally it reuses a server already running there. On Linux, run `npx playwright install-deps chromium` if Chromium's shared libraries are missing.
 
+### Coopbook offline reload test
+
+```bash
+npx playwright install chromium
+npm run test:coopbook-offline
+```
+
+Adds a batch and a record, waits for the service worker to control the page, then turns the network off and reloads: the shell and the records must still be there, which is what a farmer with no signal sees. The test serves `apps/coopbook` on port 4174 with `scripts/serve-coopbook.mjs`, because the app is plain static files that Vite's server does not serve. A CI job installs Chromium and runs this test on every pull request. Playwright starts the server itself in CI; locally it reuses a server already running on 4174.
+
 ## End-of-day cash-up
 
 The **Cash-up** tab counts the drawer and closes the trading day. Enter the cash you counted; the page compares it with the expected cash for that date and shows the GCash, Maya and bank totals from the day's receipts (and refunds). A difference needs a note before the day can be locked, which keeps the reason next to the number. Locking stores the expected totals as they were at that moment, so the cash-up always matches what was counted.
