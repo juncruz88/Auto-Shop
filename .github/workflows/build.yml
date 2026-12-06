@@ -44,6 +44,13 @@ jobs:
       - name: Check the duplicated downloads are byte-identical
         run: npm run check:coopbook-download-copies
 
+      # The site hands out /downloads/SHA256SUMS so a download can be checked,
+      # and the manifest and the files are separate writes: a hand-edited
+      # download or a half-finished staging run leaves digests that no longer
+      # describe what is served.
+      - name: Check the staged SHA256SUMS matches the downloads
+        run: npm run check:coopbook-sha256sums
+
       # A debug-signed APK can never be replaced by a release build on a phone
       # that installed it, and committing one by hand would bypass both the
       # build's refusal and the staging step that withholds it.
