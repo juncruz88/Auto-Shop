@@ -26,29 +26,64 @@ function escapeRegExp(text) {
 }
 
 /**
- * The newest release-notes entry's version name and code. Throws when the notes
- * cannot say what the current release is, so the check fails loudly instead of
- * comparing against nothing.
+ * Every release-notes entry, newest first, with the version code each states.
+ * Throws when an entry cannot say its code, so the checks fail loudly instead
+ * of comparing against nothing.
  */
-export function latestRelease(notes) {
+export function releaseEntries(notes) {
   const lines = notes.split('\n');
-  const at = lines.findIndex((line) => /^## \d+\.\d+\.\d+$/.test(line));
-  if (at < 0) {
+  const headings = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    if (/^## \d+\.\d+\.\d+$/.test(lines[index])) {
+      headings.push({ name: lines[index].slice(3).trim(), at: index });
+    }
+  }
+  if (headings.length === 0) {
     throw new Error('has no "## MAJOR.MINOR.PATCH" release heading.');
   }
 
-  const name = lines[at].slice(3).trim();
-  const next = lines.findIndex((line, index) => index > at && line.startsWith('## '));
-  const body = lines.slice(at + 1, next < 0 ? lines.length : next).join('\n');
-  const stated = new RegExp(`\\(${escapeRegExp(name)} / (\\d+)\\)`).exec(body);
-  if (stated === null) {
-    throw new Error(
-      `'s newest entry (${name}) does not state its version code. ` +
-        `Write it as "(${name} / <code>)" next to the release so the APK can be compared with it.`,
-    );
-  }
+  return headings.map((heading, position) => {
+    const next = lines.findIndex((line, index) => index > heading.at && line.startsWith('## '));
+    const body = lines.slice(heading.at + 1, next < 0 ? lines.length : next).join('\n');
+    const stated = new RegExp(`\\(${escapeRegExp(heading.name)} / (\\d+)\\)`).exec(body);
+    if (stated === null) {
+      throw new Error(
+        position === 0
+          ? `'s newest entry (${heading.name}) does not state its version code. ` +
+            `Write it as "(${heading.name} / <code>)" next to the release so the APK can be compared with it.`
+          : `'s entry (${heading.name}) does not state its version code. ` +
+            `Write it as "(${heading.name} / <code>)" so the release history can be checked.`,
+      );
+    }
+    return { name: heading.name, code: Number(stated[1]) };
+  });
+}
 
-  return { name, code: Number(stated[1]) };
+/** The newest release-notes entry's version name and code. */
+export function latestRelease(notes) {
+  return releaseEntries(notes)[0];
+}
+
+/**
+ * Every place the notes' version codes do not rise from one release to the
+ * next. The notes are newest first, so each entry must carry a lower code than
+ * the one above it: a reused or lowered code ships an APK that a phone which
+ * installed the newer build refuses to install over it.
+ */
+export function versionCodeProblems(entries) {
+  const problems = [];
+  for (let index = 1; index < entries.length; index += 1) {
+    const newer = entries[index - 1];
+    const older = entries[index];
+    if (older.code >= newer.code) {
+      problems.push(
+        `${NOTES_FILE} gives ${older.name} version code ${older.code}, which is not lower than ` +
+          `${newer.name}'s ${newer.code}. Each release must raise the code over the one before it, ` +
+          `or a phone that installed ${newer.name} cannot install ${older.name}.`,
+      );
+    }
+  }
+  return problems;
 }
 
 async function main() {
@@ -59,17 +94,23 @@ async function main() {
     return;
   }
 
-  let release;
+  let entries;
   try {
-    release = latestRelease(notes);
+    entries = releaseEntries(notes);
   } catch (error) {
     console.error(`::error::${NOTES_FILE} ${error.message}`);
     process.exitCode = 1;
     return;
   }
+  const release = entries[0];
 
   let checked = 0;
   let failed = false;
+
+  for (const problem of versionCodeProblems(entries)) {
+    failed = true;
+    console.error(`::error::${problem}`);
+  }
 
   for (const file of APK_FILES) {
     const apk = await readFile(path.join(process.cwd(), file)).catch(() => null);

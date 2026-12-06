@@ -260,9 +260,11 @@ jobs:
     # which app it releases. The annotation decides it, not a file in the tree:
     # the Coopbook app ships from the default branch too, so its presence says
     # nothing about what any one tag releases. Only an annotation naming
-    # Ridgeline publishes; one naming Coopbook is skipped; one naming neither is
-    # a typo and fails the run, so it cannot attach Ridgeline files to another
-    # app's version. scripts/release-scope.mjs makes that decision, and
+    # Ridgeline with this tag's version publishes; one naming Coopbook with it
+    # is skipped; anything else (the wrong version, neither app, or a
+    # lightweight tag, which has no annotation) fails the run, so a mistake
+    # cannot attach Ridgeline files to another app's version.
+    # scripts/release-scope.mjs makes that decision, and
     # tests/coopbook-tag.test.mjs pins it.
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -286,13 +288,8 @@ jobs:
         id: scope
         env:
           PUSHED_REF: ${{ github.ref }}
-          PUSHED_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
         run: |
-          subject=''
-          if [[ -n "$PUSHED_TAG" ]]; then
-            subject=$(git for-each-ref --format='%(contents:subject)' "refs/tags/$PUSHED_TAG")
-          fi
-          publish=$(node scripts/release-scope.mjs "$PUSHED_REF" "$subject") || exit 1
+          publish=$(node scripts/release-scope.mjs "$PUSHED_REF") || exit 1
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
   apk:

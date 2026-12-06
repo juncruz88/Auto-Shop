@@ -9,7 +9,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { readApkVersion } from '../scripts/apk-manifest.mjs';
-import { latestRelease } from '../scripts/check-coopbook-apk-version.mjs';
+import {
+  latestRelease,
+  releaseEntries,
+  versionCodeProblems,
+} from '../scripts/check-coopbook-apk-version.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const notes = readFileSync(path.join(root, 'apps', 'coopbook', 'RELEASE-NOTES.md'), 'utf8');
@@ -35,5 +39,34 @@ describe('coopbook APK version guard', () => {
 
   it('reads the shipped APK version from its compiled manifest', () => {
     expect(readApkVersion(apk)).toEqual({ versionName: '1.0.4', versionCode: 1000004 });
+  });
+});
+
+describe('release-notes version codes', () => {
+  it('accepts the shipped history, whose codes rise with each release', () => {
+    const entries = releaseEntries(notes);
+    expect(entries.map((entry) => entry.code)).toEqual([1000004, 1000003]);
+    expect(versionCodeProblems(entries)).toEqual([]);
+  });
+
+  it('refuses a release that reuses the previous version code', () => {
+    const reused = '# Notes\n\n## 1.0.6\n\n(1.0.6 / 1000006)\n\n## 1.0.5\n\n(1.0.5 / 1000006)\n';
+    const problems = versionCodeProblems(releaseEntries(reused));
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('gives 1.0.5 version code 1000006');
+    expect(problems[0]).toContain('cannot install 1.0.5');
+  });
+
+  it('refuses a newer release whose code is lower than the older release it follows', () => {
+    const lowered = '# Notes\n\n## 1.0.6\n\n(1.0.6 / 1000005)\n\n## 1.0.5\n\n(1.0.5 / 1000006)\n';
+
+    expect(versionCodeProblems(releaseEntries(lowered))).toHaveLength(1);
+  });
+
+  it('refuses a history entry that does not state its code', () => {
+    const missing = '# Notes\n\n## 1.0.6\n\n(1.0.6 / 1000006)\n\n## 1.0.5\n\nFixes.\n';
+
+    expect(() => releaseEntries(missing)).toThrow(/entry \(1\.0\.5\) does not state its version code/);
   });
 });

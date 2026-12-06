@@ -98,6 +98,19 @@ describe('release scope', () => {
     expect(() => releaseScope('refs/tags/v1.0.5', 'Release 1.0.5')).toThrow(/names neither/);
   });
 
+  it('fails an annotation that names a different version than the tag', () => {
+    expect(() => releaseScope('refs/tags/v1.0.17', 'Ridgeline Auto Shop 1.0.16')).toThrow(
+      /but v1\.0\.17 is version 1\.0\.17.*Ridgeline Auto Shop 1\.0\.17/,
+    );
+    expect(() => releaseScope('refs/tags/v1.0.4', 'Coopbook 1.0.3')).toThrow(/Coopbook 1\.0\.4/);
+  });
+
+  it('fails an annotation with text after the version, rather than publishing it', () => {
+    expect(() => releaseScope('refs/tags/v1.0.17', 'Ridgeline Auto Shop 1.0.17 hotfix')).toThrow(
+      /Recreate it with git tag -a v1\.0\.17/,
+    );
+  });
+
   it('is the decision the workflow runs, not an inline shell copy', () => {
     expect(workflow).toContain('node scripts/release-scope.mjs');
     expect(workflow).toContain('node scripts/check-coopbook-tag.mjs');

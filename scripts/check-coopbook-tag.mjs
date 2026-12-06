@@ -14,24 +14,22 @@
  * release that is not the version it is named after.
  *
  * A tag whose annotation names Ridgeline is not a Coopbook release and passes.
+ * A lightweight tag is refused rather than read: git would answer with the
+ * commit's message, which is not an annotation.
  * Tags must be available: `git fetch --tags`, and in CI `fetch-depth: 0`.
  */
-import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { readApkVersion } from './apk-manifest.mjs';
 import { APK_FILES, NOTES_FILE, latestRelease } from './check-coopbook-apk-version.mjs';
+import { tagAnnotation } from './release-tags.mjs';
 import { versionFromTag } from './release-version.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-function git(args) {
-  return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-}
-
 export function annotationOf(tag) {
-  return git(['for-each-ref', '--format=%(contents:subject)', `refs/tags/${tag}`]);
+  return tagAnnotation(tag, root);
 }
 
 /**
@@ -106,7 +104,7 @@ async function main() {
 
   if (!subject) {
     console.error(
-      `::error::${tag} has no annotation, so it cannot say which app it releases. ` +
+      `::error::${tag} is annotated with an empty message, so it cannot say which app it releases. ` +
         `Recreate it with git tag -a ${tag} <sha> -m "Coopbook ${tag.slice(1)}" (or with a Ridgeline message).`,
     );
     process.exitCode = 1;
