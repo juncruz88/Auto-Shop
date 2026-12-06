@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { buildId, shellFiles } from '../scripts/check-coopbook-deploy.mjs';
+import { buildId, deployedFiles, shellFiles } from '../scripts/check-coopbook-deploy.mjs';
 
 const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'apps', 'coopbook');
 const worker = readFileSync(path.join(appDir, 'sw.js'), 'utf8');
@@ -35,8 +35,23 @@ describe('coopbook deploy build ID', () => {
     ]);
   });
 
+  it('compares the worker itself as well as its shell', () => {
+    expect(deployedFiles(worker)).toEqual([
+      'index.html',
+      'styles.css',
+      'app.js',
+      'manifest.webmanifest',
+      'icon.svg',
+      'RELEASE-NOTES.md',
+      'sw.js',
+    ]);
+    expect(deployedFiles(worker).filter((file) => file === 'sw.js')).toHaveLength(1);
+  });
+
   it('refuses a worker with no shell list', () => {
     expect(() => shellFiles("const CACHE = 'coopbook-v4';")).toThrow(/SHELL/);
+    expect(() => deployedFiles("const CACHE = 'coopbook-v4';")).toThrow(/SHELL/);
+    expect(() => deployedFiles("const SHELL = [];")).toThrow(/no \.\/ files/);
   });
 
   it('keeps the same ID for the same files', () => {

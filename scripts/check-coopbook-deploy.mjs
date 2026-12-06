@@ -9,9 +9,9 @@
  *   npm run check:coopbook-deploy
  *   node scripts/check-coopbook-deploy.mjs https://preview.example.com
  *
- * The file list is sw.js's SHELL list and the URL is the offline check's, so
- * the two scripts cannot drift apart. tests/coopbook-build-id.test.mjs guards
- * both rules.
+ * The file list is sw.js's SHELL list plus sw.js itself, which the worker can
+ * never cache, and the URL is the offline check's, so the two scripts cannot
+ * drift apart. tests/coopbook-build-id.test.mjs guards both rules.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -40,6 +40,16 @@ export function buildId(files) {
   return hash.digest('hex').slice(0, 16);
 }
 
+/**
+ * The files a deploy replaces: the shell sw.js prefetches, plus the worker
+ * itself, which its own SHELL list can never hold.
+ */
+export function deployedFiles(worker) {
+  const files = shellFiles(worker);
+  if (files.length === 0) throw new Error("sw.js's SHELL list names no ./ files");
+  return files.includes('sw.js') ? files : [...files, 'sw.js'];
+}
+
 function headFile(file) {
   // HEAD's bytes, not the working tree's: a local edit must not make an older
   // deploy look current.
@@ -48,12 +58,13 @@ function headFile(file) {
   });
 }
 
-function headShell() {
+function headFiles() {
   // The list comes from HEAD's worker too, so the check is about what HEAD
   // deploys rather than about what this working tree would.
-  const files = shellFiles(headFile('sw.js').toString('utf8'));
-  if (files.length === 0) throw new Error("sw.js's SHELL list names no ./ files");
-  return files.map((file) => ({ path: file, bytes: headFile(file) }));
+  return deployedFiles(headFile('sw.js').toString('utf8')).map((file) => ({
+    path: file,
+    bytes: headFile(file),
+  }));
 }
 
 async function deployedFile(base, file) {
@@ -65,7 +76,7 @@ async function deployedFile(base, file) {
 async function main() {
   const base = (process.argv[2] ?? SITE).replace(/\/+$/, '');
   try {
-    const head = headShell();
+    const head = headFiles();
     const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
       encoding: 'utf8',
     }).trim();
