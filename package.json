@@ -30,6 +30,7 @@
     "check:coopbook-sha256sums": "node scripts/check-coopbook-sha256sums.mjs",
     "check:coopbook": "npm run check:coopbook-single-file && npm run check:coopbook-download-copies && npm run check:coopbook-sha256sums && npm run check:coopbook-apk && npm run check:coopbook-apk-version && npm run check:coopbook-apk-payload",
     "check:coopbook-deploy": "node scripts/check-coopbook-deploy.mjs",
+    "check:coopbook-tag": "node scripts/check-coopbook-tag.mjs",
     "deploy:sites": "node scripts/deploy-sites.mjs",
     "deploy:verify": "node scripts/deploy-sites.mjs --verify",
     "deploy:coopbook:verify": "npm run check:coopbook-deploy; deploy=$?; npm run check:coopbook-offline; offline=$?; [ $deploy -eq 0 ] && [ $offline -eq 0 ]",
