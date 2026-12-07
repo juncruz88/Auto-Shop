@@ -75,6 +75,8 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
     ? Math.round(typedTax * 100) / 10000
     : form.taxRate ?? state.taxRate;
   const totals = jobTotals({ ...form, taxRate: jobTaxRate }, state.taxRate);
+  // Offer the shop rate whenever this work order is not already quoted at it.
+  const offerShopRate = !taxValid || jobTaxRate !== state.taxRate;
   // Payments always attach to the saved work order, not to unsaved edits above.
   const savedJob = job ? state.jobs.find((entry) => entry.id === job.id) ?? null : null;
   const jobPayments = savedJob ? paymentsForJob(state.payments, savedJob.id) : [];
@@ -251,18 +253,8 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
             onChange={(event) => patch({ mileageIn: Number(event.target.value) || 0 })}
           />
         </Field>
-        <Field
-          label="Tax"
-          hint={
-            form.taxExempt
-              ? 'No tax is added to this work order.'
-              : !taxValid
-                ? 'Enter a rate between 0 and 50.'
-                : jobTaxRate !== state.taxRate
-                  ? `Quoted at ${taxPercent(jobTaxRate)}. New work orders use ${taxPercent(state.taxRate)} — type that rate here to re-quote this one.`
-                  : `Tax ${taxPercent(jobTaxRate)} is added to labor and parts.`
-          }
-        >
+        <div className="field">
+          <span className="field-label">Tax</span>
           <div className="tax-row">
             <span className="check-row">
               <input
@@ -286,8 +278,26 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
               />
               <span>%</span>
             </span>
+            {offerShopRate ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setTaxInput(rateText(state.taxRate))}
+              >
+                Use shop rate ({taxPercent(state.taxRate)})
+              </Button>
+            ) : null}
           </div>
-        </Field>
+          <span className="field-hint">
+            {form.taxExempt
+              ? 'No tax is added to this work order.'
+              : !taxValid
+                ? 'Enter a rate between 0 and 50.'
+                : jobTaxRate !== state.taxRate
+                  ? `Quoted at ${taxPercent(jobTaxRate)}. New work orders use ${taxPercent(state.taxRate)} — tap Use shop rate to re-quote this one.`
+                  : `Tax ${taxPercent(jobTaxRate)} is added to labor and parts.`}
+          </span>
+        </div>
         <Field label="Notes" className="span-2">
           <textarea
             rows={2}

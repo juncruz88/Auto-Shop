@@ -97,6 +97,26 @@ describe('JobModal tax rate', () => {
     });
   });
 
+  it('re-quotes at the shop rate with one tap', () => {
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+
+    const rate = screen.getByLabelText(/work order tax rate/i) as HTMLInputElement;
+    fireEvent.change(rate, { target: { value: '12' } });
+    expect(screen.getByText(/quoted at 12%/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: /use shop rate/i }));
+
+    expect(rate.value).toBe('10');
+    expect(screen.getByText(/tax 10% is added/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'job/save',
+      job: expect.objectContaining({ id: 'job-1', taxRate: 0.1 }),
+    });
+  });
+
   it('will not save a rate outside 0 to 50', () => {
     render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
 

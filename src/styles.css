@@ -1002,6 +1002,11 @@ textarea {
   color: var(--ink-soft);
 }
 
+.tax-row .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
 .form-grid {
   display: grid;
   gap: 14px;
