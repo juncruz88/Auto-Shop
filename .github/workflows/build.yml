@@ -177,62 +177,13 @@ jobs:
       - name: Check tracked APK version against the newest v* tag
         run: node scripts/check-download-version.mjs ${{ github.event_name == 'pull_request' && '--allow-older' || '' }}
 
-  release-tag-annotated:
-    name: Release tags are annotated
-    # Runs on tag pushes too, checking both the newest v* tag and the tag being
-    # pushed: a lightweight backport fails on the push that creates it, not only
-    # after the APK built from it has been committed.
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v7
-        with:
-          # Annotation can only be checked when the tag refs are present.
-          fetch-depth: 0
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
-
-      - name: Check the newest v* tag and the pushed tag are annotated
-        env:
-          PUSHED_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
-        run: node scripts/check-release-tag-annotated.mjs "$PUSHED_TAG"
-
-  coopbook-tag:
-    name: Coopbook tag version
-    # Version tags are shared by both apps, so only the annotation says a tag
-    # releases Coopbook, and the pull-request guards compare the notes with the
-    # APK, never either with the tag: a tag cut before the APK was rebuilt would
-    # ship the previous build under the new version and pass everything else.
-    if: startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Check out the pushed tag
-        uses: actions/checkout@v7
-        with:
-          # The tag object, and so its annotation, is only present with the tags.
-          fetch-depth: 0
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
-
-      # No npm ci: the check reads the tag with git and the APKs with node, and
-      # imports nothing outside the repository.
-      - name: Check a Coopbook tag matches the APK and the release notes
-        run: node scripts/check-coopbook-tag.mjs "$GITHUB_REF_NAME"
-
   build:
     name: Web and single-file build
     # A Coopbook tag only publishes the Coopbook app, so skip the Ridgeline web
-    # build entirely instead of doing Ridgeline work for that tag;
-    # see release-scope.
-    if: github.event_name != 'pull_request' && needs.release-scope.outputs.publish == 'true'
-    needs: [test, release-scope]
+    # build entirely instead of doing Ridgeline work for that tag; see
+    # tag-checks.
+    if: github.event_name != 'pull_request' && needs.tag-checks.outputs.publish == 'true'
+    needs: [test, tag-checks]
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -253,24 +204,21 @@ jobs:
       - name: Build single-file HTML
         run: npm run build:single
 
-  release-scope:
-    name: Tag release scope
-    # A tag push runs this workflow from the tagged commit, and both Coopbook and
-    # Ridgeline use vMAJOR.MINOR.PATCH tags, so the tag name alone cannot say
-    # which app it releases. The annotation decides it, not a file in the tree:
-    # the Coopbook app ships from the default branch too, so its presence says
-    # nothing about what any one tag releases. Only an annotation naming
-    # Ridgeline with this tag's version publishes; one naming Coopbook with it
-    # is skipped; anything else (the wrong version, neither app, or a
-    # lightweight tag, which has no annotation) fails the run, so a mistake
-    # cannot attach Ridgeline files to another app's version.
-    # scripts/release-scope.mjs makes that decision, and
-    # tests/coopbook-tag.test.mjs pins it.
+  tag-checks:
+    name: Tag release checks
+    # The three tag checks share one full-history checkout and one Node setup:
+    # each only reads the tag refs with git, so none needs npm ci or its own
+    # copy of the same tags. They stay separate steps so a refused tag reports
+    # every reason at once: a lightweight tag is refused by all three, and a
+    # Coopbook tag that ships the wrong APK still gets its annotation read.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     outputs:
+      # Only the scope step sets this, and only when it decided: a refused tag
+      # leaves it empty, so the deny-by-default gate keeps every publish job
+      # skipped.
       publish: ${{ steps.scope.outputs.publish }}
     steps:
       - name: Check out the pushed ref
@@ -284,20 +232,49 @@ jobs:
         with:
           node-version-file: .nvmrc
 
+      # Runs on tag pushes too, checking both the newest v* tag and the tag being
+      # pushed: a lightweight backport fails on the push that creates it, not only
+      # after the APK built from it has been committed.
+      - name: Check the newest v* tag and the pushed tag are annotated
+        env:
+          PUSHED_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+        run: node scripts/check-release-tag-annotated.mjs "$PUSHED_TAG"
+
+      # A tag push runs this workflow from the tagged commit, and both Coopbook and
+      # Ridgeline use vMAJOR.MINOR.PATCH tags, so the tag name alone cannot say
+      # which app it releases. The annotation decides it, not a file in the tree:
+      # the Coopbook app ships from the default branch too, so its presence says
+      # nothing about what any one tag releases. Only an annotation naming
+      # Ridgeline with this tag's version publishes; one naming Coopbook with it
+      # is skipped; anything else (the wrong version, neither app, or a
+      # lightweight tag, which has no annotation) fails the run, so a mistake
+      # cannot attach Ridgeline files to another app's version. Always runs, so a
+      # tag that fails the check above still says why it cannot publish.
+      # scripts/release-scope.mjs makes that decision, and
+      # tests/coopbook-tag.test.mjs pins it.
       - name: Decide whether the tag publishes Ridgeline artifacts
         id: scope
+        if: always()
         env:
           PUSHED_REF: ${{ github.ref }}
         run: |
           publish=$(node scripts/release-scope.mjs "$PUSHED_REF") || exit 1
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
 
+      # Version tags are shared by both apps, so only the annotation says a tag
+      # releases Coopbook, and the pull-request guards compare the notes with the
+      # APK, never either with the tag: a tag cut before the APK was rebuilt would
+      # ship the previous build under the new version and pass everything else.
+      - name: Check a Coopbook tag matches the APK and the release notes
+        if: always() && startsWith(github.ref, 'refs/tags/')
+        run: node scripts/check-coopbook-tag.mjs "$GITHUB_REF_NAME"
+
   apk:
     name: Android APK
     # Tag pushes publish only from a tag that does not name Coopbook; see
-    # release-scope.
-    if: github.event_name != 'pull_request' && needs.release-scope.outputs.publish == 'true'
-    needs: [test, release-scope]
+    # tag-checks.
+    if: github.event_name != 'pull_request' && needs.tag-checks.outputs.publish == 'true'
+    needs: [test, tag-checks]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -374,10 +351,10 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/') && needs.release-scope.outputs.publish == 'true'
-    # A lightweight tag fails the annotation check, so it cannot publish, and a
-    # Coopbook tag is skipped by release-scope.
-    needs: [build, apk, release-tag-annotated, release-scope]
+    if: startsWith(github.ref, 'refs/tags/') && needs.tag-checks.outputs.publish == 'true'
+    # A lightweight tag fails the annotation check in tag-checks, so it cannot
+    # publish, and a Coopbook tag is skipped by the scope step.
+    needs: [build, apk, tag-checks]
     runs-on: ubuntu-latest
     permissions:
       contents: write
