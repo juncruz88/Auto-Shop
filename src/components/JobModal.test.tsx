@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import JobModal from './JobModal';
-import type { Job } from '../types';
+import type { CreditMove, Job, Payment } from '../types';
 
 const mocks = vi.hoisted(() => {
   const job = {
@@ -47,8 +47,8 @@ const mocks = vi.hoisted(() => {
     ],
     items: [],
     jobs: [job],
-    payments: [],
-    creditMoves: [],
+    payments: [] as Payment[],
+    creditMoves: [] as CreditMove[],
     dayCloses: [],
     appointments: [],
     settings: { shopName: 'Ridgeline Auto Service', currency: 'PHP' },
@@ -71,9 +71,32 @@ vi.mock('../store', () => ({
   }),
 }));
 
+const settledPayment = (amount: number): Payment => ({
+  id: 'p1',
+  jobId: 'job-1',
+  amount,
+  method: 'cash',
+  reference: '',
+  date: '2026-01-02',
+  createdAt: '2026-01-02T00:00:00.000Z',
+});
+
+const refund = (amount: number): CreditMove => ({
+  id: 'm1',
+  fromJobId: 'job-1',
+  amount,
+  kind: 'refund',
+  method: 'cash',
+  reference: '',
+  date: '2026-01-03',
+  createdAt: '2026-01-03T00:00:00.000Z',
+});
+
 beforeEach(() => {
   mocks.dispatch.mockReset();
   mocks.onClose.mockReset();
+  mocks.state.payments = [];
+  mocks.state.creditMoves = [];
 });
 
 afterEach(() => {
@@ -126,5 +149,107 @@ describe('JobModal tax rate', () => {
 
     const save = screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
+  });
+
+  it('refuses a rate change that would hand back credit already refunded', () => {
+    mocks.state.payments = [settledPayment(120)];
+    mocks.state.creditMoves = [refund(11.75)];
+
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+
+    fireEvent.change(screen.getByLabelText(/work order tax rate/i), {
+      target: { value: '5' },
+    });
+
+    expect(screen.getByText(/already sent to another job or refunded/i)).toBeTruthy();
+    const save = screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+  });
+
+  it('shows the paid and due figure a rate change would leave', () => {
+    mocks.state.payments = [settledPayment(108.25)];
+
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+
+    fireEvent.change(screen.getByLabelText(/work order tax rate/i), {
+      target: { value: '10' },
+    });
+
+    expect(screen.getByText(/after saving: 108\.25 paid, 1\.75 due/i)).toBeTruthy();
+  });
+
+  it('asks before a settled work order is left owing money', () => {
+    mocks.state.payments = [settledPayment(108.25)];
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+
+    fireEvent.change(screen.getByLabelText(/work order tax rate/i), {
+      target: { value: '10' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'job/save',
+      job: expect.objectContaining({ id: 'job-1', taxRate: 0.1 }),
+    });
+    confirm.mockRestore();
+  });
+
+  it('asks before edited lines leave a settled work order owing money', () => {
+    mocks.state.payments = [settledPayment(108.25)];
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+
+    fireEvent.change(screen.getByPlaceholderText('Custom description'), {
+      target: { value: 'Extra part' },
+    });
+    fireEvent.change(screen.getByLabelText('Unit price'), { target: { value: '50' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add line' }));
+
+    expect(screen.getByText(/after saving: 108\.25 paid, 54\.13 due/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'job/save',
+      job: expect.objectContaining({ taxRate: 0.0825 }),
+    });
+    const saved = mocks.dispatch.mock.calls[0][0] as { job: Job };
+    expect(saved.job.items).toHaveLength(2);
+    confirm.mockRestore();
+  });
+
+  it('does not ask when edited lines leave a credit instead of a balance', () => {
+    mocks.state.payments = [settledPayment(108.25)];
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Brake job' }));
+
+    expect(screen.getByText(/after saving: 108\.25 paid, 108\.25 credit/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'job/save',
+      job: expect.objectContaining({ taxRate: 0.0825, items: [] }),
+    });
+    confirm.mockRestore();
   });
 });

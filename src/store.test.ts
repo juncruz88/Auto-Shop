@@ -144,6 +144,47 @@ describe('job/save tax rate', () => {
   });
 });
 
+describe('job/save re-quote guard', () => {
+  const written = { ...job('a', 1044, 100), taxRate: 0.0825 };
+  const payments = [payment('p1', 'a', 120)];
+  const refund = move('m1', 'a', 11.75, { kind: 'refund', method: 'cash' });
+  const state: AppState = {
+    ...shopState(payments, [refund]),
+    jobs: [written, job('b', 1041, 80)],
+  };
+  const workOrderA = (next: AppState) => next.jobs.find((entry) => entry.id === 'a')!;
+
+  it('refuses a rate change that would hand back credit already refunded', () => {
+    const next = reducer(state, { type: 'job/save', job: { ...written, taxRate: 0.05 } });
+
+    expect(next).toBe(state);
+    expect(workOrderA(next).taxRate).toBe(0.0825);
+  });
+
+  it('allows the same rate change once the refund is undone', () => {
+    const undone = reducer(state, { type: 'credit/delete', id: 'm1' });
+    const next = reducer(undone, { type: 'job/save', job: { ...written, taxRate: 0.05 } });
+
+    expect(workOrderA(next).taxRate).toBe(0.05);
+    expect(
+      jobPaymentTotals(workOrderA(next), next.payments, next.taxRate, next.creditMoves),
+    ).toMatchObject({ total: 105, paid: 120, credit: 15 });
+  });
+
+  it('allows a re-quote that raises the total past the moved credit', () => {
+    const next = reducer(state, { type: 'job/save', job: { ...written, taxRate: 0.12 } });
+
+    expect(workOrderA(next).taxRate).toBe(0.12);
+  });
+
+  it('keeps saving unrelated edits on a job that moved credit', () => {
+    const next = reducer(state, { type: 'job/save', job: { ...written, notes: 'Edited' } });
+
+    expect(workOrderA(next).notes).toBe('Edited');
+    expect(workOrderA(next).taxRate).toBe(0.0825);
+  });
+});
+
 describe('payment/delete', () => {
   it('keeps the receipt that funded credit applied to another job', () => {
     const payments = [payment('p1', 'a', 120)];

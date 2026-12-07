@@ -5,6 +5,7 @@ import {
   JOB_STATUS,
   JOB_STATUS_ORDER,
   addDays,
+  appliedTaxRate,
   jobTotals,
   prettyDate,
   taxPercent,
@@ -16,6 +17,7 @@ import {
   jobPaymentTotals,
   paymentDeleteShortfall,
   paymentsForJob,
+  requoteCredit,
 } from '../lib/payments';
 import { Button, Field, Modal } from './ui';
 import ScanModal from './ScanModal';
@@ -86,6 +88,48 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
   const paymentTotals = savedJob
     ? jobPaymentTotals(savedJob, state.payments, state.taxRate, state.creditMoves)
     : null;
+  // What the money on this work order looks like once the staged rate and lines
+  // are saved, so a re-quote shows its effect on paid and due before saving.
+  const stagedJob = savedJob
+    ? {
+        ...savedJob,
+        taxExempt: form.taxExempt === true,
+        taxRate: jobTaxRate,
+        items: form.items,
+      }
+    : null;
+  const stagedTotals = stagedJob
+    ? jobPaymentTotals(stagedJob, state.payments, state.taxRate, state.creditMoves)
+    : null;
+  const rateChanged =
+    savedJob && stagedJob
+      ? appliedTaxRate(stagedJob, state.taxRate) !== appliedTaxRate(savedJob, state.taxRate)
+      : false;
+  // Credit already moved off this work order must not become refundable again.
+  const unfundedCredit =
+    savedJob && stagedJob && rateChanged
+      ? requoteCredit(savedJob, stagedJob, state.payments, state.taxRate, state.creditMoves)
+      : 0;
+  const hasSettledMoney = jobPayments.length > 0 || jobMoves.length > 0;
+  // Any edit that moves the total — a re-quote or changed lines — is measured
+  // against the money already on the work order.
+  const pricingChanged = Boolean(
+    paymentTotals && stagedTotals && Math.abs(stagedTotals.total - paymentTotals.total) > 0.004,
+  );
+  // A settled work order must not quietly start owing money again.
+  const leavesOwing = Boolean(
+    paymentTotals?.status === 'paid' && stagedTotals && stagedTotals.balance > 0,
+  );
+  const requoteNote =
+    !stagedTotals || !pricingChanged || !hasSettledMoney
+      ? null
+      : unfundedCredit > 0
+        ? `Saving would hand back ${money(unfundedCredit)} of credit this work order already sent to another job or refunded. Raise the rate back, or undo that move first.`
+        : stagedTotals.balance > 0
+          ? `After saving: ${money(stagedTotals.paid)} paid, ${money(stagedTotals.balance)} due.`
+          : stagedTotals.credit > 0
+            ? `After saving: ${money(stagedTotals.paid)} paid, ${money(stagedTotals.credit)} credit to refund or move.`
+            : `After saving: ${money(stagedTotals.paid)} paid — settled.`;
   const labor = state.items.filter((item) => item.kind === 'labor');
   const parts = state.items.filter((item) => item.kind === 'part');
   const technicians = Array.from(
@@ -174,8 +218,14 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
               Cancel
             </Button>
             <Button
-              disabled={!valid || !taxValid}
+              disabled={!valid || !taxValid || unfundedCredit > 0}
               onClick={() => {
+                if (leavesOwing && stagedTotals) {
+                  const confirmed = window.confirm(
+                    `This work order is already paid in full. Saving leaves ${money(stagedTotals.balance)} due. Save anyway?`,
+                  );
+                  if (!confirmed) return;
+                }
                 dispatch({ type: 'job/save', job: { ...form, taxRate: jobTaxRate } });
                 onClose();
               }}
@@ -297,6 +347,15 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
                   ? `Quoted at ${taxPercent(jobTaxRate)}. New work orders use ${taxPercent(state.taxRate)} — tap Use shop rate to re-quote this one.`
                   : `Tax ${taxPercent(jobTaxRate)} is added to labor and parts.`}
           </span>
+          {requoteNote ? (
+            <span
+              className={
+                unfundedCredit > 0 ? 'field-hint tax-preview blocked' : 'field-hint tax-preview'
+              }
+            >
+              {requoteNote}
+            </span>
+          ) : null}
         </div>
         <Field label="Notes" className="span-2">
           <textarea
@@ -411,21 +470,21 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
 
       <div className="section-head">
         <h3>Payments</h3>
-        {paymentTotals ? (
+        {stagedTotals ? (
           <div className="section-actions">
             <span className="muted">
-              {money(paymentTotals.paid)} paid ·{' '}
-              {paymentTotals.balance > 0
-                ? `${money(paymentTotals.balance)} due`
-                : paymentTotals.credit > 0
-                  ? `${money(paymentTotals.credit)} credit`
+              {money(stagedTotals.paid)} paid ·{' '}
+              {stagedTotals.balance > 0
+                ? `${money(stagedTotals.balance)} due`
+                : stagedTotals.credit > 0
+                  ? `${money(stagedTotals.credit)} credit`
                   : 'settled'}
             </span>
-            {paymentTotals.balance > 0 ? (
+            {stagedTotals.balance > 0 ? (
               <Button variant="secondary" size="sm" onClick={() => setPaying(true)}>
                 Record payment
               </Button>
-            ) : paymentTotals.paid > 0 ? (
+            ) : stagedTotals.paid > 0 ? (
               <Button variant="ghost" size="sm" onClick={() => setPaying(true)}>
                 Payments
               </Button>

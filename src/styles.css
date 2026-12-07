@@ -1007,6 +1007,16 @@ textarea {
   white-space: nowrap;
 }
 
+/* What a re-quote does to money already settled on the work order. */
+.tax-preview {
+  color: var(--ink-soft);
+}
+
+.tax-preview.blocked {
+  color: #b42318;
+  font-weight: 600;
+}
+
 .form-grid {
   display: grid;
   gap: 14px;
