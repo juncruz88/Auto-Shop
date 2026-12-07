@@ -21,6 +21,11 @@ import { Button, Field, Modal } from './ui';
 import ScanModal from './ScanModal';
 import PaymentModal from './PaymentModal';
 
+/** A tax rate as a percentage typed into the field: 0.0825 → "8.25". */
+function rateText(rate: number): string {
+  return Number.isFinite(rate) ? String(Number((rate * 100).toFixed(2))) : '0';
+}
+
 function blankJob(defaultNumber: number, customerId: string, vehicleId: string, mileage: number): Job {
   return {
     id: uid(),
@@ -50,6 +55,7 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
       vehicle?.mileage ?? 0,
     );
   });
+  const [taxInput, setTaxInput] = useState(() => rateText(job?.taxRate ?? state.taxRate));
   const [scanning, setScanning] = useState(false);
   const [paying, setPaying] = useState(false);
   const [custom, setCustom] = useState({
@@ -60,9 +66,15 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
   });
 
   const vehicles = state.vehicles.filter((vehicle) => vehicle.customerId === form.customerId);
-  // A saved work order keeps the rate it was written with; a new one uses the shop rate.
-  const jobTaxRate = form.taxRate ?? state.taxRate;
-  const totals = jobTotals(form, state.taxRate);
+  const typedTax = Number(taxInput);
+  const taxValid =
+    taxInput.trim() !== '' && Number.isFinite(typedTax) && typedTax >= 0 && typedTax <= 50;
+  // A saved work order keeps the rate it was written with until the shop types a
+  // new one in the Tax row to re-quote it; a new one starts on the shop rate.
+  const jobTaxRate = taxValid
+    ? Math.round(typedTax * 100) / 10000
+    : form.taxRate ?? state.taxRate;
+  const totals = jobTotals({ ...form, taxRate: jobTaxRate }, state.taxRate);
   // Payments always attach to the saved work order, not to unsaved edits above.
   const savedJob = job ? state.jobs.find((entry) => entry.id === job.id) ?? null : null;
   const jobPayments = savedJob ? paymentsForJob(state.payments, savedJob.id) : [];
@@ -160,9 +172,9 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
               Cancel
             </Button>
             <Button
-              disabled={!valid}
+              disabled={!valid || !taxValid}
               onClick={() => {
-                dispatch({ type: 'job/save', job: form });
+                dispatch({ type: 'job/save', job: { ...form, taxRate: jobTaxRate } });
                 onClose();
               }}
             >
@@ -244,20 +256,37 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
           hint={
             form.taxExempt
               ? 'No tax is added to this work order.'
-              : form.taxRate !== undefined && form.taxRate !== state.taxRate
-                ? `This work order keeps its ${taxPercent(jobTaxRate)} rate. New work orders use ${taxPercent(state.taxRate)}.`
-                : `Tax ${taxPercent(jobTaxRate)} is added to labor and parts.`
+              : !taxValid
+                ? 'Enter a rate between 0 and 50.'
+                : jobTaxRate !== state.taxRate
+                  ? `Quoted at ${taxPercent(jobTaxRate)}. New work orders use ${taxPercent(state.taxRate)} — type that rate here to re-quote this one.`
+                  : `Tax ${taxPercent(jobTaxRate)} is added to labor and parts.`
           }
         >
-          <span className="check-row">
-            <input
-              type="checkbox"
-              aria-label="Tax exempt"
-              checked={form.taxExempt === true}
-              onChange={(event) => patch({ taxExempt: event.target.checked })}
-            />
-            <span>Tax exempt</span>
-          </span>
+          <div className="tax-row">
+            <span className="check-row">
+              <input
+                type="checkbox"
+                aria-label="Tax exempt"
+                checked={form.taxExempt === true}
+                onChange={(event) => patch({ taxExempt: event.target.checked })}
+              />
+              <span>Tax exempt</span>
+            </span>
+            <span className="tax-rate">
+              <input
+                type="number"
+                min="0"
+                max="50"
+                step="0.01"
+                inputMode="decimal"
+                aria-label="Work order tax rate (%)"
+                value={taxInput}
+                onChange={(event) => setTaxInput(event.target.value)}
+              />
+              <span>%</span>
+            </span>
+          </div>
         </Field>
         <Field label="Notes" className="span-2">
           <textarea

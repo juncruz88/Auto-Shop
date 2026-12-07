@@ -973,6 +973,35 @@ textarea {
   accent-color: #ea580c;
 }
 
+/* The tax-exempt switch and this work order's own rate sit on one line. */
+.tax-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.tax-row .check-row {
+  padding: 0;
+}
+
+.tax-rate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.field .tax-rate input {
+  width: 84px;
+  padding: 7px 10px;
+  text-align: right;
+}
+
+.tax-rate span {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
 .form-grid {
   display: grid;
   gap: 14px;

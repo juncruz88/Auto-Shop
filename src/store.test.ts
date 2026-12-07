@@ -118,6 +118,30 @@ describe('job/save tax rate', () => {
     expect(next.jobs[0].taxRate).toBe(0.0825);
     expect(jobPaymentTotals(next.jobs[0], [], next.taxRate).total).toBe(108.25);
   });
+
+  it('re-quotes an existing work order at the rate typed on it', () => {
+    const written = { ...job('a', 1044, 100), taxRate: 0.0825 };
+    const state = { ...shopState([], []), jobs: [written], taxRate: 0.1 };
+
+    const next = reducer(state, {
+      type: 'job/save',
+      job: { ...written, taxRate: 0.1, notes: 'Re-quoted' },
+    });
+
+    expect(next.jobs[0].taxRate).toBe(0.1);
+    expect(jobPaymentTotals(next.jobs[0], [], next.taxRate).total).toBe(110);
+  });
+
+  it('keeps a typed rate inside the shop limit', () => {
+    const state = shopState([], []);
+
+    const next = reducer(state, {
+      type: 'job/save',
+      job: { ...job('new', 1046, 100), taxRate: 0.9 },
+    });
+
+    expect(next.jobs[0].taxRate).toBe(0.5);
+  });
 });
 
 describe('payment/delete', () => {

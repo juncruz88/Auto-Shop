@@ -1,0 +1,110 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import JobModal from './JobModal';
+import type { Job } from '../types';
+
+const mocks = vi.hoisted(() => {
+  const job = {
+    id: 'job-1',
+    number: 1043,
+    customerId: 'cust-1',
+    vehicleId: 'veh-1',
+    status: 'approved',
+    technician: '',
+    promisedAt: '2026-01-01',
+    mileageIn: 0,
+    notes: '',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    items: [
+      { id: 'line-1', kind: 'labor', description: 'Brake job', qty: 1, unitPrice: 100 },
+    ],
+    taxRate: 0.0825,
+  };
+  const state = {
+    customers: [
+      {
+        id: 'cust-1',
+        name: 'Ana Cruz',
+        phone: '0917 000 0000',
+        email: '',
+        address: '',
+        notes: '',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+    vehicles: [
+      {
+        id: 'veh-1',
+        customerId: 'cust-1',
+        year: 2020,
+        make: 'Toyota',
+        model: 'Hilux',
+        vin: '',
+        plate: 'ABC 123',
+        mileage: 45000,
+      },
+    ],
+    items: [],
+    jobs: [job],
+    payments: [],
+    creditMoves: [],
+    dayCloses: [],
+    appointments: [],
+    settings: { shopName: 'Ridgeline Auto Service', currency: 'PHP' },
+    nextJobNumber: 1044,
+    taxRate: 0.1,
+  };
+  return {
+    job,
+    state,
+    dispatch: vi.fn(),
+    onClose: vi.fn(),
+  };
+});
+
+vi.mock('../store', () => ({
+  useShop: () => ({
+    state: mocks.state,
+    dispatch: mocks.dispatch,
+    money: (value: number) => value.toFixed(2),
+  }),
+}));
+
+beforeEach(() => {
+  mocks.dispatch.mockReset();
+  mocks.onClose.mockReset();
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe('JobModal tax rate', () => {
+  it('shows the frozen rate and saves a re-quoted one from the Tax row', () => {
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+
+    const rate = screen.getByLabelText(/work order tax rate/i) as HTMLInputElement;
+    expect(rate.value).toBe('8.25');
+
+    fireEvent.change(rate, { target: { value: '10' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'job/save',
+      job: expect.objectContaining({ id: 'job-1', taxRate: 0.1 }),
+    });
+  });
+
+  it('will not save a rate outside 0 to 50', () => {
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+
+    fireEvent.change(screen.getByLabelText(/work order tax rate/i), {
+      target: { value: '60' },
+    });
+
+    const save = screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+  });
+});

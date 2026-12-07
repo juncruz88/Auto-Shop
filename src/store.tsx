@@ -61,6 +61,13 @@ export type Action =
   | { type: 'data/import'; state: AppState }
   | { type: 'reset' };
 
+/** A tax rate as the shop stores it: a fraction from 0 to 50%, 4 decimal places. */
+function clampTaxRate(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.round(Math.min(0.5, Math.max(0, value)) * 10000) / 10000
+    : fallback;
+}
+
 function partsByItem(job?: Job): Map<ID, number> {
   const map = new Map<ID, number>();
   job?.items.forEach((line) => {
@@ -138,8 +145,12 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'job/save': {
       const previous = state.jobs.find((j) => j.id === action.job.id);
       // Freeze the tax rate on the work order so a later shop rate change cannot
-      // re-tax a job that is already quoted, invoiced or paid.
-      const saved: Job = { ...action.job, taxRate: previous?.taxRate ?? state.taxRate };
+      // re-tax a job that is already quoted, invoiced or paid. A rate passed back
+      // with the job is the shop deliberately re-quoting it, so that one wins.
+      const saved: Job = {
+        ...action.job,
+        taxRate: clampTaxRate(action.job.taxRate ?? previous?.taxRate, state.taxRate),
+      };
       const jobs = previous
         ? state.jobs.map((j) => (j.id === saved.id ? saved : j))
         : [saved, ...state.jobs];
@@ -302,9 +313,7 @@ export function reducer(state: AppState, action: Action): AppState {
       };
 
     case 'settings/save': {
-      const taxRate = Number.isFinite(action.taxRate)
-        ? Math.round(Math.min(0.5, Math.max(0, action.taxRate)) * 10000) / 10000
-        : state.taxRate;
+      const taxRate = clampTaxRate(action.taxRate, state.taxRate);
       return { ...state, settings: action.settings, taxRate };
     }
 
