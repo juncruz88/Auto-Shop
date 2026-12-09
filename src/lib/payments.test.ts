@@ -3,8 +3,10 @@ import type { CreditMove, Job, Payment } from '../types';
 import {
   collectionDays,
   collectionsOn,
+  creditSentAway,
   jobPaymentTotals,
   paymentDeleteShortfall,
+  requoteCredit,
 } from './payments';
 
 const job = (id: string, price: number, number = 1000): Job => ({
@@ -48,6 +50,12 @@ const move = (
 });
 
 describe('jobPaymentTotals', () => {
+  it('adds no tax to a tax-exempt work order', () => {
+    const totals = jobPaymentTotals({ ...job('a', 100), taxExempt: true }, [], 0.1);
+
+    expect(totals).toMatchObject({ total: 100, balance: 100, status: 'unpaid' });
+  });
+
   it('carries an overpayment as credit', () => {
     const totals = jobPaymentTotals(job('a', 100), [payment('p1', 'a', 120)], 0);
 
@@ -167,6 +175,35 @@ describe('paymentDeleteShortfall', () => {
     const payments = [payment('p1', 'a', 40)];
 
     expect(paymentDeleteShortfall(source, payments, payments[0], 0)).toBe(0);
+  });
+});
+
+describe('requoteCredit', () => {
+  const written = { ...job('a', 100), taxRate: 0.0825 };
+  const payments = [payment('p1', 'a', 120)];
+  const refund = move('m1', 'a', 11.75, { kind: 'refund', method: 'cash' });
+
+  it('holds back the credit a lower rate would hand back after a refund', () => {
+    expect(creditSentAway([refund], 'a')).toBe(11.75);
+    expect(jobPaymentTotals(written, payments, 0, [refund])).toMatchObject({
+      paid: 108.25,
+      balance: 0,
+      credit: 0,
+      status: 'paid',
+    });
+
+    const requoted = { ...written, taxRate: 0.05 };
+
+    expect(requoteCredit(written, requoted, payments, 0, [refund])).toBe(3.25);
+    expect(jobPaymentTotals(requoted, payments, 0, [refund]).credit).toBe(3.25);
+  });
+
+  it('allows a re-quote when no credit has moved off the job', () => {
+    expect(requoteCredit(written, { ...written, taxRate: 0.05 }, payments, 0)).toBe(0);
+  });
+
+  it('allows a re-quote that raises the total past what already moved', () => {
+    expect(requoteCredit(written, { ...written, taxRate: 0.1 }, payments, 0, [refund])).toBe(0);
   });
 });
 

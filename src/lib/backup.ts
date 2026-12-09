@@ -210,6 +210,7 @@ function jobsFrom(
   customerIds: Set<string>,
   vehicles: Map<string, Vehicle>,
   itemIds: Set<string>,
+  taxRate: number,
 ): { items: Job[]; skipped: number } {
   const seen = new Set<string>();
   const items: Job[] = [];
@@ -243,6 +244,9 @@ function jobsFrom(
       notes: cleanText(entry.notes, 2000),
       createdAt: isoOr(entry.createdAt),
       items: linesFrom(entry.items, itemIds),
+      ...(entry.taxExempt === true ? { taxExempt: true } : {}),
+      // Jobs restored from a backup keep the rate they were written with.
+      taxRate: clampNumber(entry.taxRate, taxRate, 0, 0.5),
     });
   }
 
@@ -501,8 +505,14 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
   const vehicleMap = new Map(vehicles.items.map((vehicle) => [vehicle.id, vehicle]));
   const catalog = itemsFrom(candidate.items as unknown[]);
   const itemIds = new Set(catalog.items.map((item) => item.id));
-  const jobs = jobsFrom(candidate.jobs as unknown[], customerIds, vehicleMap, itemIds);
   const taxRate = clampNumber(candidate.taxRate, 0.0825, 0, 0.5);
+  const jobs = jobsFrom(
+    candidate.jobs as unknown[],
+    customerIds,
+    vehicleMap,
+    itemIds,
+    taxRate,
+  );
   const jobIds = new Set(jobs.items.map((job) => job.id));
   const payments = paymentsFrom(
     Array.isArray(candidate.payments) ? (candidate.payments as unknown[]) : [],

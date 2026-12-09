@@ -2,14 +2,20 @@
   "name": "ridgeline-auto-shop",
   "private": true,
   "version": "1.0.0",
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  },
   "type": "module",
   "scripts": {
     "dev": "node scripts/sync-downloads.mjs && vite",
     "test": "vitest run",
+    "test:browser": "playwright test",
     "build": "node scripts/sync-downloads.mjs && tsc --noEmit && vite build",
     "preview": "vite preview",
     "build:single": "node scripts/build-single-file.mjs",
     "build:apk": "bash scripts/build-apk.sh",
+    "check:download-version": "node scripts/check-download-version.mjs",
+    "check:tag-annotated": "node scripts/check-release-tag-annotated.mjs",
     "deploy:sites": "node scripts/deploy-sites.mjs",
     "deploy:verify": "node scripts/deploy-sites.mjs --verify",
     "prepare:manongtom": "node scripts/prepare-manong-tom-pwa.mjs",
@@ -23,12 +29,17 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
+    "@playwright/test": "^1.65.2",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
     "fake-indexeddb": "^6.2.8",
+    "jsdom": "^28.1.0",
+    "qrcode": "^1.5.4",
     "typescript": "^5.6.3",
     "vite": "^6.0.3",
-    "vitest": "^3.2.7"
+    "vitest": "^5.1.2"
   }
 }
