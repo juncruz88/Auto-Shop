@@ -31,52 +31,112 @@ jobs:
       - name: Run tests
         run: npm test
 
-  manong-taxi-staging-dry-run:
-    name: Manong Tom Taxi Stage 2-4 staging dry run
-    # Pull requests from forks and from Dependabot get no repository secrets,
-    # so the staging guard can never pass there and the required check would fail
-    # forever. Skip both; keep the gate for pull requests whose head branch lives
-    # in this repository. Compare the pull request author, not the actor: pushing
-    # to a Dependabot branch (for example "Update branch") makes the actor a
-    # human while the pull request stays a Dependabot one. A manual dispatch
-    # is allowed too, so the dry run can be started by hand.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' &&
-      github.event.pull_request.user.login != 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository)
-    needs: test
+  scanner-smoke-test:
+    name: Scanner browser smoke test
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-    env:
-      SUPABASE_DB_URL: ${{ secrets.STAGING_SUPABASE_DB_URL }}
-      STAGING_DB_HOST: ${{ secrets.STAGING_DB_HOST }}
-      DEBIAN_FRONTEND: noninteractive
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Validate staging secrets
-        run: |
-          if [ -z "$SUPABASE_DB_URL" ] || [ -z "$STAGING_DB_HOST" ]; then
-            echo "::error::Set the STAGING_SUPABASE_DB_URL and STAGING_DB_HOST repository secrets."
-            exit 1
-          fi
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
 
-      - name: Install PostgreSQL client
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends postgresql-client
+      - name: Install dependencies
+        run: npm ci
 
-      - name: Run Stage 2-4 staging dry run and readiness guard
-        run: bash scripts/manong-tom-taxi-stage2-4-dry-run.sh
+      # Key the browser cache on the Playwright version and the lockfile, so a
+      # version bump or a dependency change starts from a fresh download.
+      - name: Read the Playwright version
+        id: playwright-version
+        run: echo "version=$(npx playwright --version)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-${{ steps.playwright-version.outputs.version }}-
+
+      - name: Install Chromium for Playwright
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+
+      # System packages cannot be cached, so install them here when the browser
+      # itself came from the cache.
+      - name: Install Chromium system libraries
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+
+      - name: Run the scanner browser smoke test
+        run: npm run test:browser
+
+      - name: Upload the Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+
+  tracked-download-version:
+    name: Tracked APK version
+    # Pull requests run with --allow-older: the older open PRs carry 1.0.16 while
+    # the newest tag is 1.0.17, so an older APK passes but a hand-set version
+    # newer than the newest tag fails. Tag pushes are skipped because a tag lands
+    # before the APK built from it can be committed.
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          # Tags name the release version, so the job needs all of them.
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check tracked APK version against the newest v* tag
+        run: node scripts/check-download-version.mjs ${{ github.event_name == 'pull_request' && '--allow-older' || '' }}
+
+  release-tag-annotated:
+    name: Release tags are annotated
+    # Runs on tag pushes too, checking both the newest v* tag and the tag being
+    # pushed: a lightweight backport fails on the push that creates it, not only
+    # after the APK built from it has been committed.
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+        with:
+          # Annotation can only be checked when the tag refs are present.
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check the newest v* tag and the pushed tag are annotated
+        env:
+          PUSHED_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+        run: node scripts/check-release-tag-annotated.mjs "$PUSHED_TAG"
 
   build:
     name: Web and single-file build
-    if: github.event_name != 'pull_request'
-    needs: test
+    # A Coopbook tag only publishes the Coopbook app, so skip the Ridgeline web
+    # build entirely instead of doing Ridgeline work for that tag;
+    # see release-scope.
+    if: github.event_name != 'pull_request' && needs.release-scope.outputs.publish == 'true'
+    needs: [test, release-scope]
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -97,10 +157,38 @@ jobs:
       - name: Build single-file HTML
         run: npm run build:single
 
+  release-scope:
+    name: Tag release scope
+    # A tag push runs this workflow from the tagged commit, and both Coopbook and
+    # Ridgeline use vMAJOR.MINOR.PATCH tags, so the tag name alone cannot say
+    # which app it releases. Only the Ridgeline pipeline publishes from a tag, so
+    # a tag cut from a commit that also ships the Coopbook app is skipped
+    # instead of attaching Ridgeline files to a Coopbook release.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.scope.outputs.publish }}
+    steps:
+      - name: Check out the pushed ref
+        uses: actions/checkout@v7
+
+      - name: Decide whether the tag publishes Ridgeline artifacts
+        id: scope
+        run: |
+          publish=true
+          if [[ "$GITHUB_REF" == refs/tags/* ]] && [ -f apps/coopbook/downloads/coopbook.apk ]; then
+            publish=false
+            echo "::notice::Skipping the Ridgeline release for $GITHUB_REF_NAME: the tagged commit ships the Coopbook app, which is published from the Coopbook branch."
+          fi
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
   apk:
     name: Android APK
-    if: github.event_name != 'pull_request'
-    needs: test
+    # Tag pushes publish only from a Ridgeline-only tree; see release-scope.
+    if: github.event_name != 'pull_request' && needs.release-scope.outputs.publish == 'true'
+    needs: [test, release-scope]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -177,8 +265,10 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [build, apk]
+    if: startsWith(github.ref, 'refs/tags/') && needs.release-scope.outputs.publish == 'true'
+    # A lightweight tag fails the annotation check, so it cannot publish, and a
+    # Coopbook tag is skipped by release-scope.
+    needs: [build, apk, release-tag-annotated, release-scope]
     runs-on: ubuntu-latest
     permissions:
       contents: write

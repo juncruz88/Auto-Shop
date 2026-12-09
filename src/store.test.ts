@@ -78,6 +78,113 @@ function shopState(
   };
 }
 
+describe('settings/save', () => {
+  it('stores the shop tax rate with the shop details', () => {
+    const state = shopState([], []);
+
+    const next = reducer(state, {
+      type: 'settings/save',
+      settings: { shopName: 'New Name', currency: 'USD' },
+      taxRate: 0.0725,
+    });
+
+    expect(next.taxRate).toBe(0.0725);
+    expect(next.settings).toEqual({ shopName: 'New Name', currency: 'USD' });
+  });
+
+  it('keeps the shop tax rate through a demo reset', () => {
+    const state = { ...shopState([], []), taxRate: 0.05 };
+
+    expect(reducer(state, { type: 'reset' }).taxRate).toBe(0.05);
+  });
+});
+
+describe('job/save tax rate', () => {
+  it('stamps the shop tax rate on a new work order', () => {
+    const state = { ...shopState([], []), taxRate: 0.1 };
+
+    const next = reducer(state, { type: 'job/save', job: job('c', 1046, 100) });
+
+    expect(next.jobs[0].taxRate).toBe(0.1);
+    expect(jobPaymentTotals(next.jobs[0], [], next.taxRate).total).toBe(110);
+  });
+
+  it('keeps the rate an existing work order was written with', () => {
+    const written = { ...job('a', 1044, 100), taxRate: 0.0825 };
+    const state = { ...shopState([], []), jobs: [written], taxRate: 0.1 };
+
+    const next = reducer(state, { type: 'job/save', job: { ...written, notes: 'Edited' } });
+
+    expect(next.jobs[0].taxRate).toBe(0.0825);
+    expect(jobPaymentTotals(next.jobs[0], [], next.taxRate).total).toBe(108.25);
+  });
+
+  it('re-quotes an existing work order at the rate typed on it', () => {
+    const written = { ...job('a', 1044, 100), taxRate: 0.0825 };
+    const state = { ...shopState([], []), jobs: [written], taxRate: 0.1 };
+
+    const next = reducer(state, {
+      type: 'job/save',
+      job: { ...written, taxRate: 0.1, notes: 'Re-quoted' },
+    });
+
+    expect(next.jobs[0].taxRate).toBe(0.1);
+    expect(jobPaymentTotals(next.jobs[0], [], next.taxRate).total).toBe(110);
+  });
+
+  it('keeps a typed rate inside the shop limit', () => {
+    const state = shopState([], []);
+
+    const next = reducer(state, {
+      type: 'job/save',
+      job: { ...job('new', 1046, 100), taxRate: 0.9 },
+    });
+
+    expect(next.jobs[0].taxRate).toBe(0.5);
+  });
+});
+
+describe('job/save re-quote guard', () => {
+  const written = { ...job('a', 1044, 100), taxRate: 0.0825 };
+  const payments = [payment('p1', 'a', 120)];
+  const refund = move('m1', 'a', 11.75, { kind: 'refund', method: 'cash' });
+  const state: AppState = {
+    ...shopState(payments, [refund]),
+    jobs: [written, job('b', 1041, 80)],
+  };
+  const workOrderA = (next: AppState) => next.jobs.find((entry) => entry.id === 'a')!;
+
+  it('refuses a rate change that would hand back credit already refunded', () => {
+    const next = reducer(state, { type: 'job/save', job: { ...written, taxRate: 0.05 } });
+
+    expect(next).toBe(state);
+    expect(workOrderA(next).taxRate).toBe(0.0825);
+  });
+
+  it('allows the same rate change once the refund is undone', () => {
+    const undone = reducer(state, { type: 'credit/delete', id: 'm1' });
+    const next = reducer(undone, { type: 'job/save', job: { ...written, taxRate: 0.05 } });
+
+    expect(workOrderA(next).taxRate).toBe(0.05);
+    expect(
+      jobPaymentTotals(workOrderA(next), next.payments, next.taxRate, next.creditMoves),
+    ).toMatchObject({ total: 105, paid: 120, credit: 15 });
+  });
+
+  it('allows a re-quote that raises the total past the moved credit', () => {
+    const next = reducer(state, { type: 'job/save', job: { ...written, taxRate: 0.12 } });
+
+    expect(workOrderA(next).taxRate).toBe(0.12);
+  });
+
+  it('keeps saving unrelated edits on a job that moved credit', () => {
+    const next = reducer(state, { type: 'job/save', job: { ...written, notes: 'Edited' } });
+
+    expect(workOrderA(next).notes).toBe('Edited');
+    expect(workOrderA(next).taxRate).toBe(0.0825);
+  });
+});
+
 describe('payment/delete', () => {
   it('keeps the receipt that funded credit applied to another job', () => {
     const payments = [payment('p1', 'a', 120)];
