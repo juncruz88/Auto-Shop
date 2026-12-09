@@ -26,8 +26,8 @@ import type {
   Vehicle,
 } from './types';
 import { seedState } from './seed';
-import { formatMoney } from './lib/format';
-import { jobPaymentTotals, paymentDeleteShortfall } from './lib/payments';
+import { appliedTaxRate, formatMoney } from './lib/format';
+import { jobPaymentTotals, paymentDeleteShortfall, requoteCredit } from './lib/payments';
 import { dayCloseOn, isDayClosed, jobClosedDay } from './lib/cashUp';
 import {
   AUTO_BACKUP_INTERVAL_MS,
@@ -57,9 +57,16 @@ export type Action =
   | { type: 'appt/save'; appointment: Appointment }
   | { type: 'appt/delete'; id: ID }
   | { type: 'appt/setStatus'; id: ID; status: ApptStatus }
-  | { type: 'settings/save'; settings: ShopSettings }
+  | { type: 'settings/save'; settings: ShopSettings; taxRate: number }
   | { type: 'data/import'; state: AppState }
   | { type: 'reset' };
+
+/** A tax rate as the shop stores it: a fraction from 0 to 50%, 4 decimal places. */
+function clampTaxRate(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.round(Math.min(0.5, Math.max(0, value)) * 10000) / 10000
+    : fallback;
+}
 
 function partsByItem(job?: Job): Map<ID, number> {
   const map = new Map<ID, number>();
@@ -137,16 +144,32 @@ export function reducer(state: AppState, action: Action): AppState {
 
     case 'job/save': {
       const previous = state.jobs.find((j) => j.id === action.job.id);
+      // Freeze the tax rate on the work order so a later shop rate change cannot
+      // re-tax a job that is already quoted, invoiced or paid. A rate passed back
+      // with the job is the shop deliberately re-quoting it, so that one wins.
+      const saved: Job = {
+        ...action.job,
+        taxRate: clampTaxRate(action.job.taxRate ?? previous?.taxRate, state.taxRate),
+      };
+      // A re-quote must not hand back money this job already sent to another job
+      // or refunded: those receipts were taken against the old total.
+      if (
+        previous &&
+        appliedTaxRate(saved, state.taxRate) !== appliedTaxRate(previous, state.taxRate) &&
+        requoteCredit(previous, saved, state.payments, state.taxRate, state.creditMoves) > 0
+      ) {
+        return state;
+      }
       const jobs = previous
-        ? state.jobs.map((j) => (j.id === action.job.id ? action.job : j))
-        : [action.job, ...state.jobs];
+        ? state.jobs.map((j) => (j.id === saved.id ? saved : j))
+        : [saved, ...state.jobs];
       return {
         ...state,
         jobs,
-        items: applyStock(state.items, previous, action.job),
+        items: applyStock(state.items, previous, saved),
         nextJobNumber: previous
           ? state.nextJobNumber
-          : Math.max(state.nextJobNumber, action.job.number + 1),
+          : Math.max(state.nextJobNumber, saved.number + 1),
       };
     }
 
@@ -298,14 +321,17 @@ export function reducer(state: AppState, action: Action): AppState {
         ),
       };
 
-    case 'settings/save':
-      return { ...state, settings: action.settings };
+    case 'settings/save': {
+      const taxRate = clampTaxRate(action.taxRate, state.taxRate);
+      return { ...state, settings: action.settings, taxRate };
+    }
 
     case 'data/import':
       return action.state;
 
     case 'reset':
-      return { ...seedState(), settings: state.settings };
+      // The shop's own details and tax rate survive a demo reset.
+      return { ...seedState(), settings: state.settings, taxRate: state.taxRate };
 
     default:
       return state;

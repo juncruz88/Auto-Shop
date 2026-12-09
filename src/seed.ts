@@ -105,7 +105,7 @@ export function seedState(): AppState {
     { id: 'part-weights', kind: 'part', name: 'Wheel balance weights', sku: 'WB-STRIP', price: 30.0, stock: 10, reorderAt: 4 },
   ];
 
-  const jobs: Job[] = [
+  const demoJobs: Job[] = [
     {
       id: 'job-1044',
       number: 1044,
@@ -205,6 +205,9 @@ export function seedState(): AppState {
       ],
     },
   ];
+
+  // Demo work orders are written up at the demo tax rate.
+  const jobs: Job[] = demoJobs.map((job) => ({ ...job, taxRate: TAX_RATE }));
 
   const totalOf = (id: string) =>
     jobTotals(
