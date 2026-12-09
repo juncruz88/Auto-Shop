@@ -71,6 +71,13 @@ export interface Job {
   notes: string;
   createdAt: string;
   items: LineItem[];
+  /** No tax is added to this work order, e.g. a resale or government job. */
+  taxExempt?: boolean;
+  /**
+   * Tax rate frozen when the work order was saved, as a fraction. A later shop
+   * rate change applies to new work orders only, never to this one.
+   */
+  taxRate?: number;
 }
 
 /** Money received against a work order. Jobs can be paid in several instalments. */

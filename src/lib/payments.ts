@@ -60,6 +60,32 @@ export function jobPaymentTotals(
   return { total, paid, credit, balance, status };
 }
 
+/** Credit one job has already sent to another job or refunded to the customer. */
+export function creditSentAway(creditMoves: CreditMove[], jobId: ID): number {
+  return round2(
+    creditMoves
+      .filter((move) => move.fromJobId === jobId)
+      .reduce((sum, move) => sum + move.amount, 0),
+  );
+}
+
+/**
+ * Credit a re-quote would hand back on a job that already sent money away.
+ * The receipts that funded that move were taken against the old total, so a
+ * lower total must not make the same money refundable a second time. Zero means
+ * the rate change is safe to save.
+ */
+export function requoteCredit(
+  written: Job,
+  requoted: Job,
+  payments: Payment[],
+  taxRate: number,
+  creditMoves: CreditMove[] = [],
+): number {
+  if (creditSentAway(creditMoves, written.id) <= 0) return 0;
+  return jobPaymentTotals(requoted, payments, taxRate, creditMoves).credit;
+}
+
 /**
  * Credit that has already moved off a job must stay covered by a receipt.
  * Deleting the receipt that paid for it would leave the job owing more than its
