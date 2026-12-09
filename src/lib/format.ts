@@ -46,7 +46,23 @@ export function formatMoney(value: number, currency: string): string {
   }
 }
 
-export function jobTotals(job: Pick<Job, 'items'>, taxRate: number) {
+/** A tax rate stored as a fraction, shown as a percentage: 0.0825 → "8.25%". */
+export function taxPercent(rate: number): string {
+  return `${Number.isFinite(rate) ? Number((rate * 100).toFixed(2)) : 0}%`;
+}
+
+/** The rate actually charged on a work order: exempt wins, then its frozen rate. */
+export function appliedTaxRate(
+  job: Pick<Job, 'taxExempt' | 'taxRate'>,
+  shopRate: number,
+): number {
+  return job.taxExempt ? 0 : job.taxRate ?? shopRate;
+}
+
+export function jobTotals(
+  job: Pick<Job, 'items' | 'taxExempt' | 'taxRate'>,
+  taxRate: number,
+) {
   const labor = job.items
     .filter((i) => i.kind === 'labor')
     .reduce((sum, i) => sum + i.qty * i.unitPrice, 0);
@@ -54,7 +70,9 @@ export function jobTotals(job: Pick<Job, 'items'>, taxRate: number) {
     .filter((i) => i.kind === 'part')
     .reduce((sum, i) => sum + i.qty * i.unitPrice, 0);
   const subtotal = labor + parts;
-  const tax = Math.round(subtotal * taxRate * 100) / 100;
+  // The rate frozen on the work order wins; the shop rate is the fallback.
+  const rate = appliedTaxRate(job, taxRate);
+  const tax = Math.round(subtotal * rate * 100) / 100;
   return { labor, parts, subtotal, tax, total: Math.round((subtotal + tax) * 100) / 100 };
 }
 
