@@ -4,7 +4,7 @@ import { useShop } from '../store';
 import { saveBackupFile } from '../lib/backup';
 import { useBackupHealth } from '../lib/useBackupHealth';
 import { JOB_STATUS, jobTotals, prettyTime, today, vehicleName } from '../lib/format';
-import { collectionsOn, jobPaymentTotals } from '../lib/payments';
+import { collectionsOn, creditHeld, jobPaymentTotals } from '../lib/payments';
 import { Badge, Button, Empty, PageHeader, Stat } from './ui';
 
 export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void }) {
@@ -29,6 +29,7 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
       .filter((move) => move.kind === 'refund')
       .reduce((sum, move) => sum + move.amount, 0);
   const todayCollections = collectionsOn(state.payments, today(), state.creditMoves);
+  const held = creditHeld(state.jobs, state.payments, state.taxRate, state.creditMoves);
   const todays = state.appointments
     .filter((appt) => appt.date === today() && appt.status === 'scheduled')
     .sort((a, b) => a.time.localeCompare(b.time));
@@ -94,6 +95,11 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
           label="Unpaid balance"
           value={money(unpaid)}
           hint={`${owing} work order${owing === 1 ? '' : 's'} with money due`}
+        />
+        <Stat
+          label="Credit held"
+          value={money(held.total)}
+          hint={`${held.count} work order${held.count === 1 ? '' : 's'} with credit to use or refund`}
         />
         <Stat
           label="Collected today"

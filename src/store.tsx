@@ -21,14 +21,26 @@ import type {
   ID,
   Job,
   JobStatus,
+  MoneyLogEntry,
   Payment,
   ShopSettings,
   Vehicle,
 } from './types';
 import { seedState } from './seed';
-import { formatMoney } from './lib/format';
-import { jobPaymentTotals, paymentDeleteShortfall } from './lib/payments';
-import { dayCloseOn, isDayClosed, jobClosedDay } from './lib/cashUp';
+import { formatMoney, uid } from './lib/format';
+import {
+  PAYMENT_METHOD_LABEL,
+  editCreditHandback,
+  jobHeldMoney,
+  paymentDeleteShortfall,
+} from './lib/payments';
+import {
+  creditMoveBlock,
+  dayCloseOn,
+  isDayClosed,
+  jobClosedDay,
+  jobIncomingCredit,
+} from './lib/cashUp';
 import {
   AUTO_BACKUP_INTERVAL_MS,
   ensureLocalBackup,
@@ -50,16 +62,23 @@ export type Action =
   | { type: 'credit/move'; move: CreditMove }
   | { type: 'credit/delete'; id: ID }
   | { type: 'day/close'; close: DayClose }
-  | { type: 'day/reopen'; date: string }
+  | { type: 'day/reopen'; date: string; reason?: string }
   | { type: 'item/save'; item: CatalogItem }
   | { type: 'item/delete'; id: ID }
   | { type: 'item/adjustStock'; id: ID; delta: number }
   | { type: 'appt/save'; appointment: Appointment }
   | { type: 'appt/delete'; id: ID }
   | { type: 'appt/setStatus'; id: ID; status: ApptStatus }
-  | { type: 'settings/save'; settings: ShopSettings }
+  | { type: 'settings/save'; settings: ShopSettings; taxRate: number }
   | { type: 'data/import'; state: AppState }
   | { type: 'reset' };
+
+/** A tax rate as the shop stores it: a fraction from 0 to 50%, 4 decimal places. */
+function clampTaxRate(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.round(Math.min(0.5, Math.max(0, value)) * 10000) / 10000
+    : fallback;
+}
 
 function partsByItem(job?: Job): Map<ID, number> {
   const map = new Map<ID, number>();
@@ -69,6 +88,14 @@ function partsByItem(job?: Job): Map<ID, number> {
     }
   });
   return map;
+}
+
+const MONEY_LOG_LIMIT = 400;
+
+/** Adds one line to the money log, newest first, and caps the list. */
+function withLog(state: AppState, entry: Omit<MoneyLogEntry, 'id' | 'at'>): MoneyLogEntry[] {
+  const line: MoneyLogEntry = { id: uid(), at: new Date().toISOString(), ...entry };
+  return [line, ...(state.moneyLog ?? [])].slice(0, MONEY_LOG_LIMIT);
 }
 
 /** Keeps inventory in sync with the parts used on a work order. */
@@ -137,16 +164,38 @@ export function reducer(state: AppState, action: Action): AppState {
 
     case 'job/save': {
       const previous = state.jobs.find((j) => j.id === action.job.id);
+      // Freeze the tax rate on the work order so a later shop rate change cannot
+      // re-tax a job that is already quoted, invoiced or paid. A rate passed back
+      // with the job is the shop deliberately re-quoting it, so that one wins.
+      const saved: Job = {
+        ...action.job,
+        taxRate: clampTaxRate(action.job.taxRate ?? previous?.taxRate, state.taxRate),
+      };
+      // An edit must not hand back money this job already sent to another job or
+      // refunded: those receipts were taken against the old total, so a cheaper
+      // line drops the total the same way a lower rate does.
+      if (
+        previous &&
+        editCreditHandback(
+          previous,
+          saved,
+          state.payments,
+          state.taxRate,
+          state.creditMoves,
+        ) > 0
+      ) {
+        return state;
+      }
       const jobs = previous
-        ? state.jobs.map((j) => (j.id === action.job.id ? action.job : j))
-        : [action.job, ...state.jobs];
+        ? state.jobs.map((j) => (j.id === saved.id ? saved : j))
+        : [saved, ...state.jobs];
       return {
         ...state,
         jobs,
-        items: applyStock(state.items, previous, action.job),
+        items: applyStock(state.items, previous, saved),
         nextJobNumber: previous
           ? state.nextJobNumber
-          : Math.max(state.nextJobNumber, action.job.number + 1),
+          : Math.max(state.nextJobNumber, saved.number + 1),
       };
     }
 
@@ -155,6 +204,10 @@ export function reducer(state: AppState, action: Action): AppState {
       if (!job) return state;
       // The delete also removes receipts, so a closed day cannot lose money to it.
       if (jobClosedDay(job.id, state.payments, state.creditMoves, state.dayCloses)) return state;
+      // Credit moved onto this job belongs to another job. Erasing it would
+      // change that job's balance, so the move must be undone first.
+      if (jobIncomingCredit(job.id, state.creditMoves, state.jobs)) return state;
+      const held = jobHeldMoney(job.id, state.payments, state.creditMoves);
       return {
         ...state,
         jobs: state.jobs.filter((j) => j.id !== action.id),
@@ -163,6 +216,13 @@ export function reducer(state: AppState, action: Action): AppState {
           (move) => move.fromJobId !== action.id && move.toJobId !== action.id,
         ),
         items: applyStock(state.items, job, undefined),
+        moneyLog: withLog(state, {
+          kind: 'job-deleted',
+          date: new Date().toISOString().slice(0, 10),
+          amount: held.receipts + held.refunds + held.transfers,
+          jobNumber: job.number,
+          detail: `Work order #${job.number} deleted`,
+        }),
       };
     }
 
@@ -172,13 +232,24 @@ export function reducer(state: AppState, action: Action): AppState {
         jobs: state.jobs.map((j) => (j.id === action.id ? { ...j, status: action.status } : j)),
       };
 
-    case 'payment/add':
+    case 'payment/add': {
       if (!state.jobs.some((job) => job.id === action.payment.jobId)) return state;
       if (closedDay(action.payment.date)) return state;
+      const payment = action.payment;
+      const job = state.jobs.find((entry) => entry.id === payment.jobId);
       return {
         ...state,
-        payments: [action.payment, ...state.payments],
+        payments: [payment, ...state.payments],
+        moneyLog: withLog(state, {
+          kind: 'receipt',
+          date: payment.date,
+          amount: payment.amount,
+          jobId: payment.jobId,
+          jobNumber: job?.number,
+          detail: `${PAYMENT_METHOD_LABEL[payment.method]} receipt`,
+        }),
       };
+    }
 
     case 'payment/delete': {
       const payment = state.payments.find((entry) => entry.id === action.id);
@@ -193,39 +264,69 @@ export function reducer(state: AppState, action: Action): AppState {
       ) {
         return state;
       }
+      const deletedJob = state.jobs.find((entry) => entry.id === payment.jobId);
       return {
         ...state,
         payments: state.payments.filter((entry) => entry.id !== action.id),
+        moneyLog: withLog(state, {
+          kind: 'receipt-deleted',
+          date: payment.date,
+          amount: payment.amount,
+          jobId: payment.jobId,
+          jobNumber: deletedJob?.number,
+          detail: `${PAYMENT_METHOD_LABEL[payment.method]} receipt deleted`,
+        }),
       };
     }
 
     case 'credit/move': {
-      const move = action.move;
-      if (closedDay(move.date)) return state;
+      // One shared rule, so the credit modal shows the same reason this guard
+      // would refuse the move for.
+      const block = creditMoveBlock({
+        move: action.move,
+        jobs: state.jobs,
+        payments: state.payments,
+        taxRate: state.taxRate,
+        creditMoves: state.creditMoves,
+        closes: state.dayCloses,
+      });
+      if (block) return state;
+      const amount = Math.round(action.move.amount * 100) / 100;
+      const move = { ...action.move, amount };
       const fromJob = state.jobs.find((job) => job.id === move.fromJobId);
-      const amount = Math.round(move.amount * 100) / 100;
-      if (!fromJob || !Number.isFinite(amount) || amount <= 0) return state;
-      if (move.kind !== 'transfer' && move.kind !== 'refund') return state;
-      if (move.kind === 'transfer') {
-        const toJob = state.jobs.find((job) => job.id === move.toJobId);
-        if (!toJob || toJob.id === fromJob.id) return state;
-      }
-      const { credit } = jobPaymentTotals(
-        fromJob,
-        state.payments,
-        state.taxRate,
-        state.creditMoves,
-      );
-      if (amount > credit + 0.004) return state;
-      return { ...state, creditMoves: [{ ...move, amount }, ...state.creditMoves] };
+      const toJob = state.jobs.find((job) => job.id === move.toJobId);
+      return {
+        ...state,
+        creditMoves: [move, ...state.creditMoves],
+        moneyLog: withLog(state, {
+          kind: move.kind,
+          date: move.date,
+          amount: move.amount,
+          jobId: move.fromJobId,
+          jobNumber: fromJob?.number,
+          detail:
+            move.kind === 'refund'
+              ? `Refund by ${PAYMENT_METHOD_LABEL[move.method ?? 'cash']}`
+              : `Credit moved to #${toJob?.number ?? '?'}`,
+        }),
+      };
     }
 
     case 'credit/delete': {
       const move = state.creditMoves.find((entry) => entry.id === action.id);
       if (!move || closedDay(move.date)) return state;
+      const fromJob = state.jobs.find((job) => job.id === move.fromJobId);
       return {
         ...state,
         creditMoves: state.creditMoves.filter((entry) => entry.id !== action.id),
+        moneyLog: withLog(state, {
+          kind: 'move-undone',
+          date: move.date,
+          amount: move.amount,
+          jobId: move.fromJobId,
+          jobNumber: fromJob?.number,
+          detail: `${move.kind === 'refund' ? 'Refund' : 'Credit move'} undone`,
+        }),
       };
     }
 
@@ -233,19 +334,37 @@ export function reducer(state: AppState, action: Action): AppState {
       const { close } = action;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(close.date)) return state;
       if (dayCloseOn(state.dayCloses, close.date)) return state;
-      return { ...state, dayCloses: [close, ...state.dayCloses] };
+      return {
+        ...state,
+        dayCloses: [close, ...state.dayCloses],
+        moneyLog: withLog(state, {
+          kind: 'day-closed',
+          date: close.date,
+          amount: close.countedCash,
+          detail: 'Day closed',
+        }),
+      };
     }
 
     case 'day/reopen': {
       const open = dayCloseOn(state.dayCloses, action.date);
       if (!open) return state;
       const reopenedAt = new Date().toISOString();
+      const reason = action.reason?.trim().slice(0, 200);
       // The count and variance stay on record; only its lock is released.
       return {
         ...state,
         dayCloses: state.dayCloses.map((close) =>
-          close.id === open.id ? { ...close, reopenedAt } : close,
+          close.id === open.id
+            ? { ...close, reopenedAt, ...(reason ? { reopenReason: reason } : {}) }
+            : close,
         ),
+        moneyLog: withLog(state, {
+          kind: 'day-reopened',
+          date: action.date,
+          amount: 0,
+          detail: reason ? `Day reopened: ${reason}` : 'Day reopened',
+        }),
       };
     }
 
@@ -298,14 +417,17 @@ export function reducer(state: AppState, action: Action): AppState {
         ),
       };
 
-    case 'settings/save':
-      return { ...state, settings: action.settings };
+    case 'settings/save': {
+      const taxRate = clampTaxRate(action.taxRate, state.taxRate);
+      return { ...state, settings: action.settings, taxRate };
+    }
 
     case 'data/import':
       return action.state;
 
     case 'reset':
-      return { ...seedState(), settings: state.settings };
+      // The shop's own details and tax rate survive a demo reset.
+      return { ...seedState(), settings: state.settings, taxRate: state.taxRate };
 
     default:
       return state;
@@ -336,7 +458,7 @@ interface ShopContextValue {
 const ShopContext = createContext<ShopContextValue | null>(null);
 
 export function ShopProvider({ children }: { children: ReactNode }) {
-  const initial = useRef<LoadedShopState>();
+  const initial = useRef<LoadedShopState | null>(null);
   if (!initial.current) initial.current = initialState();
   const initialLoad = initial.current!;
   const [state, dispatch] = useReducer(reducer, initialLoad.state);

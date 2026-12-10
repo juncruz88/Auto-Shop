@@ -1,7 +1,8 @@
+import type { ReactElement } from 'react';
 import type { TabId } from '../types';
 import { useShop } from '../store';
 
-const ICONS: Record<TabId, JSX.Element> = {
+const ICONS: Record<TabId, ReactElement> = {
   dashboard: (
     <>
       <rect x="3" y="3" width="7" height="8" rx="1.5" />
