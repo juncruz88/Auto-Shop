@@ -1,0 +1,55 @@
+name: Live sites
+
+# Scheduled workflows only run from the default branch, which is the pushed
+# source both environments are compared against. A manual run can pick any
+# branch, and then the live sites are compared with that branch instead.
+# No secrets are needed: the deployed build ID, commit label, HTML meta tag and
+# tracked download checksums are all public.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  live-sites:
+    name: Sites serve the pushed source
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # deploy:verify compares the live build ID against dist/version.json, so
+      # dist/ has to be built from this checkout first. That build is also
+      # what makes a stale deploy fail here: a live commit other than HEAD
+      # reports DRIFTED and exits 1.
+      - name: Build and fingerprint this checkout
+        run: npm run deploy:sites
+
+      - name: Compare both environments to this build and the tracked downloads
+        run: npm run deploy:verify
+
+      # Coopbook is a separate site with its own worker and offline shell, which
+      # deploy:verify never looks at. Both steps below run even when the
+      # comparison above failed, so one stale environment cannot hide another.
+      - name: Compare the deployed Coopbook build to this checkout
+        if: always()
+        run: npm run check:coopbook-deploy
+
+      # A current shell can still be one that can no longer refresh itself, so
+      # the build comparison above does not cover it.
+      - name: Check the deployed Coopbook offline shell
+        if: always()
+        run: npm run check:coopbook-offline
