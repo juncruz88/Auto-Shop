@@ -42,7 +42,7 @@ textarea:focus,select:focus,input:focus{outline:2px solid #99f6e4;outline-offset
 .cols .fields{min-width:0}
 .cols .sample{display:block;color:var(--mut);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 input.title{width:100%;font:inherit;font-size:13.5px;font-weight:600;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:#fff}
-input[type=date],input[type=search]{font:inherit;font-size:13.5px;color:var(--ink);padding:8px;border:1px solid var(--line);border-radius:9px;background:#fff;width:100%}
+input[type=date],input[type=search],input[type=text]{font:inherit;font-size:13.5px;color:var(--ink);padding:8px;border:1px solid var(--line);border-radius:9px;background:#fff;width:100%}
 .cols .kindSel{width:auto;font-size:11.5px;padding:4px 6px;border-radius:7px}
 tr.sub td{font-weight:600;background:#f6fefc!important;border-top:1px solid #ccfbf1}
 label.inline{display:flex;gap:8px;align-items:center;flex:0 0 auto;color:var(--ink);font-size:13px}
@@ -64,6 +64,10 @@ tr.total td{font-weight:700;background:var(--soft)!important;border-top:2px soli
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .note{color:var(--mut);font-size:12px;margin:8px 0 0}
 .pill{display:inline-block;background:var(--soft);color:var(--accent-2);border:1px solid #ccfbf1;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:600;margin-left:6px;vertical-align:1px}
+th.pick,td.pick{width:34px;padding:6px 4px 6px 8px}
+td.pick input{margin:0}
+.cellEdit{font:inherit;font-size:13px;width:100%;min-width:56px;padding:2px 5px;border:1px solid var(--accent);border-radius:5px;background:#fff}
+button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (max-width:520px){
   header{padding:18px 14px 4px}
   main{padding:8px 10px 40px}
@@ -87,7 +91,7 @@ label[hidden],.recipe[hidden]{display:none}
     <h2><b>1</b> · Load your table</h2>
     <p class="hint">An Excel workbook (.xlsx) or a CSV from a bank, GCash or your POS. In a CSV the first line becomes the titles; in a workbook the first row does, and you can pick the sheet.</p>
     <div class="row">
-      <input type="file" id="file" accept=".xlsx,.xlsm,.csv,.txt,.tsv,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+      <input type="file" id="file" accept=".xlsx,.xlsm,.xls,.ods,.csv,.txt,.tsv,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
       <button class="ghost" id="demoBtn" type="button">Use a sample</button>
     </div>
     <label id="sheetWrap" hidden style="margin-top:10px">Sheet<select id="sheetSel"></select></label>
@@ -97,6 +101,7 @@ label[hidden],.recipe[hidden]{display:none}
       <input type="file" id="addFile" accept=".xlsx,.xlsm,.csv,.txt,.tsv" hidden>
       <span class="status" id="addStatus"></span>
     </div>
+    <label id="addSheetWrap" hidden style="margin-top:10px">Sheet in the file you add<select id="addSheet"></select></label>
     <textarea id="paste" placeholder="Date,Item,Amount&#10;2026-11-01,Rice 25kg,1250.00&#10;2026-11-02,Cooking oil,96.50"></textarea>
     <div class="row">
       <button id="loadBtn" type="button">Load pasted rows</button>
@@ -106,13 +111,42 @@ label[hidden],.recipe[hidden]{display:none}
 
   <section id="colsCard" hidden>
     <h2><b>2</b> · Columns</h2>
-    <p class="hint">Untick a column to delete it from the result. Use the arrows to move it. Type over a title to rename it.</p>
+    <p class="hint">Untick a column to delete it from the result. Use the arrows, or Alt+↑/↓ on a title, to move it. Type over a title to rename it. Ctrl+Z undoes your last change.</p>
     <p class="note recipe" id="recipeNote" role="status" aria-live="polite" hidden></p>
     <ol class="cols" id="colList"></ol>
+    <div class="grid" style="margin-top:10px">
+      <label>Change one column
+        <select id="cleanCol"></select>
+      </label>
+      <label>Change
+        <select id="cleanAct">
+          <option value="trim">Trim spaces</option>
+          <option value="upper">UPPER CASE</option>
+          <option value="lower">lower case</option>
+          <option value="title">Title Case</option>
+          <option value="split">Split in two on the separator</option>
+          <option value="join">Join with the next column</option>
+        </select>
+      </label>
+      <label>Separator for split or join
+        <input id="cleanSep" type="text" value="," maxlength="4">
+      </label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="ghost" id="cleanBtn" type="button">Apply to that column</button>
+      <button class="ghost" id="dedupeBtn" type="button">Remove duplicate rows</button>
+      <span class="status" id="cleanStatus"></span>
+    </div>
     <div class="row" style="margin-top:10px">
+      <button class="ghost" id="undoBtn" type="button" disabled>Undo last change</button>
       <button class="ghost" id="resetBtn" type="button">Reset columns</button>
       <button class="ghost" id="forgetAllBtn" type="button" hidden>Forget all saved settings</button>
       <span class="status" id="colStatus"></span>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="ghost" id="expBtn" type="button">Save settings to a file</button>
+      <button class="ghost" id="impBtn" type="button">Load settings from a file</button>
+      <input type="file" id="impFile" accept=".json,application/json" hidden>
     </div>
   </section>
 
@@ -133,6 +167,9 @@ label[hidden],.recipe[hidden]{display:none}
       </label>
       <label>Subtotal by
         <select id="groupCol"></select>
+      </label>
+      <label>Then subtotal by
+        <select id="group2Col"></select>
       </label>
       <label id="dateModeWrap">Day or month first
         <select id="dateMode">
@@ -167,6 +204,11 @@ label[hidden],.recipe[hidden]{display:none}
 
   <section id="previewCard" hidden>
     <h2><b>4</b> · Preview <span class="pill" id="rowCount"></span></h2>
+    <div class="row" style="margin:0 0 8px">
+      <button class="ghost" id="dropPickedBtn" type="button" disabled>Drop chosen rows</button>
+      <button class="ghost" id="keepPickedBtn" type="button" disabled>Keep only chosen rows</button>
+      <span class="status" id="pickStatus"></span>
+    </div>
     <div class="scroll"><table id="preview"></table></div>
     <p class="note" id="previewNote"></p>
   </section>
@@ -174,6 +216,15 @@ label[hidden],.recipe[hidden]{display:none}
   <section id="saveCard" hidden>
     <h2><b>5</b> · Save</h2>
     <p class="hint">The Excel file keeps your column titles, the sorted order and a bold total row.</p>
+    <div class="grid" style="margin:0 0 10px">
+      <label>File name
+        <input id="saveName" type="text" value="cleaned">
+      </label>
+      <label>Sheet name in the file
+        <input id="saveSheet" type="text" maxlength="31" value="cleaned">
+      </label>
+    </div>
+    <p class="note" id="saveInfo" style="margin:0 0 10px"></p>
     <p class="note warn" id="saveWarn" hidden></p>
     <div class="row">
       <button id="xlsxBtn" type="button">Download Excel (.xlsx)</button>
@@ -455,10 +506,14 @@ function openXlsx(buf){
   }
   if(!sheets.length&&zip.has('xl/worksheets/sheet1.xml')) sheets.push({name:'Sheet 1',path:'xl/worksheets/sheet1.xml'});
   if(!sheets.length) throw new Error('No sheets found');
+  const extra={sheets:sheets.length,formulas:false,styles:!!zip.text('xl/styles.xml')};
   return {
     sheetNames:sheets.map(s=>s.name),
+    extra,
     read(i){
-      const rows=sheetRows(zip.text(sheets[i].path),shared,dateStyles,dateOff);
+      const xml=zip.text(sheets[i].path);
+      if(/<f[ >\/]/.test(xml)) extra.formulas=true;
+      const rows=sheetRows(xml,shared,dateStyles,dateOff);
       if(!rows.length) throw new Error('Sheet is empty');
       return {rows};
     }
@@ -540,9 +595,45 @@ function parseDate(v,mode){
 
 /* ---------- state ---------- */
 const state={headers:[],rows:[],cols:[],meta:[],name:'cleaned',sortCol:-1,sortDir:'asc',sumCol:-1,
-  groupCol:-1,dateMode:'auto',book:null,bookName:'',raw:null,rawLabel:'',headerRow:0,recipeApplied:false,noRemember:false,
+  groupCol:-1,groupCol2:-1,dateMode:'auto',book:null,bookName:'',raw:null,rawLabel:'',headerRow:0,recipeApplied:false,noRemember:false,
+  sheetName:'',fromBook:null,addBase:null,addBook:null,picked:new Set(),
   f:{dateCol:-1,from:'',to:'',find:'',findCol:-1,drop:false}};
 const PREVIEW_MAX=200;
+
+/* ---------- undo: one snapshot of the settings before each change ---------- */
+let undoStack=[];
+function snapshot(){
+  return {headers:state.headers.slice(),rows:state.rows,cols:state.cols.map(c=>({...c})),
+    sortCol:state.sortCol,sortDir:state.sortDir,sumCol:state.sumCol,groupCol:state.groupCol,groupCol2:state.groupCol2,
+    dateMode:state.dateMode,f:{...state.f},picked:new Set(state.picked),recipeApplied:state.recipeApplied,
+    name:state.name,sheetName:state.sheetName,fromBook:state.fromBook,noRemember:state.noRemember};
+}
+function restoreSnapshot(s){
+  state.headers=s.headers; state.rows=s.rows; state.cols=s.cols;
+  state.sortCol=s.sortCol; state.sortDir=s.sortDir; state.sumCol=s.sumCol;
+  state.groupCol=s.groupCol; state.groupCol2=s.groupCol2; state.dateMode=s.dateMode;
+  state.f=s.f; state.picked=new Set(); state.recipeApplied=s.recipeApplied;
+  state.name=s.name; state.sheetName=s.sheetName; state.fromBook=s.fromBook;
+  state.noRemember=!!s.noRemember;
+  refresh(); renderSaveInfo(); saveRecipe();
+  if($('#saveName')) $('#saveName').value=state.name;
+  if($('#saveSheet')) $('#saveSheet').value=state.sheetName||state.name;
+}
+function pushUndo(){
+  if(!state.headers.length) return;
+  const s=snapshot();
+  undoStack.push(()=>restoreSnapshot(s));
+  if(undoStack.length>60) undoStack.shift();
+  syncUndo();
+}
+function undo(){
+  const f=undoStack.pop();
+  if(!f) return;
+  f();
+  syncUndo();
+  $('#colStatus').textContent='Last change undone. '+$('#colStatus').textContent;
+}
+function syncUndo(){ const b=$('#undoBtn'); if(b) b.disabled=!undoStack.length; }
 
 /* the column type: the user's choice for that column, else what the data looks like */
 function kindAt(orig){
@@ -602,6 +693,7 @@ function saveRecipe(){
       dir:state.sortDir,
       sum:state.sumCol>=0?state.headers[state.sumCol]:'',
       group:state.groupCol>=0?state.headers[state.groupCol]:'',
+      group2:state.groupCol2>=0?state.headers[state.groupCol2]:'',
       dateMode:state.dateMode};
     const all=recipes().filter(r=>r.sig!==rec.sig);
     all.unshift(rec);
@@ -621,10 +713,11 @@ function applyRecipe(){
   const pos=t=>{const i=rec.cols.findIndex(c=>c.title===t);return i<0?rec.cols.length:i;};
   state.cols.sort((a,b)=>pos(state.headers[a.orig])-pos(state.headers[b.orig]));
   const at=t=>t?state.headers.indexOf(t):-1;
-  const s=at(rec.sort),su=at(rec.sum),g=at(rec.group);
+  const s=at(rec.sort),su=at(rec.sum),g=at(rec.group),g2=at(rec.group2);
   if(s>=0) state.sortCol=s;
   if(su<0||kindAt(su)==='num') state.sumCol=su;
   state.groupCol=g>=0&&state.sumCol>=0?g:-1;
+  state.groupCol2=g2>=0&&state.groupCol>=0?g2:-1;
   if(rec.dir==='asc'||rec.dir==='desc') state.sortDir=rec.dir;
   if(rec.dateMode==='auto'||rec.dateMode==='dmy'||rec.dateMode==='mdy') state.dateMode=rec.dateMode;
   return true;
@@ -651,7 +744,11 @@ function loadTable(headers,rows,label){
   state.f={dateCol:-1,from:'',to:'',find:'',findCol:-1,drop:false};
   state.dateMode='auto';
   state.groupCol=-1;
+  state.groupCol2=-1;
   state.noRemember=false;
+  state.picked=new Set();
+  undoStack=[]; syncUndo();
+  $('#cleanStatus').textContent='';
   analyze();
   state.f.dateCol=state.meta.findIndex(m=>m.kind==='date');
   const firstDate=state.meta.findIndex(m=>m.kind==='date');
@@ -662,6 +759,9 @@ function loadTable(headers,rows,label){
   state.sumCol=money!==undefined?money:(nums.length?nums[nums.length-1]:-1);
   state.recipeApplied=applyRecipe();
   ['colsCard','sortCard','previewCard','saveCard'].forEach(id=>$('#'+id).hidden=false);
+  $('#saveName').value=state.name;
+  $('#saveSheet').value=state.sheetName||state.name;
+  renderSaveInfo();
   renderCols(); renderControls(); render();
   $('#srcStatus').textContent=rows.length+' row'+(rows.length===1?'':'s')+' · '+width+' column'+(width===1?'':'s');
   $('#srcStatus').classList.remove('err');
@@ -721,6 +821,9 @@ function renderControls(){
     + numeric.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
   grpSel.innerHTML='<option value="-1">No subtotals</option>'
     + visible.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
+  const g2Sel=$('#group2Col');
+  g2Sel.innerHTML='<option value="-1">Nothing</option>'
+    + visible.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
   const dates=visible.filter(c=>kindAt(c.orig)==='date');
   $('#fDateCol').innerHTML='<option value="-1">No date filter</option>'
     + dates.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
@@ -729,6 +832,8 @@ function renderControls(){
   sortSel.value=String(state.sortCol);
   sumSel.value=String(state.sumCol);
   grpSel.value=String(state.groupCol);
+  g2Sel.value=String(state.groupCol2);
+  g2Sel.disabled=state.sumCol<0||state.groupCol<0;
   $('#sortDir').value=state.sortDir;
   $('#dateMode').value=state.dateMode;
   $('#dateModeWrap').hidden=!dates.length;
@@ -747,6 +852,10 @@ function renderControls(){
       +(state.dateMode==='auto'?' (detected from the data)':' (your choice)')+'.'
     : sc&&sc.kind==='num' ? 'Numbers sort by value, with or without currency symbols and commas.'
     : sc ? 'Text sorts alphabetically, numbers inside text sorted naturally.' : 'Choose a column to sort by.';
+  const cc=$('#cleanCol'), keepCol=cc.value;
+  cc.innerHTML='<option value="-1">All columns</option>'
+    +state.cols.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
+  cc.value=keepCol&&state.cols.some(c=>c.orig===+keepCol)?keepCol:'-1';
 }
 
 /* ---------- building the result ---------- */
@@ -773,9 +882,12 @@ function rowFilter(){
   };
 }
 function orderedRows(){
-  const rows=state.rows.filter(rowFilter()).map(r=>r.slice());
+  const keep=rowFilter();
+  const rows=[];
+  state.rows.forEach((r,si)=>{ if(keep(r)) rows.push(Object.assign(r.slice(),{src:si})); });
   const i=state.sortCol;
   const gi=state.sumCol>=0?state.groupCol:-1;
+  const g2=state.sumCol>=0&&state.groupCol2>=0?state.groupCol2:-1;
   if(i<0&&gi<0) return rows;
   const t=i>=0?typeAt(i):null;
   const val=r=>{
@@ -786,10 +898,15 @@ function orderedRows(){
     return String(v??'');
   };
   const gval=r=>String(r[gi]??'').trim();
+  const g2val=r=>String(r[g2]??'').trim();
   rows.sort((a,b)=>{
     if(gi>=0){
       const g=gval(a).localeCompare(gval(b),undefined,{numeric:true,sensitivity:'base'});
       if(g) return g;
+      if(g2>=0){
+        const h=g2val(a).localeCompare(g2val(b),undefined,{numeric:true,sensitivity:'base'});
+        if(h) return h;
+      }
     }
     if(!t) return 0;
     const x=val(a),y=val(b);
@@ -814,8 +931,9 @@ function matrix(){
   const cols=visible();
   const sumAt=cols.findIndex(c=>c.orig===state.sumCol);
   const groupAt=cols.findIndex(c=>c.orig===state.groupCol);
-  let body=orderedRows().map(r=>cols.map(c=>r[c.orig]));
-  if(sumAt>=0&&groupAt>=0){
+  const group2At=cols.findIndex(c=>c.orig===state.groupCol2);
+  let body=orderedRows().map(r=>Object.assign(cols.map(c=>r[c.orig]),{src:r.src}));
+  if(sumAt>=0&&groupAt>=0&&group2At<0){
     const out=[];
     let cur=null,sum=0;
     for(const r of body){
@@ -829,6 +947,32 @@ function matrix(){
       out.push(r);
     }
     if(cur!==null) out.push(subtotalRow(cols,cur,sum,sumAt));
+    body=out;
+  }else if(sumAt>=0&&groupAt>=0&&group2At>=0){
+    const out=[];
+    let outer=null,outerSum=0,inner=null,innerSum=0;
+    for(const r of body){
+      const a=String(r[groupAt]??'').trim()||'(blank)';
+      const b=String(r[group2At]??'').trim()||'(blank)';
+      if(a!==outer){
+        if(outer!==null){
+          if(inner!==null) out.push(subtotalRow(cols,inner,innerSum,sumAt));
+          out.push(subtotalRow(cols,outer+' total',outerSum,sumAt));
+        }
+        outer=a; outerSum=0; inner=null; innerSum=0;
+      }
+      if(b!==inner){
+        if(inner!==null) out.push(subtotalRow(cols,inner,innerSum,sumAt));
+        inner=b; innerSum=0;
+      }
+      const v=num(r[sumAt]);
+      if(!isNaN(v)){innerSum+=v;outerSum+=v;}
+      out.push(r);
+    }
+    if(outer!==null){
+      if(inner!==null) out.push(subtotalRow(cols,inner,innerSum,sumAt));
+      out.push(subtotalRow(cols,outer+' total',outerSum,sumAt));
+    }
     body=out;
   }
   let total=null;
@@ -853,22 +997,29 @@ function matrix(){
 function render(){
   const {headers,body,total,types}=matrix();
   const cols=visible();
-  let h='<thead><tr>'+headers.map((t,i)=>'<th'+(types[i].kind==='num'?' class="num"':'')+'>'+esc(t)+'</th>').join('')+'</tr></thead><tbody>';
+  let h='<thead><tr><th class="pick" aria-label="Choose rows"></th>'
+    +headers.map((t,i)=>'<th'+(types[i].kind==='num'?' class="num"':'')+'>'+esc(t)+'</th>').join('')+'</tr></thead><tbody>';
   for(const r of body.slice(0,PREVIEW_MAX)){
-    h+='<tr'+(r.subtotal?' class="sub"':'')+'>'+r.map((v,i)=>{
+    const pick=r.subtotal?'<td class="pick"></td>'
+      :'<td class="pick"><input type="checkbox" class="pickBox" data-src="'+r.src+'"'
+        +(state.picked.has(r.src)?' checked':'')+' aria-label="Choose this row"></td>';
+    h+='<tr'+(r.subtotal?' class="sub"':'')+'>'+pick+r.map((v,i)=>{
       const isNum=types[i].kind==='num';
-      return '<td'+(isNum?' class="num"':'')+(v===''?' style="color:#c0c4cc"':'')+'>'+(v===''?'—':esc(isNum?fmtNum(num(v),v):v))+'</td>';
+      const edit=r.subtotal?'':' data-src="'+r.src+'" data-col="'+cols[i].orig+'" title="Double-click to edit"';
+      return '<td'+(isNum?' class="num"':'')+(v===''?' style="color:#c0c4cc"':'')+edit+'>'
+        +(v===''?'—':esc(isNum?fmtNum(num(v),v):v))+'</td>';
     }).join('')+'</tr>';
   }
   if(total){
     const sumAt=cols.findIndex(c=>c.orig===state.sumCol);
-    h+='<tr class="total">'+total.map((v,i)=>{
+    h+='<tr class="total"><td class="pick"></td>'+total.map((v,i)=>{
       const isNum=i===sumAt;
       return '<td'+(isNum?' class="num"':'')+'>'+(isNum?fmtNum(num(v),''):esc(v))+'</td>';
     }).join('')+'</tr>';
   }
   h+='</tbody>';
   $('#preview').innerHTML=h;
+  renderPickStatus();
   const kept=body.filter(r=>!r.subtotal).length;
   $('#rowCount').textContent=fmt0(kept)+' rows';
   const notes=[];
@@ -895,6 +1046,18 @@ function fmtNum(n,raw){
   if(isNaN(n)) return raw;
   return n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 }
+/* what the save keeps and what it leaves out */
+function renderSaveInfo(){
+  const el=$('#saveInfo');
+  if(!el) return;
+  let t='Only the cleaned table goes into the new file.';
+  if(state.fromBook){
+    if(state.fromBook.sheets>1) t+=' The workbook has '+state.fromBook.sheets+' sheets; the others are not copied.';
+    if(state.fromBook.formulas) t+=' Formulas are replaced by the values shown here.';
+    t+=' Colours, borders and other formats are not copied.';
+  }
+  el.textContent=t;
+}
 
 /* ---------- saving ---------- */
 function pad(n){return String(n).padStart(2,'0');}
@@ -918,14 +1081,15 @@ function csvText(){
   if(total) lines.push(total.map(cell).join(','));
   return '\uFEFF'+lines.join('\r\n')+'\r\n';
 }
-function download(blob,name){
+function download(blob,name,statusEl){
   const a=document.createElement('a');
   a.href=URL.createObjectURL(blob);
   a.download=name;
   document.body.appendChild(a);
   a.click();
   setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);
-  $('#saveStatus').textContent='Saved '+name;
+  const el=$(statusEl||'#saveStatus');
+  if(el) el.textContent='Saved '+name;
 }
 
 /* real .xlsx: zip with stored entries, inline strings, bold header and total */
@@ -1029,7 +1193,15 @@ function sheetXml(headers,body,total,types){
   if(body.length) x+='<autoFilter ref="A1:'+colName(headers.length-1)+(1+body.length)+'"/>';
   return x+'</worksheet>';
 }
-function xlsxBlob(){
+function cleanSheetName(s){
+  const t=String(s||'').replace(/[\[\]:*?\/\\]/g,'-').trim().slice(0,31);
+  return t||'Sheet1';
+}
+function cleanFileName(s){
+  const t=String(s||'').replace(/[\\/:*?"<>|]/g,'-').trim().replace(/\.(xlsx|csv)$/i,'');
+  return t||'cleaned';
+}
+function xlsxBlob(sheetName){
   const {headers,body,total,types}=matrix();
   const enc=new TextEncoder();
   const files=[
@@ -1047,7 +1219,7 @@ function xlsxBlob(){
       +'</Relationships>'},
     {name:'xl/workbook.xml',xml:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       +'<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-      +'<sheets><sheet name="'+xlsxEsc((state.name||'Sheet').slice(0,31).replace(/[\[\]:*?\/\\]/g,'-'))+'" sheetId="1" r:id="rId1"/></sheets>'
+      +'<sheets><sheet name="'+xlsxEsc(cleanSheetName(sheetName||state.name))+'" sheetId="1" r:id="rId1"/></sheets>'
       +'</workbook>'},
     {name:'xl/_rels/workbook.xml.rels',xml:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       +'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
@@ -1120,6 +1292,10 @@ function openSheet(i){
   if(!book) return;
   try{
     const {rows}=book.read(i);
+    state.fromBook={sheets:book.sheetNames.length,formulas:!!(book.extra&&book.extra.formulas)};
+    state.sheetName=book.sheetNames[i]||'';
+    state.addBase=null; state.addBook=null;
+    $('#addSheetWrap').hidden=true;
     useRaw(rows,state.bookName);
   }catch(err){
     $('#srcStatus').textContent='That sheet could not be read ('+(err.message||'unknown error')+').';
@@ -1141,50 +1317,98 @@ $('#loadBtn').onclick=()=>{
   if(!text.trim()){ $('#srcStatus').textContent='Paste some rows first.'; $('#srcStatus').classList.add('err'); return; }
   const rows=parseCSV(text);
   if(rows.length<2){ $('#srcStatus').textContent='Need a title row and at least one row of data.'; $('#srcStatus').classList.add('err'); return; }
-  state.book=null;
+  state.book=null; state.fromBook=null; state.sheetName=''; state.addBase=null; state.addBook=null;
   $('#sheetWrap').hidden=true;
+  $('#addSheetWrap').hidden=true;
   $('#addStatus').textContent='';
   useRaw(rows,'cleaned');
+};
+/* the first bytes say what the file really is, whatever its name says */
+function kindOf(bytes,name){
+  if(bytes.length>3&&bytes[0]===0x50&&bytes[1]===0x4B) return 'zip';
+  if(bytes.length>3&&bytes[0]===0xD0&&bytes[1]===0xCF&&bytes[2]===0x11&&bytes[3]===0xE0) return 'ole';
+  if(/\.(csv|txt|tsv)$/i.test(name)) return 'text';
+  if(/\.xlsx$|\.xlsm$/i.test(name)) return 'zip';
+  if(/\.xls$/i.test(name)) return 'ole';
+  return 'text';
+}
+function isOds(bytes){
+  try{ return (readZip(bytes).text('mimetype')||'').indexOf('opendocument.spreadsheet')>=0; }
+  catch(e){ return false; }
+}
+const READ_ERROR={
+  'locked-or-old':'That file is password-protected, or it is an old .xls. Open it in Excel, remove the password, and save as .xlsx.',
+  'ods':'That is an OpenDocument file (.ods). Open it in Excel or another spreadsheet app and save as .xlsx.',
+  'no rows':'That table has no data rows.'
 };
 $('#file').onchange=async e=>{
   const f=e.target.files&&e.target.files[0];
   if(!f) return;
-  state.book=null;
+  state.book=null; state.fromBook=null; state.sheetName=''; state.addBase=null; state.addBook=null;
   $('#sheetWrap').hidden=true;
+  $('#addSheetWrap').hidden=true;
   $('#addStatus').textContent='';
-  const isXlsx=/\.xlsx$|\.xlsm$/i.test(f.name)||/spreadsheetml/.test(f.type||'');
+  const status=$('#srcStatus');
   try{
-    if(isXlsx){
-      $('#srcStatus').textContent='Reading '+f.name+'\u2026';
-      const book=openXlsx(new Uint8Array(await f.arrayBuffer()));
+    const bytes=new Uint8Array(await f.arrayBuffer());
+    const kind=kindOf(bytes,f.name);
+    if(kind==='ole') throw new Error('locked-or-old');
+    if(kind==='zip'){
+      if(isOds(bytes)) throw new Error('ods');
+      status.textContent='Reading '+f.name+'\u2026';
+      const book=openXlsx(bytes);
       state.book=book;
       state.bookName=f.name.replace(/\.[^.]+$/,'');
       fillSheets(book);
       openSheet(0);
-    }else if(/\.xls$/i.test(f.name)){
-      throw new Error('old-excel');
     }else{
-      const rows=parseCSV(await f.text());
+      const rows=parseCSV(new TextDecoder().decode(bytes));
       if(rows.length<2) throw new Error('no rows');
       state.bookName=f.name.replace(/\.[^.]+$/,'');
       useRaw(rows,state.bookName);
     }
   }catch(err){
-    $('#srcStatus').textContent=err.message==='old-excel'
-      ? 'That is an old .xls file \u2014 open it in Excel and save as .xlsx.'
-      : 'That file could not be read as a table ('+(err.message||'unknown error')+').';
-    $('#srcStatus').classList.add('err');
+    status.textContent=READ_ERROR[err.message]
+      ||'That file could not be read as a table ('+(err.message||'unknown error')+').';
+    status.classList.add('err');
   }
 };
 $('#sheetSel').onchange=e=>openSheet(+e.target.value);
 $('#headSel').onchange=e=>{ state.headerRow=+e.target.value; buildFromRaw(); };
 $('#demoBtn').onclick=()=>{
   const rows=parseCSV(DEMO);
-  state.book=null;
+  state.book=null; state.fromBook=null; state.sheetName=''; state.addBase=null; state.addBook=null;
   $('#sheetWrap').hidden=true;
+  $('#addSheetWrap').hidden=true;
   $('#addStatus').textContent='';
   useRaw(rows,'sente-sales');
 };
+function applyAdd(rows){
+  const base=state.addBase||state.rows;
+  if(!rows||!rows.length) throw new Error('no rows');
+  const k=Math.min(state.headerRow,rows.length-1);
+  const head=rows[k].map(v=>String(v??'').trim().toLowerCase());
+  const map=state.headers.map(h=>head.indexOf(h.trim().toLowerCase()));
+  const missing=state.headers.filter((h,i)=>map[i]<0);
+  const out=base.slice();
+  let added=0;
+  for(const r of rows.slice(k+1)){
+    if(!r.some(v=>String(v??'').trim()!=='')) continue;
+    out.push(state.headers.map((_,i)=>map[i]<0?'':(r[map[i]]??'')));
+    added++;
+  }
+  pushUndo();
+  state.rows=out;
+  state.raw=null;
+  $('#headWrap').hidden=true;
+  refresh();
+  $('#srcStatus').textContent=fmt0(state.rows.length)+' rows · '+state.headers.length+' columns';
+  $('#srcStatus').classList.remove('err');
+  const st=$('#addStatus');
+  st.classList.remove('err');
+  st.textContent='Added '+fmt0(added)+' rows'+(missing.length?' · no match for: '+missing.join(', '):'')+'.';
+  if(missing.length) st.classList.add('err');
+}
 $('#addBtn').onclick=()=>$('#addFile').click();
 $('#addFile').onchange=async e=>{
   const f=e.target.files&&e.target.files[0];
@@ -1193,32 +1417,34 @@ $('#addFile').onchange=async e=>{
   const st=$('#addStatus');
   st.classList.remove('err');
   try{
-    let rows;
-    const isXlsx=/\.xlsx$|\.xlsm$/i.test(f.name)||/spreadsheetml/.test(f.type||'');
-    if(isXlsx) rows=openXlsx(new Uint8Array(await f.arrayBuffer())).read(0).rows;
-    else if(/\.xls$/i.test(f.name)) throw new Error('old .xls file');
-    else rows=parseCSV(await f.text());
-    if(!rows||!rows.length) throw new Error('no rows');
-    const k=Math.min(state.headerRow,rows.length-1);
-    const head=rows[k].map(v=>String(v??'').trim().toLowerCase());
-    const map=state.headers.map(h=>head.indexOf(h.trim().toLowerCase()));
-    const missing=state.headers.filter((h,i)=>map[i]<0);
-    let added=0;
-    for(const r of rows.slice(k+1)){
-      if(!r.some(v=>String(v??'').trim()!=='')) continue;
-      state.rows.push(state.headers.map((_,i)=>map[i]<0?'':(r[map[i]]??'')));
-      added++;
+    state.addBase=state.rows;
+    state.addBook=null;
+    $('#addSheetWrap').hidden=true;
+    const bytes=new Uint8Array(await f.arrayBuffer());
+    const kind=kindOf(bytes,f.name);
+    if(kind==='ole') throw new Error('password-protected or old .xls');
+    if(kind==='zip'){
+      const book=openXlsx(bytes);
+      state.addBook=book;
+      const sel=$('#addSheet');
+      sel.innerHTML=book.sheetNames.map((n,i)=>'<option value="'+i+'">'+esc(n)+'</option>').join('');
+      $('#addSheetWrap').hidden=book.sheetNames.length<2;
+      applyAdd(book.read(0).rows);
+    }else{
+      applyAdd(parseCSV(new TextDecoder().decode(bytes)));
     }
-    state.raw=null;
-    $('#headWrap').hidden=true;
-    refresh();
-    $('#srcStatus').textContent=fmt0(state.rows.length)+' rows · '+state.headers.length+' columns';
-    $('#srcStatus').classList.remove('err');
-    st.textContent='Added '+fmt0(added)+' rows'+(missing.length?' · no match for: '+missing.join(', '):'')+'.';
-    if(missing.length) st.classList.add('err');
   }catch(err){
     st.textContent='That file could not be added ('+(err.message||'unknown error')+').';
     st.classList.add('err');
+  }
+};
+$('#addSheet').onchange=e=>{
+  const book=state.addBook;
+  if(!book||!state.addBase) return;
+  try{ applyAdd(book.read(+e.target.value).rows); }
+  catch(err){
+    $('#addStatus').textContent='That sheet could not be read ('+(err.message||'unknown error')+').';
+    $('#addStatus').classList.add('err');
   }
 };
 $('#colList').addEventListener('change',e=>{
@@ -1226,6 +1452,7 @@ $('#colList').addEventListener('change',e=>{
   const title=e.target.closest('input.title');
   const kind=e.target.closest('select.kindSel');
   if(box){
+    pushUndo();
     const col=state.cols[+box.dataset.i];
     col.on=box.checked;
     state.recipeApplied=false;
@@ -1239,26 +1466,43 @@ $('#colList').addEventListener('change',e=>{
     }
     renderCols(); renderControls(); render(); saveRecipe();
   }else if(kind){
+    pushUndo();
     state.cols[+kind.dataset.i].kind=kind.value||null;
     state.recipeApplied=false;
     if(state.sumCol>=0&&kindAt(state.sumCol)!=='num') state.sumCol=-1;
     refresh(); saveRecipe();
   }else if(title){
+    pushUndo();
     state.cols[+title.dataset.i].title=title.value||state.headers[state.cols[+title.dataset.i].orig];
     renderControls(); render();
   }
 });
-$('#colList').addEventListener('click',e=>{
-  const b=e.target.closest('button[data-move]');
-  if(!b) return;
-  const i=+b.dataset.i,j=i+ +b.dataset.move;
+function moveCol(i,dir){
+  const j=i+dir;
   if(j<0||j>=state.cols.length) return;
+  pushUndo();
   const [c]=state.cols.splice(i,1);
   state.cols.splice(j,0,c);
   state.recipeApplied=false;
   renderCols(); renderControls(); render(); saveRecipe();
+  const inp=document.querySelector('#colList input.title[data-i="'+j+'"]');
+  if(inp) inp.focus();
+}
+$('#colList').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-move]');
+  if(!b) return;
+  moveCol(+b.dataset.i,+b.dataset.move);
 });
+$('#colList').addEventListener('keydown',e=>{
+  if(!e.altKey||(e.key!=='ArrowUp'&&e.key!=='ArrowDown')) return;
+  const inp=e.target.closest('input.title');
+  if(!inp) return;
+  e.preventDefault();
+  moveCol(+inp.dataset.i,e.key==='ArrowUp'?-1:1);
+});
+$('#undoBtn').onclick=undo;
 $('#resetBtn').onclick=()=>{
+  pushUndo();
   state.cols=state.headers.map((t,i)=>({orig:i,title:t,on:true,kind:null}));
   state.recipeApplied=false;
   refresh(); saveRecipe();
@@ -1266,31 +1510,235 @@ $('#resetBtn').onclick=()=>{
 $('#recipeNote').addEventListener('click',e=>{
   const show=e.target.closest('#showAllBtn'), forget=e.target.closest('#forgetBtn');
   if(!show&&!forget) return;
+  pushUndo();
   state.cols.forEach(c=>{c.on=true;});
   if(forget) forgetRecipe(); else state.recipeApplied=false;
   renderCols(); renderControls(); render();
   if(show) saveRecipe();
 });
 $('#forgetAllBtn').onclick=()=>{
+  const before=recipes(), s=snapshot();
+  undoStack.push(()=>{
+    try{ localStorage.setItem(RECIPE_KEY,JSON.stringify(before)); }catch(e){}
+    restoreSnapshot(s);
+  });
+  syncUndo();
   forgetAllRecipes();
   state.cols.forEach(c=>{c.on=true;});
   renderCols(); renderControls(); render();
   $('#colStatus').textContent+=' · Saved settings cleared, this file will not be remembered';
 };
-$('#sortCol').onchange=e=>{state.sortCol=+e.target.value;renderControls();render();saveRecipe();};
-$('#sortDir').onchange=e=>{state.sortDir=e.target.value;render();saveRecipe();};
-$('#sumCol').onchange=e=>{state.sumCol=+e.target.value;renderControls();render();saveRecipe();};
-$('#groupCol').onchange=e=>{state.groupCol=+e.target.value;render();saveRecipe();};
-$('#dateMode').onchange=e=>{state.dateMode=e.target.value;renderControls();render();saveRecipe();};
-$('#fDateCol').onchange=e=>{state.f.dateCol=+e.target.value;render();};
-$('#fFrom').oninput=e=>{state.f.from=e.target.value;render();};
-$('#fTo').oninput=e=>{state.f.to=e.target.value;render();};
-$('#fFindCol').onchange=e=>{state.f.findCol=+e.target.value;render();};
+$('#sortCol').onchange=e=>{pushUndo();state.sortCol=+e.target.value;renderControls();render();saveRecipe();};
+$('#sortDir').onchange=e=>{pushUndo();state.sortDir=e.target.value;render();saveRecipe();};
+$('#sumCol').onchange=e=>{pushUndo();state.sumCol=+e.target.value;if(state.sumCol<0) state.groupCol2=-1;renderControls();render();saveRecipe();};
+$('#groupCol').onchange=e=>{pushUndo();state.groupCol=+e.target.value;if(state.groupCol<0) state.groupCol2=-1;renderControls();render();saveRecipe();};
+$('#group2Col').onchange=e=>{pushUndo();state.groupCol2=+e.target.value;render();saveRecipe();};
+$('#dateMode').onchange=e=>{pushUndo();state.dateMode=e.target.value;renderControls();render();saveRecipe();};
+$('#fDateCol').onchange=e=>{state.f.dateCol=+e.target.value;state.picked.clear();render();};
+$('#fFrom').oninput=e=>{state.f.from=e.target.value;state.picked.clear();render();};
+$('#fTo').oninput=e=>{state.f.to=e.target.value;state.picked.clear();render();};
+$('#fFindCol').onchange=e=>{state.f.findCol=+e.target.value;state.picked.clear();render();};
 let findTimer=0;
-$('#fFind').oninput=e=>{state.f.find=e.target.value;clearTimeout(findTimer);findTimer=setTimeout(render,150);};
-$('#fDrop').onchange=e=>{state.f.drop=e.target.checked;render();};
-$('#xlsxBtn').onclick=()=>download(xlsxBlob(),state.name+'.xlsx');
-$('#csvBtn').onclick=()=>download(new Blob([csvText()],{type:'text/csv;charset=utf-8'}),state.name+'.csv');
+$('#fFind').oninput=e=>{
+  state.f.find=e.target.value;
+  state.picked.clear();
+  clearTimeout(findTimer);
+  findTimer=setTimeout(()=>{state.picked.clear();render();},150);
+};
+$('#fDrop').onchange=e=>{state.f.drop=e.target.checked;state.picked.clear();render();};
+$('#xlsxBtn').onclick=()=>{
+  const name=cleanFileName($('#saveName').value);
+  state.name=name;
+  download(xlsxBlob($('#saveSheet').value),name+'.xlsx');
+};
+$('#csvBtn').onclick=()=>{
+  const name=cleanFileName($('#saveName').value);
+  state.name=name;
+  download(new Blob([csvText()],{type:'text/csv;charset=utf-8'}),name+'.csv');
+};
+
+/* ---------- chosen rows: drop or keep ---------- */
+function renderPickStatus(){
+  const n=state.picked.size;
+  $('#pickStatus').textContent=n
+    ? fmt0(n)+' row'+(n===1?'':'s')+' chosen'
+    : 'Tick rows to drop or keep them. Double-click a cell to fix it.';
+  $('#dropPickedBtn').disabled=!n;
+  $('#keepPickedBtn').disabled=!n;
+}
+$('#preview').addEventListener('change',e=>{
+  const b=e.target.closest('input.pickBox');
+  if(!b) return;
+  const src=+b.dataset.src;
+  if(b.checked) state.picked.add(src); else state.picked.delete(src);
+  renderPickStatus();
+});
+function applyPicked(keepOnly){
+  const picked=state.picked;
+  if(!picked.size) return;
+  const drop=new Set();
+  state.rows.forEach((_,i)=>{ if(keepOnly?!picked.has(i):picked.has(i)) drop.add(i); });
+  pushUndo();
+  state.rows=state.rows.filter((_,i)=>!drop.has(i));
+  state.picked=new Set();
+  analyze(); renderCols(); renderControls(); render();
+  $('#colStatus').textContent='Removed '+fmt0(drop.size)+' row'+(drop.size===1?'':'s')
+    +' · Undo is available';
+}
+$('#dropPickedBtn').onclick=()=>applyPicked(false);
+$('#keepPickedBtn').onclick=()=>applyPicked(true);
+
+/* ---------- fix one cell: double-click it ---------- */
+$('#preview').addEventListener('dblclick',e=>{
+  const td=e.target.closest('td[data-src]');
+  if(!td||td.querySelector('input')) return;
+  const src=+td.dataset.src, col=+td.dataset.col;
+  if(!state.rows[src]) return;
+  const old=state.rows[src][col];
+  const input=document.createElement('input');
+  input.className='cellEdit';
+  input.value=old;
+  input.setAttribute('aria-label','Edit this cell');
+  td.textContent='';
+  td.appendChild(input);
+  input.focus(); input.select();
+  let done=false;
+  const finish=save=>{
+    if(done) return;
+    done=true;
+    if(save&&input.value!==old){
+      pushUndo();
+      const copy=state.rows[src].slice();
+      copy[col]=input.value;
+      const nextRows=state.rows.slice();
+      nextRows[src]=copy;
+      state.rows=nextRows;
+      analyze(); renderCols(); renderControls();
+      const sc=document.querySelector('.scroll'), top=sc?sc.scrollTop:0, left=sc?sc.scrollLeft:0;
+      render();
+      if(sc){ sc.scrollTop=top; sc.scrollLeft=left; }
+      $('#colStatus').textContent='Cell changed. Undo is available.';
+    }else render();
+  };
+  input.addEventListener('blur',()=>finish(true));
+  input.addEventListener('keydown',ev=>{
+    if(ev.key==='Enter'){ev.preventDefault();finish(true);}
+    else if(ev.key==='Escape'){ev.preventDefault();finish(false);}
+  });
+});
+
+/* ---------- clean-up helpers ---------- */
+$('#cleanBtn').onclick=()=>{
+  const st=$('#cleanStatus');
+  const act=$('#cleanAct').value, col=+$('#cleanCol').value, sep=$('#cleanSep').value||',';
+  if(!state.rows.length) return;
+  if(col<0&&(act==='split'||act==='join')){ st.textContent='Pick one column for that change.'; return; }
+  let next=null;
+  if(act==='join'){
+    const idx=state.cols.findIndex(c=>c.orig===col);
+    next=state.cols[idx+1];
+    if(!next){ st.textContent='There is no next column to join.'; return; }
+  }
+  pushUndo();
+  let msg='';
+  if(act==='trim'){
+    state.rows=state.rows.map(r=>r.map(v=>String(v??'').replace(/\u00A0/g,' ').trim()));
+    msg='Spaces trimmed';
+  }else if(act==='upper'||act==='lower'||act==='title'){
+    state.rows=state.rows.map(r=>{
+      const c=r.slice(), v=String(c[col]??'');
+      c[col]=act==='upper'?v.toUpperCase()
+        :act==='lower'?v.toLowerCase()
+        :v.toLowerCase().replace(/(^|[^\p{L}])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase());
+      return c;
+    });
+    msg='Case changed in “'+colTitle(col)+'”';
+  }else if(act==='split'){
+    const title=colTitle(col);
+    let name=title+' 2', k=2;
+    while(state.headers.includes(name)) name=title+' '+(++k);
+    const rowCol=state.headers.length;
+    state.headers=state.headers.concat(name);
+    state.rows=state.rows.map(r=>{
+      const c=r.slice(), parts=String(c[col]??'').split(sep);
+      c[col]=(parts.shift()||'').trim();
+      c[rowCol]=parts.join(sep).trim();
+      return c;
+    });
+    state.cols.push({orig:rowCol,title:name,on:true,kind:null});
+    msg='Split “'+title+'” into “'+title+'” and “'+name+'”';
+  }else if(act==='join'&&next){
+    const t2=next.title;
+    state.rows=state.rows.map(r=>{
+      const c=r.slice(), a=String(c[col]??''), b=String(c[next.orig]??'');
+      c[col]=a+(a&&b?sep:'')+b;
+      return c;
+    });
+    next.on=false;
+    msg='Joined “'+t2+'” into “'+colTitle(col)+'”';
+  }
+  analyze(); renderCols(); renderControls(); render();
+  st.textContent=msg+' · Undo is available';
+};
+$('#dedupeBtn').onclick=()=>{
+  const st=$('#cleanStatus');
+  if(!state.rows.length) return;
+  const seen=new Set(), keep=[];
+  for(const r of state.rows){
+    const key=r.map(v=>String(v??'').trim().toLowerCase()).join('\u0001');
+    if(seen.has(key)) continue;
+    seen.add(key); keep.push(r);
+  }
+  const removed=state.rows.length-keep.length;
+  if(!removed){ st.textContent='No duplicate rows found.'; return; }
+  pushUndo();
+  state.rows=keep;
+  state.picked=new Set();
+  analyze(); renderCols(); renderControls(); render();
+  st.textContent='Removed '+fmt0(removed)+' duplicate row'+(removed===1?'':'s')+' · Undo is available';
+};
+
+/* ---------- settings as a file ---------- */
+$('#expBtn').onclick=()=>{
+  const data={app:'sheet-cleaner',v:1,recipes:recipes()};
+  download(new Blob([JSON.stringify(data,null,1)],{type:'application/json'}),'sheet-cleaner-settings.json','#cleanStatus');
+};
+$('#impBtn').onclick=()=>$('#impFile').click();
+$('#impFile').onchange=async e=>{
+  const f=e.target.files&&e.target.files[0];
+  e.target.value='';
+  if(!f) return;
+  const st=$('#cleanStatus');
+  try{
+    const data=JSON.parse(await f.text());
+    const list=Array.isArray(data)?data:data.recipes;
+    if(!Array.isArray(list)) throw new Error('no settings in that file');
+    const bySig=new Map(recipes().map(r=>[r.sig,r]));
+    let n=0;
+    for(const r of list){
+      if(r&&r.sig&&Array.isArray(r.cols)){ bySig.set(r.sig,r); n++; }
+    }
+    localStorage.setItem(RECIPE_KEY,JSON.stringify([...bySig.values()].slice(0,12)));
+    st.textContent='Loaded '+n+' saved setting'+(n===1?'':'s')+' from the file';
+    renderRecipeNote();
+    if(state.headers.length){
+      state.recipeApplied=applyRecipe();
+      renderCols(); renderControls(); render();
+    }
+  }catch(err){
+    st.textContent='That settings file could not be read ('+(err.message||'unknown error')+').';
+  }
+};
+
+/* ---------- Ctrl+Z anywhere outside a text box ---------- */
+document.addEventListener('keydown',e=>{
+  if(!((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z')) return;
+  const t=e.target;
+  if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable)) return;
+  if(!undoStack.length) return;
+  e.preventDefault();
+  undo();
+});
 
 const DEMO=`Date,Reference,Item,Category,Qty,Unit price,Amount,Payment
 2026-11-02,INV-1043,Rice 25kg,Grocery,2,1250.00,2500.00,Cash
