@@ -1104,6 +1104,70 @@ textarea {
   color: var(--ink-faint);
 }
 
+.line-edit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.line-edit-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--ink-faint);
+}
+
+.line-edit-field input {
+  width: 84px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+
+.line-edit-field.qty input {
+  width: 62px;
+}
+
+.line-edit-field input:focus {
+  border-color: #f3a26a;
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.12);
+}
+
+@media (max-width: 640px) {
+  /* A phone cannot fit the name, both fields and the line total on one row. */
+  .line-item-edit {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .line-item-edit .line-main {
+    flex-basis: 100%;
+  }
+
+  .line-item-edit .line-edit {
+    gap: 6px;
+  }
+
+  .line-item-edit .line-edit-field input {
+    width: 70px;
+  }
+
+  .line-item-edit .line-edit-field.qty input {
+    width: 50px;
+  }
+
+  .line-item-edit .line-total {
+    margin-left: auto;
+  }
+}
+
 .line-total {
   font-size: 13.5px;
   font-weight: 600;

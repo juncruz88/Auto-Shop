@@ -57,6 +57,9 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
     );
   });
   const [taxInput, setTaxInput] = useState(() => rateText(job?.taxRate ?? state.taxRate));
+  // Text typed into a line's quantity or price, kept while the field is edited
+  // so a half-typed number does not jump back to the saved one.
+  const [lineText, setLineText] = useState<Record<string, { qty?: string; price?: string }>>({});
   const [scanning, setScanning] = useState(false);
   const [paying, setPaying] = useState(false);
   const [custom, setCustom] = useState({
@@ -142,6 +145,40 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
       vehicleId: firstVehicle?.id ?? '',
       mileageIn: firstVehicle?.mileage ?? current.mileageIn,
     }));
+  }
+
+  /** Re-price a saved line from its quantity or price field. */
+  function editLine(line: LineItem, field: 'qty' | 'price', text: string) {
+    setLineText((current) => ({
+      ...current,
+      [line.id]: { ...current[line.id], [field]: text },
+    }));
+    const value = Number(text);
+    if (text.trim() === '' || !Number.isFinite(value)) return;
+    const qty = field === 'qty' ? value : line.qty;
+    const price = field === 'price' ? value : line.unitPrice;
+    if (qty <= 0 || price < 0) return;
+    patch({
+      items: form.items.map((entry) =>
+        entry.id === line.id
+          ? {
+              ...entry,
+              qty: field === 'qty' ? value : entry.qty,
+              unitPrice: field === 'price' ? value : entry.unitPrice,
+            }
+          : entry,
+      ),
+    });
+  }
+
+  /** Put a line's field back on its saved number when the edit ends. */
+  function clearLineText(id: string) {
+    setLineText((current) => {
+      if (!current[id]) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
   }
 
   function addItemLine(item: CatalogItem) {
@@ -378,13 +415,38 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
           <p className="muted">No lines yet. Add a service or part from the catalog below.</p>
         ) : (
           form.items.map((line) => (
-            <div className="line-item" key={line.id}>
+            <div className="line-item line-item-edit" key={line.id}>
               <div className="line-main">
                 <span className="line-name">{line.description}</span>
-                <span className="line-meta">
-                  {line.kind === 'labor' ? 'Labor' : 'Part'} · {line.qty} ×{' '}
-                  {money(line.unitPrice)}
-                </span>
+                <span className="line-meta">{line.kind === 'labor' ? 'Labor' : 'Part'}</span>
+              </div>
+              <div className="line-edit">
+                <label className="line-edit-field qty">
+                  <span>Qty</span>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    inputMode="decimal"
+                    aria-label={`Quantity for ${line.description}`}
+                    value={lineText[line.id]?.qty ?? String(line.qty)}
+                    onChange={(event) => editLine(line, 'qty', event.target.value)}
+                    onBlur={() => clearLineText(line.id)}
+                  />
+                </label>
+                <label className="line-edit-field">
+                  <span>Price</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    aria-label={`Unit price for ${line.description}`}
+                    value={lineText[line.id]?.price ?? line.unitPrice.toFixed(2)}
+                    onChange={(event) => editLine(line, 'price', event.target.value)}
+                    onBlur={() => clearLineText(line.id)}
+                  />
+                </label>
               </div>
               <span className="line-total">{money(line.qty * line.unitPrice)}</span>
               <button

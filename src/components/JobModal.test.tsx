@@ -92,6 +92,9 @@ const refund = (amount: number): CreditMove => ({
   createdAt: '2026-01-03T00:00:00.000Z',
 });
 
+const lineTotal = (description: string) =>
+  screen.getByText(description).closest('.line-item')?.querySelector('.line-total')?.textContent;
+
 beforeEach(() => {
   mocks.dispatch.mockReset();
   mocks.onClose.mockReset();
@@ -261,6 +264,95 @@ describe('JobModal tax rate', () => {
     expect(screen.getByText(/saving would hand back 108\.25 of credit/i)).toBeTruthy();
     const save = screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
+  });
+
+  it('re-prices a saved line from its price field', () => {
+    mocks.state.payments = [settledPayment(108.25)];
+
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+
+    const price = screen.getByLabelText('Unit price for Brake job') as HTMLInputElement;
+    expect(price.value).toBe('100.00');
+
+    fireEvent.change(price, { target: { value: '50' } });
+
+    expect(lineTotal('Brake job')).toBe('50.00');
+    expect(screen.getByText(/after saving: 108\.25 paid, 54\.12 credit/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'job/save',
+      job: expect.objectContaining({
+        id: 'job-1',
+        items: [expect.objectContaining({ id: 'line-1', unitPrice: 50, qty: 1 })],
+      }),
+    });
+  });
+
+  it('changes a saved line quantity and asks before it leaves the job owing', () => {
+    mocks.state.payments = [settledPayment(108.25)];
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+
+    fireEvent.change(screen.getByLabelText('Quantity for Brake job'), {
+      target: { value: '2' },
+    });
+
+    expect(lineTotal('Brake job')).toBe('200.00');
+    expect(screen.getByText(/after saving: 108\.25 paid, 108\.25 due/i)).toBeTruthy();
+
+    const save = screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement;
+
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(String(confirm.mock.calls[0][0])).toMatch(/108\.25 due/);
+    confirm.mockRestore();
+
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'job/save',
+      job: expect.objectContaining({
+        id: 'job-1',
+        items: [expect.objectContaining({ id: 'line-1', qty: 2, unitPrice: 100 })],
+      }),
+    });
+  });
+
+  it('refuses a re-price that would hand back credit already refunded', () => {
+    mocks.state.payments = [settledPayment(120)];
+    mocks.state.creditMoves = [refund(11.75)];
+
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+
+    fireEvent.change(screen.getByLabelText('Unit price for Brake job'), {
+      target: { value: '90' },
+    });
+
+    expect(screen.getByText(/saving would hand back 10\.82 of credit/i)).toBeTruthy();
+    const save = screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+
+    fireEvent.click(save);
+
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('keeps the saved price when the price field is emptied', () => {
+    mocks.state.payments = [settledPayment(108.25)];
+
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+
+    const price = screen.getByLabelText('Unit price for Brake job') as HTMLInputElement;
+
+    fireEvent.change(price, { target: { value: '' } });
+    fireEvent.blur(price);
+
+    expect(price.value).toBe('100.00');
+    expect(screen.queryByText(/saving would hand back/i)).toBeNull();
+    expect(lineTotal('Brake job')).toBe('100.00');
   });
 
   it('does not ask when edited lines leave a credit instead of a balance', () => {
