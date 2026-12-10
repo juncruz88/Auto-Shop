@@ -1230,13 +1230,12 @@ function cleanFileName(s){
 function addStyles(xml){
   if(!xml) return null;
   let out=xml;
-  const fHead=/<fonts\b([^>]*)>/.exec(out);
+  const fHead=/<fonts\b[^>]*>/.exec(out);
   if(!fHead) return null;
   const fEnd=out.indexOf('</fonts>',fHead.index);
   if(fEnd<0) return null;
-  const fCount=/\bcount="(\d+)"/.exec(fHead[1]);
-  /* a file can write the wrong count, so trust the larger of the count and the real number of fonts */
-  const bold=Math.max(fCount?+fCount[1]:0,(out.match(/<font\b/g)||[]).length);
+  /* our font sits after the real fonts, so its number is the real count, not the one written in the file */
+  const bold=(out.match(/<font\b/g)||[]).length;
   out=out.slice(0,fEnd)+'<font><b/><sz val="11"/><name val="Calibri"/></font>'+out.slice(fEnd);
   out=out.replace(/<fonts\b([^>]*?)\bcount="\d+"/,'<fonts$1count="'+(bold+1)+'"');
 
@@ -1250,29 +1249,28 @@ function addStyles(xml){
   const fmts='<numFmt numFmtId="'+d1+'" formatCode="yyyy-mm-dd"/>'
     +'<numFmt numFmtId="'+d2+'" formatCode="yyyy-mm-dd hh:mm"/>'
     +'<numFmt numFmtId="'+d3+'" formatCode="yyyy-mm-dd hh:mm:ss"/>';
-  const nm=/<numFmts\b([^>]*)>([\s\S]*?)<\/numFmts>/.exec(out);
+  const nm=/<numFmts\b([^>]*?)(?:\/>|>([\s\S]*?)<\/numFmts>)/.exec(out);
   if(nm){
-    let attrs=nm[1];
-    const c=/\bcount="(\d+)"/.exec(attrs);
-    attrs=c?attrs.replace(/count="\d+"/,'count="'+(+c[1]+3)+'"'):attrs+' count="3"';
-    out=out.replace(nm[0],'<numFmts'+attrs+'>'+nm[2]+fmts+'</numFmts>');
+    const attrs=nm[1].replace(/\bcount="\d+"/,'').trim();
+    const count=((nm[2]||'').match(/<numFmt\b/g)||[]).length+3;
+    out=out.replace(nm[0],'<numFmts'+(attrs?' '+attrs:'')+' count="'+count+'">'+(nm[2]||'')+fmts+'</numFmts>');
   }else{
-    out=out.replace(/<numFmts\b[^>]*\/>/,'');
     out=out.replace(/<fonts\b/,'<numFmts count="3">'+fmts+'</numFmts><fonts');
   }
 
+  /* a cell style needs a base style to point at; without one the file cannot take our styles */
+  const sx=/<cellStyleXfs\b[^>]*>([\s\S]*?)<\/cellStyleXfs>/.exec(out);
+  if(!sx||!/<xf\b/.test(sx[1])) return null;
   const cx=/<cellXfs\b([^>]*)>([\s\S]*?)<\/cellXfs>/.exec(out);
   if(!cx) return null;
-  const xCount=/\bcount="(\d+)"/.exec(cx[1]);
-  const base=Math.max(xCount?+xCount[1]:0,(cx[2].match(/<xf\b/g)||[]).length);
+  /* our cell styles sit after the real ones, so they start at the real count */
+  const base=(cx[2].match(/<xf\b/g)||[]).length;
   /* plain, bold, money, whole money, bold money, bold whole money, date, date and time, date time and seconds */
   const shapes=[[0,0],[0,bold],[4,0],[3,0],[4,bold],[3,bold],[d1,0],[d2,0],[d3,0]];
   const xfs=shapes.map(s=>'<xf numFmtId="'+s[0]+'" fontId="'+s[1]+'" fillId="0" borderId="0" xfId="0"'
     +(s[0]?' applyNumberFormat="1"':'')+(s[1]?' applyFont="1"':'')+'/>').join('');
-  let attrs=cx[1];
-  const c2=/\bcount="(\d+)"/.exec(attrs);
-  attrs=c2?attrs.replace(/count="\d+"/,'count="'+(base+shapes.length)+'"'):attrs+' count="'+(base+shapes.length)+'"';
-  out=out.replace(cx[0],'<cellXfs'+attrs+'>'+cx[2]+xfs+'</cellXfs>');
+  const attrs=cx[1].replace(/\bcount="\d+"/,'').trim();
+  out=out.replace(cx[0],'<cellXfs'+(attrs?' '+attrs:'')+' count="'+(base+shapes.length)+'">'+cx[2]+xfs+'</cellXfs>');
   return {xml:out,base};
 }
 function sheetRelId(zipRef,path){
@@ -1292,58 +1290,52 @@ function renameSheet(xml,rid,name){
     ? m.replace(/\bname="[^"]*"/,'name="'+xlsxEsc(name)+'"')
     : m.replace('<sheet','<sheet name="'+xlsxEsc(name)+'"'));
 }
-/* a relationship target becomes a part name, with ".." resolved against the folder that holds it */
+/* a link target becomes a part name, with ".." resolved against the folder that holds it */
 function partPath(dir,target){
   if(!target||/^[a-z]+:/i.test(target)) return '';
   const bits=target.startsWith('/')?[]:dir.split('/').filter(Boolean);
-  for(const t of target.replace(/^\//,'').split('/')){
+  for(const t of target.split('/')){
     if(t==='..') bits.pop();
     else if(t&&t!=='.') bits.push(t);
   }
   return bits.join('/');
 }
-/* the cleaned sheet has no table, so its table part, its link and its content type must go.
-   A table left in the file points at cells that no longer exist, and Excel then asks to repair it. */
-function sheetTables(zipRef,path){
-  const cut=path.lastIndexOf('/');
-  const dir=cut<0?'':path.slice(0,cut+1);
-  const relsPath=dir+'_rels/'+path.slice(cut+1)+'.rels';
-  const out={relsPath,rels:null,parts:[]};
+/* remove every link of one kind from a link file, and name the parts they point at.
+   The cleaned sheet has no formula chain and no table, so both would point at cells that are gone,
+   and Excel then asks to repair the file. */
+function cutRels(zipRef,relsPath,kind){
   const rels=zipRef.text(relsPath);
-  if(!rels) return out;
+  if(!rels) return null;
+  const dir=relsPath.slice(0,relsPath.indexOf('_rels/'));
+  const parts=[];
   const next=rels.replace(/<Relationship\b[^>]*?(?:\/>|>[\s\S]*?<\/Relationship>)/g,m=>{
-    if(!/Type="[^"]*\/table"/.test(m)) return m;
+    if(!m.includes('/'+kind+'"')) return m;
     const t=/Target="([^"]*)"/.exec(m);
-    const p=t?partPath(dir,t[1].replace(/&amp;/g,'&')):'';
+    const p=t?partPath(dir,t[1]):'';
     if(!p) return m;
-    out.parts.push(p);
+    parts.push(p);
     return '';
   });
-  if(!out.parts.length) return out;
-  /* an empty link file is useless, so drop it too */
-  out.rels=/<Relationship\b/.test(next)?next:null;
-  return out;
+  if(!parts.length) return null;
+  /* an empty link file is no use, so drop it as well */
+  return {relsPath,parts,next:/<Relationship\b/.test(next)?next:null};
 }
 /* copy every part of the source file and swap only the sheet that was cleaned */
-function xlsxKeep(zipRef,fb,headers,body,total,types,wantName,enc){
+function xlsxKeep(zipRef,fb,headers,body,total,types,wantName){
+  const enc=new TextEncoder();
   let styles=null;
   try{
     styles=addStyles(zipRef.text('xl/styles.xml'));
   }catch(err){
     styles=null;
   }
-  /* when the styles cannot be patched, the sheet is written without our styles instead of pointing at style ids the file lacks */
+  /* when the styles cannot be patched, the sheet is written without our styles instead of pointing at style numbers the file lacks */
   const base=styles?styles.base:null;
   const swap=new Map();
   if(styles) swap.set('xl/styles.xml',enc.encode(styles.xml));
-  const others=(fb.names||[]).filter(n=>n!==fb.origName);
-  const taken=new Set(others.map(n=>String(n).toLowerCase()));
+  const taken=new Set((fb.names||[]).filter(n=>n!==fb.origName).map(n=>String(n).toLowerCase()));
   let finalName=wantName;
-  if(taken.has(finalName.toLowerCase())){
-    let k=2;
-    while(taken.has((wantName+' '+k).toLowerCase())) k++;
-    finalName=(wantName+' '+k).slice(0,31);
-  }
+  for(let k=2;taken.has(finalName.toLowerCase());k++) finalName=(wantName+' '+k).slice(0,31);
   if(fb.origName!==finalName){
     const rid=sheetRelId(zipRef,fb.path), wb=zipRef.text('xl/workbook.xml');
     if(rid&&wb){
@@ -1351,18 +1343,16 @@ function xlsxKeep(zipRef,fb,headers,body,total,types,wantName,enc){
       if(next!==wb) swap.set('xl/workbook.xml',enc.encode(next));
     }
   }
-  /* parts that must not stay in the file: a formula chain and the tables of the cleaned sheet */
+  /* the workbook links to the formula chain; the sheet links to its tables */
+  const cut=fb.path.lastIndexOf('/')+1;
+  const cuts=[cutRels(zipRef,'xl/_rels/workbook.xml.rels','calcChain'),
+    cutRels(zipRef,fb.path.slice(0,cut)+'_rels/'+fb.path.slice(cut)+'.rels','table')];
   const dropParts=new Set();
-  const rels=zipRef.text('xl/_rels/workbook.xml.rels');
-  if(rels&&/calcChain/.test(rels)){
-    const next=rels.replace(/<Relationship\b[^>]*?Type="[^"]*\/calcChain"[^>]*?\/>/g,'');
-    if(next!==rels){ dropParts.add('xl/calcChain.xml'); swap.set('xl/_rels/workbook.xml.rels',enc.encode(next)); }
-  }
-  const tb=sheetTables(zipRef,fb.path);
-  if(tb.parts.length){
-    for(const p of tb.parts) dropParts.add(p);
-    if(tb.rels) swap.set(tb.relsPath,enc.encode(tb.rels));
-    else dropParts.add(tb.relsPath);
+  for(const c of cuts){
+    if(!c) continue;
+    for(const p of c.parts) dropParts.add(p);
+    if(c.next) swap.set(c.relsPath,enc.encode(c.next));
+    else dropParts.add(c.relsPath);
   }
   /* the content types must not name a part that is gone */
   if(dropParts.size){
@@ -1376,17 +1366,14 @@ function xlsxKeep(zipRef,fb,headers,body,total,types,wantName,enc){
       if(next!==ct) swap.set('[Content_Types].xml',enc.encode(next));
     }
   }
-  const parts=[], seen=new Set();
+  const parts=[];
   for(const name of zipRef.names()){
     if(dropParts.has(name)) continue;
-    seen.add(name);
     if(name===fb.path){ parts.push({name,data:enc.encode(sheetXml(headers,body,total,types,base))}); continue; }
     if(swap.has(name)){ parts.push({name,data:swap.get(name)}); continue; }
     const en=zipRef.entry(name);
-    if(!en) continue;
-    parts.push({name,data:en.data,method:en.method,crc:en.crc,usize:en.usize});
+    if(en) parts.push({name,data:en.data,method:en.method,crc:en.crc,usize:en.usize});
   }
-  for(const [name,data] of swap) if(!seen.has(name)) parts.push({name,data});
   return zip(parts);
 }
 function xlsxBlob(sheetName){
@@ -1394,7 +1381,7 @@ function xlsxBlob(sheetName){
   const enc=new TextEncoder();
   const fb=state.fromBook, zipRef=state.book&&state.book.zip;
   if(fb&&fb.path&&zipRef&&zipRef.has(fb.path))
-    return xlsxKeep(zipRef,fb,headers,body,total,types,cleanSheetName(sheetName||state.name),enc);
+    return xlsxKeep(zipRef,fb,headers,body,total,types,cleanSheetName(sheetName||state.name));
   const files=[
     {name:'[Content_Types].xml',xml:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       +'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
@@ -1435,7 +1422,7 @@ function xlsxBlob(sheetName){
       +'<xf numFmtId="165" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>'
       +'<xf numFmtId="166" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs>'
       +'</styleSheet>'},
-    {name:'xl/worksheets/sheet1.xml',xml:sheetXml(headers,body,total,types)}
+    {name:'xl/worksheets/sheet1.xml',xml:sheetXml(headers,body,total,types,0)}
   ];
   return zip(files.map(f=>({name:f.name,data:enc.encode(f.xml)})));
 }
