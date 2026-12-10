@@ -1068,11 +1068,12 @@ function fillSheets(book){
 }
 function fillHeaderSel(){
   const rows=state.raw||[];
-  $('#headSel').innerHTML=rows.slice(0,12).map((r,i)=>{
+  const max=100;
+  $('#headSel').innerHTML=rows.slice(0,max).map((r,i)=>{
     const txt=r.map(v=>String(v??'').trim()).filter(Boolean).slice(0,4)
       .map(v=>v.length>16?v.slice(0,16)+'…':esc(v)).join(' | ');
     return '<option value="'+i+'">Row '+(i+1)+(txt?' — '+txt:' — blank')+'</option>';
-  }).join('');
+  }).join('')+(rows.length>max?'<option value="" disabled>…the first '+max+' rows are listed</option>':'');
   $('#headSel').value=String(state.headerRow);
   $('#headWrap').hidden=rows.length<2;
   $('#addBtn').hidden=!state.cols.length;
