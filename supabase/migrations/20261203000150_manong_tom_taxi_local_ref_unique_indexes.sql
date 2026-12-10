@@ -4,6 +4,9 @@
 -- Stage 3 relies on for unique record IDs. This migration is additive.
 --
 -- It fails before creating anything if duplicate owner/local-ref pairs exist.
+-- A table that is not deployed in this database is skipped: a fresh Supabase
+-- preview branch applies the migrations to an empty database, and a table that
+-- does not exist has nothing to index.
 
 begin;
 
@@ -18,6 +21,11 @@ begin
       ('mtt_trips'), ('mtt_expenses'), ('mtt_maintenance'), ('mtt_settlements')
     ) as tables(table_name)
   loop
+    if to_regclass(format('public.%I', duplicate_table)) is null then
+      raise notice 'Stage 2 gate skipped: public.%I is not deployed in this database', duplicate_table;
+      continue;
+    end if;
+
     execute format(
       'select count(*) from (
          select 1 from public.%I
@@ -52,6 +60,11 @@ begin
       ('mtt_settlements', 'mtt_settlements_owner_local_ref_key')
     ) as indexes(table_name, index_name)
   loop
+    if to_regclass(format('public.%I', spec.table_name)) is null then
+      raise notice 'Stage 2 gate skipped: public.%I is not deployed in this database', spec.table_name;
+      continue;
+    end if;
+
     if not exists (
       select 1
       from pg_index i

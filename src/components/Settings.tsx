@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type MouseEvent } from 'react';
 import { useShop } from '../store';
-import { CURRENCIES, formatMoney, plural } from '../lib/format';
+import { CURRENCIES, formatMoney, plural, taxPercent } from '../lib/format';
 import { readBackup, saveBackupFile, type RestorePreview } from '../lib/backup';
 import {
   MAX_LOCAL_BACKUPS,
@@ -13,6 +13,7 @@ import {
   type ExternalBackupStatus,
   type LocalBackupSummary,
 } from '../lib/localBackups';
+import { runWithSafetySnapshot } from '../lib/safetyGate';
 import { useBackupHealth } from '../lib/useBackupHealth';
 import { PIN_LENGTH, hasPin, requestLock } from '../lib/pin';
 import PinModal, { type PinMode } from './PinModal';
@@ -33,6 +34,11 @@ function openReleases(event: MouseEvent<HTMLAnchorElement>) {
   bridge.openReleases();
 }
 
+/** The rate as a percentage typed into the field: 0.0825 → "8.25". */
+function rateInput(rate: number): string {
+  return Number.isFinite(rate) ? String(Number((rate * 100).toFixed(2))) : '0';
+}
+
 function formatSavedAt(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
@@ -43,6 +49,7 @@ export default function Settings() {
   const offDevice = useBackupHealth();
   const [shopName, setShopName] = useState(state.settings.shopName);
   const [currency, setCurrency] = useState(state.settings.currency);
+  const [taxPercentInput, setTaxPercentInput] = useState(() => rateInput(state.taxRate));
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState<RestorePreview | null>(null);
@@ -60,13 +67,23 @@ export default function Settings() {
   const fileRef = useRef<HTMLInputElement>(null);
   const noticeTimer = useRef<number | undefined>(undefined);
 
+  const typedTax = Number(taxPercentInput);
+  const taxValid =
+    taxPercentInput.trim() !== '' &&
+    Number.isFinite(typedTax) &&
+    typedTax >= 0 &&
+    typedTax <= 50;
+  const nextTaxRate = taxValid ? Math.round(typedTax * 100) / 10000 : state.taxRate;
   const dirty =
-    shopName.trim() !== state.settings.shopName || currency !== state.settings.currency;
+    shopName.trim() !== state.settings.shopName ||
+    currency !== state.settings.currency ||
+    nextTaxRate !== state.taxRate;
 
   useEffect(() => {
     setShopName(state.settings.shopName);
     setCurrency(state.settings.currency);
-  }, [state.settings.shopName, state.settings.currency]);
+    setTaxPercentInput(rateInput(state.taxRate));
+  }, [state.settings.shopName, state.settings.currency, state.taxRate]);
 
   useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
 
@@ -120,8 +137,13 @@ export default function Settings() {
 
   function save() {
     const name = shopName.trim() || 'My Auto Shop';
-    dispatch({ type: 'settings/save', settings: { shopName: name, currency } });
+    dispatch({
+      type: 'settings/save',
+      settings: { shopName: name, currency },
+      taxRate: nextTaxRate,
+    });
     setShopName(name);
+    setTaxPercentInput(rateInput(nextTaxRate));
     flash('Shop details saved.');
   }
 
@@ -151,19 +173,6 @@ export default function Settings() {
       setPending(readBackup(await file.text(), state.settings));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'That backup could not be read.');
-    }
-  }
-
-  async function snapshotCurrent(): Promise<string | null> {
-    try {
-      await saveLocalBackup(state);
-      return null;
-    } catch (err) {
-      const reason =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Local snapshot storage is unavailable.';
-      return `Could not save a safety snapshot: ${reason} The current shop was not replaced.`;
     }
   }
 
@@ -207,10 +216,12 @@ export default function Settings() {
     try {
       const record = await getLocalBackup(backup.id);
       if (!record) return 'That local backup is no longer available.';
-      const failure = await snapshotCurrent();
-      if (failure) return failure;
       const preview = readBackup(JSON.stringify(record.state), state.settings);
-      dispatch({ type: 'data/import', state: preview.state });
+      const result = await runWithSafetySnapshot(
+        () => saveLocalBackup(state),
+        () => dispatch({ type: 'data/import', state: preview.state }),
+      );
+      if (!result.ok) return result.error;
       flash('Local backup restored.');
       await reloadLocalBackups();
       return null;
@@ -223,7 +234,7 @@ export default function Settings() {
     <div className="page">
       <PageHeader
         title="Shop settings"
-        subtitle="The name, currency and backups used by this shop."
+        subtitle="The name, currency, tax rate and backups used by this shop."
       />
       {notice ? (
         <p className="page-status" role="status">
@@ -258,9 +269,27 @@ export default function Settings() {
               ))}
             </select>
           </Field>
+          <Field
+            label="Tax rate (%)"
+            hint={
+              taxValid
+                ? `Added to new work orders; work orders already written up keep their own rate, unless marked tax exempt. Currently ${taxPercent(state.taxRate)}.`
+                : 'Enter a rate between 0 and 50.'
+            }
+          >
+            <input
+              type="number"
+              min="0"
+              max="50"
+              step="0.01"
+              inputMode="decimal"
+              value={taxPercentInput}
+              onChange={(event) => setTaxPercentInput(event.target.value)}
+            />
+          </Field>
         </div>
         <div className="settings-actions">
-          <Button onClick={save} disabled={!shopName.trim() || !dirty}>
+          <Button onClick={save} disabled={!shopName.trim() || !dirty || !taxValid}>
             Save changes
           </Button>
         </div>
@@ -490,7 +519,7 @@ export default function Settings() {
         </div>
         <p className="muted settings-copy">
           Reset replaces customers, vehicles, work orders, inventory and appointments with the demo
-          set. Your shop name and currency are kept.
+          set. Your shop name, currency and tax rate are kept.
         </p>
         <div className="settings-actions">
           <Button variant="danger" onClick={() => setPendingReset(true)}>
@@ -508,9 +537,11 @@ export default function Settings() {
           confirmLabel="Replace data"
           onClose={() => setPending(null)}
           onConfirm={async () => {
-            const failure = await snapshotCurrent();
-            if (failure) return failure;
-            dispatch({ type: 'data/import', state: pending.state });
+            const result = await runWithSafetySnapshot(
+              () => saveLocalBackup(state),
+              () => dispatch({ type: 'data/import', state: pending.state }),
+            );
+            if (!result.ok) return result.error;
             flash('Backup restored.');
             await reloadLocalBackups();
             return null;
@@ -548,7 +579,7 @@ export default function Settings() {
               </ul>
             </div>
           ) : null}
-          <p className="muted">Its shop name and currency are applied too.</p>
+          <p className="muted">Its shop name, currency and tax rate are applied too.</p>
         </TypedConfirm>
       ) : null}
 
@@ -599,16 +630,18 @@ export default function Settings() {
           onClose={() => setPendingReset(false)}
           onConfirm={async () => {
             setError('');
-            const failure = await snapshotCurrent();
-            if (failure) return failure;
-            dispatch({ type: 'reset' });
+            const result = await runWithSafetySnapshot(
+              () => saveLocalBackup(state),
+              () => dispatch({ type: 'reset' }),
+            );
+            if (!result.ok) return result.error;
             flash('Demo data restored.');
             await reloadLocalBackups();
             return null;
           }}
         >
           <p className="muted">
-            The shop name and currency are kept. A safety snapshot is saved first.
+            The shop name, currency and tax rate are kept. A safety snapshot is saved first.
           </p>
         </TypedConfirm>
       ) : null}

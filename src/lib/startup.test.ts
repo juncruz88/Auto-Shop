@@ -116,6 +116,34 @@ describe('loadStoredState', () => {
     });
   });
 
+  it('freezes the tax rate in force on work orders saved before per-job rates', () => {
+    const loaded = loadStoredState(
+      savedState({
+        taxRate: 0.06,
+        jobs: [
+          {
+            id: 'job-1',
+            number: 1005,
+            customerId: 'c1',
+            vehicleId: 'v1',
+            status: 'completed',
+            technician: '',
+            promisedAt: '2026-02-01',
+            mileageIn: 0,
+            notes: '',
+            createdAt: '2026-01-02T03:04:05.000Z',
+            items: [
+              { id: 'line-1', kind: 'labor', description: 'Oil change', qty: 1, unitPrice: 100 },
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect(loaded.corrupt).toBe(false);
+    expect(loaded.state.jobs[0].taxRate).toBe(0.06);
+  });
+
   it('flags malformed JSON as corrupt', () => {
     expect(loadStoredState('{"customers":').corrupt).toBe(true);
   });
