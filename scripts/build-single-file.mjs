@@ -1,5 +1,6 @@
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
+import { BROWSER_TARGET } from './browser-target.mjs';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -19,7 +20,10 @@ await build({
     emptyOutDir: true,
     cssCodeSplit: false,
     modulePreload: false,
-    rollupOptions: { output: { inlineDynamicImports: true } },
+    // This file runs with configFile: false, so it does not inherit the target
+    // from vite.config.ts; both read the same floor from browser-target.mjs.
+    target: BROWSER_TARGET,
+    rollupOptions: { output: { codeSplitting: false } },
   },
 });
 
@@ -46,6 +50,21 @@ html = html
   .replace(/<link rel="apple-touch-icon"[^>]*>/g, '')
   // Deployment-only build stamp; the standalone file has no live commit to name.
   .replace(/<meta name="app-build"[^>]*>\s*/g, '');
+
+// The regexes above silently do nothing if vite changes its HTML shape, which
+// would ship the APK with external references it cannot load. Fail loudly.
+const external = [
+  /<script[^>]*\ssrc=[^>]*>/i,
+  /<link[^>]*rel=["']?stylesheet[^>]*>/i,
+]
+  .map((pattern) => html.match(pattern)?.[0])
+  .filter(Boolean);
+
+if (external.length > 0) {
+  throw new Error(
+    `Single-file build left external references (${external.join(', ')}); update the inlining patterns in scripts/build-single-file.mjs`,
+  );
+}
 
 await mkdir(path.dirname(target), { recursive: true });
 await writeFile(target, html);
