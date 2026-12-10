@@ -1,5 +1,5 @@
 import type { CreditMove, ID, Job, Payment, PaymentMethod } from '../types';
-import { jobTotals, today } from './format';
+import { jobTotals, prettyDate, today } from './format';
 
 export const PAYMENT_METHODS: { id: PaymentMethod; label: string }[] = [
   { id: 'cash', label: 'Cash' },
@@ -16,6 +16,21 @@ export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
 };
 
 export type PaymentStatus = 'unpaid' | 'partial' | 'paid';
+
+/**
+ * The words a delete puts in front of its question when the row sits on a day
+ * that is already behind us. Deleting a receipt or a refund on that day
+ * rewrites a Cash-up total the shop has already counted. Empty when the row
+ * is dated today or later.
+ */
+export function pastDayDeleteNote(
+  row: 'receipt' | 'refund',
+  date: string,
+  on = today(),
+): string {
+  if (!date || date >= on) return '';
+  return `This ${row} is dated ${prettyDate(date)}. Deleting it changes the Cash-up total for that past day. `;
+}
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 

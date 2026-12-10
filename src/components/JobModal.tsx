@@ -15,6 +15,7 @@ import {
   creditMovesForJob,
   editCreditHandback,
   jobPaymentTotals,
+  pastDayDeleteNote,
   paymentDeleteShortfall,
   paymentsForJob,
 } from '../lib/payments';
@@ -586,7 +587,8 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
                       return;
                     }
                   }
-                  if (window.confirm(`Delete this ${money(payment.amount)} payment?`)) {
+                  const note = pastDayDeleteNote('receipt', payment.date);
+                  if (window.confirm(`${note}Delete this ${money(payment.amount)} payment?`)) {
                     dispatch({ type: 'payment/delete', id: payment.id });
                   }
                 }}

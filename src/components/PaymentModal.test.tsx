@@ -143,6 +143,49 @@ describe('PaymentModal undo', () => {
     vi.restoreAllMocks();
   });
 
+  it('asks before it deletes a receipt dated in the past', () => {
+    mocks.state.payments = [receipt(100, addDays(-4))];
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+
+    render(<PaymentModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete payment of ₱100.00' }));
+
+    const question = String(confirm.mock.calls[0][0]);
+    expect(question).toContain('This receipt is dated');
+    expect(question).toContain('Cash-up total for that past day');
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete payment of ₱100.00' }));
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'payment/delete', id: 'p1' });
+  });
+
+  it('asks the same way before it undoes a refund dated in the past', () => {
+    mocks.state.payments = [receipt(150, today())];
+    mocks.state.creditMoves = [
+      {
+        id: 'm1',
+        fromJobId: 'job-1',
+        amount: 20,
+        kind: 'refund',
+        method: 'cash',
+        reference: '',
+        date: addDays(-3),
+        createdAt: `${addDays(-3)}T09:00:00.000Z`,
+      },
+    ];
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+
+    render(<PaymentModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo credit move of ₱20.00' }));
+
+    const question = String(confirm.mock.calls[0][0]);
+    expect(question).toContain('This refund is dated');
+    expect(question).toContain('Cash-up total for that past day');
+    expect(question).toContain('₱20.00');
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
   it('lets a deleted receipt come back with one press', () => {
     render(<PaymentModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
 

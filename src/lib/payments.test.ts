@@ -10,6 +10,7 @@ import {
   fundingMethod,
   jobHeldMoney,
   jobPaymentTotals,
+  pastDayDeleteNote,
   paymentDeleteShortfall,
   refundNeedsReference,
 } from './payments';
@@ -102,6 +103,23 @@ describe('collectionsBetween', () => {
 
     expect(totals.receiptCount).toBe(2);
     expect(totals.receipts).toBe(150);
+  });
+});
+
+describe('pastDayDeleteNote', () => {
+  it('names the past day before a delete', () => {
+    expect(pastDayDeleteNote('receipt', '2026-12-07', '2026-12-10')).toBe(
+      'This receipt is dated Mon, Dec 7. Deleting it changes the Cash-up total for that past day. ',
+    );
+    expect(pastDayDeleteNote('refund', '2026-12-07', '2026-12-10')).toBe(
+      'This refund is dated Mon, Dec 7. Deleting it changes the Cash-up total for that past day. ',
+    );
+  });
+
+  it('says nothing for today or a later day', () => {
+    expect(pastDayDeleteNote('receipt', '2026-12-10', '2026-12-10')).toBe('');
+    expect(pastDayDeleteNote('refund', '2026-12-11', '2026-12-10')).toBe('');
+    expect(pastDayDeleteNote('refund', '', '2026-12-10')).toBe('');
   });
 });
 

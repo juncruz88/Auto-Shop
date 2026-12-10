@@ -8,6 +8,7 @@ import {
   collectionsOn,
   creditHeld,
   jobPaymentTotals,
+  pastDayDeleteNote,
   paymentDeleteShortfall,
 } from '../lib/payments';
 import { isDayClosed } from '../lib/cashUp';
@@ -321,7 +322,10 @@ export default function Payments() {
                             return;
                           }
                         }
-                        if (window.confirm(`Delete this ${money(payment.amount)} payment?`)) {
+                        const note = pastDayDeleteNote('receipt', payment.date);
+                        if (
+                          window.confirm(`${note}Delete this ${money(payment.amount)} payment?`)
+                        ) {
                           dispatch({ type: 'payment/delete', id: payment.id });
                           offerUndo(
                             `Receipt of ${money(payment.amount)}${job ? ` on #${job.number}` : ''} deleted.`,

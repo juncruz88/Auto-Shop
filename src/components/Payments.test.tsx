@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Payments from './Payments';
-import { today } from '../lib/format';
+import { addDays, today } from '../lib/format';
 import type { CreditMove, Payment } from '../types';
 
 const mocks = vi.hoisted(() => {
@@ -120,6 +120,39 @@ describe('collections page money safety', () => {
 
     const month = within(screen.getByRole('group', { name: 'This month' }));
     expect(month.getByText('₱120.00').closest('tr')?.textContent).toContain('₱140.00');
+  });
+
+  it('asks before it deletes a receipt dated in the past', () => {
+    const past = addDays(-4);
+    mocks.state.payments = [receipt('p1', 150, past)];
+    confirm.mockReturnValue(false);
+
+    render(<Payments />);
+    // The page shows one day, so open the day the receipt sits on.
+    fireEvent.change(screen.getByLabelText('Collections date'), { target: { value: past } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    const question = String(confirm.mock.calls[0][0]);
+    expect(question).toContain('This receipt is dated');
+    expect(question).toContain('Cash-up total for that past day');
+    expect(question).toContain('₱150.00');
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'payment/delete', id: 'p1' });
+  });
+
+  it('does not warn about the day for a receipt dated today', () => {
+    mocks.state.payments = [receipt('p1', 150)];
+
+    render(<Payments />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+
+    const question = String(confirm.mock.calls[0][0]);
+    expect(question).not.toContain('past day');
+    expect(question).toContain('Delete this ₱150.00 payment?');
   });
 
   it('offers an undo that puts back a deleted receipt', () => {

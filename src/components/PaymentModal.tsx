@@ -7,6 +7,7 @@ import {
   PAYMENT_METHOD_LABEL,
   creditMovesForJob,
   jobPaymentTotals,
+  pastDayDeleteNote,
   paymentDeleteShortfall,
   paymentsForJob,
 } from '../lib/payments';
@@ -222,7 +223,10 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
                       );
                       return;
                     }
-                    if (window.confirm(`Delete this ${money(payment.amount)} payment?`)) {
+                    const note = pastDayDeleteNote('receipt', payment.date);
+                    if (
+                      window.confirm(`${note}Delete this ${money(payment.amount)} payment?`)
+                    ) {
                       dispatch({ type: 'payment/delete', id: payment.id });
                       offerUndo(
                         `Receipt of ${money(payment.amount)} on #${job.number} deleted.`,
@@ -281,7 +285,7 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
                         onClick={() => {
                           const question =
                             move.kind === 'refund'
-                              ? `Undo this ${money(move.amount)} refund? The credit returns to this work order, and the Cash-up total for ${prettyDate(move.date)} will change. This cannot be undone.`
+                              ? `${pastDayDeleteNote('refund', move.date)}Undo this ${money(move.amount)} refund? The credit returns to this work order, and the Cash-up total for ${prettyDate(move.date)} will change. This cannot be undone.`
                               : `Undo this ${money(move.amount)} credit move? The credit returns to this work order.`;
                           if (window.confirm(question)) {
                             dispatch({ type: 'credit/delete', id: move.id });
