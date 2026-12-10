@@ -9,7 +9,7 @@ import {
   today,
   vehicleName,
 } from '../lib/format';
-import { jobPaymentTotals, type PaymentStatus } from '../lib/payments';
+import { jobHeldMoney, jobPaymentTotals, type PaymentStatus } from '../lib/payments';
 import { jobClosedDay } from '../lib/cashUp';
 import { Badge, Button, Empty, PageHeader } from './ui';
 import JobModal from './JobModal';
@@ -33,6 +33,36 @@ export default function Jobs() {
   const [creating, setCreating] = useState(false);
   const [paying, setPaying] = useState<Job | null>(null);
 
+  /**
+   * The delete erases receipts, refunds and credit moves, so Cash-up loses
+   * them. The warning names each amount, and the delete only runs after the
+   * user confirms it.
+   */
+  function deleteWarning(job: Job, held: ReturnType<typeof jobHeldMoney>): string {
+    const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
+    const lines = [
+      `Work order #${job.number} still holds money.`,
+      '',
+      'Deleting it also erases these records from Cash-up:',
+    ];
+    if (held.receiptCount > 0) {
+      lines.push(`• ${plural(held.receiptCount, 'receipt')}: ${money(held.receipts)}`);
+    }
+    if (held.refundCount > 0) {
+      lines.push(`• ${plural(held.refundCount, 'refund')}: ${money(held.refunds)}`);
+    }
+    if (held.transferCount > 0) {
+      lines.push(`• ${plural(held.transferCount, 'credit transfer')}: ${money(held.transfers)}`);
+    }
+    lines.push(
+      '',
+      'The Cash-up totals for those days will change. This cannot be undone.',
+      '',
+      `Delete work order #${job.number}?`,
+    );
+    return lines.join('\n');
+  }
+
   function deleteJob(job: Job) {
     const closed = jobClosedDay(job.id, state.payments, state.creditMoves, state.dayCloses);
     if (closed) {
@@ -41,7 +71,11 @@ export default function Jobs() {
       );
       return;
     }
-    if (window.confirm(`Delete work order #${job.number}?`)) {
+    const held = jobHeldMoney(job.id, state.payments, state.creditMoves);
+    const question = held.held
+      ? deleteWarning(job, held)
+      : `Delete work order #${job.number}?`;
+    if (window.confirm(question)) {
       dispatch({ type: 'job/delete', id: job.id });
     }
   }

@@ -5,6 +5,7 @@ import {
   collectionsOn,
   creditSentAway,
   editCreditHandback,
+  jobHeldMoney,
   jobPaymentTotals,
   paymentDeleteShortfall,
 } from './payments';
@@ -253,6 +254,47 @@ describe('editCreditHandback', () => {
     expect(editCreditHandback(paid, { ...paid, notes: 'Edited' }, receipts, 0, [refunded])).toBe(
       0,
     );
+  });
+});
+
+describe('jobHeldMoney', () => {
+  it('names the receipts and refunds a delete would erase', () => {
+    const held = jobHeldMoney(
+      'a',
+      [payment('p1', 'a', 120), payment('p2', 'a', 60.5, '2026-01-04'), payment('p3', 'b', 50)],
+      [move('m1', 'a', 20, { kind: 'refund', method: 'cash' })],
+    );
+
+    expect(held).toEqual({
+      receipts: 180.5,
+      receiptCount: 2,
+      refunds: 20,
+      refundCount: 1,
+      transfers: 0,
+      transferCount: 0,
+      held: true,
+    });
+  });
+
+  it('counts credit moved to or from the job in both directions', () => {
+    const held = jobHeldMoney('a', [], [
+      move('m1', 'a', 30, { toJobId: 'b' }),
+      move('m2', 'b', 10, { toJobId: 'a' }),
+    ]);
+
+    expect(held).toMatchObject({ transfers: 40, transferCount: 2, held: true });
+  });
+
+  it('reports no money on a work order with no records', () => {
+    expect(jobHeldMoney('a', [payment('p1', 'b', 50)], [])).toEqual({
+      receipts: 0,
+      receiptCount: 0,
+      refunds: 0,
+      refundCount: 0,
+      transfers: 0,
+      transferCount: 0,
+      held: false,
+    });
   });
 });
 

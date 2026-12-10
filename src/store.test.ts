@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { reducer } from './store';
 import type { AppState, CreditMove, DayClose, Job, Payment } from './types';
-import { jobPaymentTotals } from './lib/payments';
+import { jobHeldMoney, jobPaymentTotals } from './lib/payments';
 import { dayCloseOn, isDayClosed } from './lib/cashUp';
 
 const job = (id: string, number: number, price: number): Job => ({
@@ -293,6 +293,29 @@ describe('payment/delete', () => {
       balance: 70,
       status: 'partial',
     });
+  });
+});
+
+describe('job/delete', () => {
+  it('erases the receipts and refunds the warning has to name', () => {
+    const payments = [payment('p1', 'a', 120), payment('p2', 'b', 50)];
+    const state = shopState(payments, [
+      move('m1', 'a', 20, { kind: 'refund', method: 'cash' }),
+      move('m2', 'b', 10, { toJobId: 'a' }),
+    ]);
+
+    const held = jobHeldMoney('a', state.payments, state.creditMoves);
+    const next = reducer(state, { type: 'job/delete', id: 'a' });
+
+    expect(held).toMatchObject({
+      receipts: 120,
+      refunds: 20,
+      transfers: 10,
+      held: true,
+    });
+    expect(next.jobs.map((entry) => entry.id)).toEqual(['b']);
+    expect(next.payments.map((entry) => entry.jobId)).toEqual(['b']);
+    expect(next.creditMoves).toHaveLength(0);
   });
 });
 

@@ -69,6 +69,49 @@ export function creditSentAway(creditMoves: CreditMove[], jobId: ID): number {
   );
 }
 
+export interface JobHeldMoney {
+  receipts: number;
+  receiptCount: number;
+  refunds: number;
+  refundCount: number;
+  transfers: number;
+  transferCount: number;
+  /** True when deleting the work order erases money records. */
+  held: boolean;
+}
+
+/**
+ * Money a work order still holds. Deleting the work order erases its receipts,
+ * its refunds and any credit moved to or from it, so Cash-up then shows a
+ * different total for the days involved. The caller names these amounts in the
+ * warning before the delete. All zero and `held: false` means no money is lost.
+ */
+export function jobHeldMoney(
+  jobId: ID,
+  payments: Payment[],
+  creditMoves: CreditMove[] = [],
+): JobHeldMoney {
+  const receipts = payments.filter((payment) => payment.jobId === jobId);
+  const refunds = creditMoves.filter(
+    (move) => move.fromJobId === jobId && move.kind === 'refund',
+  );
+  const transfers = creditMoves.filter(
+    (move) =>
+      move.kind === 'transfer' && (move.fromJobId === jobId || move.toJobId === jobId),
+  );
+  const sum = (entries: { amount: number }[]) =>
+    round2(entries.reduce((total, entry) => total + entry.amount, 0));
+  return {
+    receipts: sum(receipts),
+    receiptCount: receipts.length,
+    refunds: sum(refunds),
+    refundCount: refunds.length,
+    transfers: sum(transfers),
+    transferCount: transfers.length,
+    held: receipts.length > 0 || refunds.length > 0 || transfers.length > 0,
+  };
+}
+
 /**
  * Credit an edit would hand back on a job that already sent money away.
  * The receipts that funded that move were taken against the old total, so a
