@@ -5,7 +5,6 @@ import {
   JOB_STATUS,
   JOB_STATUS_ORDER,
   addDays,
-  appliedTaxRate,
   jobTotals,
   prettyDate,
   taxPercent,
@@ -14,10 +13,10 @@ import {
 import {
   PAYMENT_METHOD_LABEL,
   creditMovesForJob,
+  editCreditHandback,
   jobPaymentTotals,
   paymentDeleteShortfall,
   paymentsForJob,
-  requoteCredit,
 } from '../lib/payments';
 import { Button, Field, Modal } from './ui';
 import ScanModal from './ScanModal';
@@ -58,6 +57,9 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
     );
   });
   const [taxInput, setTaxInput] = useState(() => rateText(job?.taxRate ?? state.taxRate));
+  // Text typed into a line's quantity or price, kept while the field is edited
+  // so a half-typed number does not jump back to the saved one.
+  const [lineText, setLineText] = useState<Record<string, { qty?: string; price?: string }>>({});
   const [scanning, setScanning] = useState(false);
   const [paying, setPaying] = useState(false);
   const [custom, setCustom] = useState({
@@ -101,21 +103,18 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
   const stagedTotals = stagedJob
     ? jobPaymentTotals(stagedJob, state.payments, state.taxRate, state.creditMoves)
     : null;
-  const rateChanged =
-    savedJob && stagedJob
-      ? appliedTaxRate(stagedJob, state.taxRate) !== appliedTaxRate(savedJob, state.taxRate)
-      : false;
-  // Credit already moved off this work order must not become refundable again.
-  const unfundedCredit =
-    savedJob && stagedJob && rateChanged
-      ? requoteCredit(savedJob, stagedJob, state.payments, state.taxRate, state.creditMoves)
-      : 0;
   const hasSettledMoney = jobPayments.length > 0 || jobMoves.length > 0;
   // Any edit that moves the total — a re-quote or changed lines — is measured
   // against the money already on the work order.
   const pricingChanged = Boolean(
     paymentTotals && stagedTotals && Math.abs(stagedTotals.total - paymentTotals.total) > 0.004,
   );
+  // Credit already moved off this work order must not become refundable again,
+  // whether a cheaper line or a lower rate dropped the total.
+  const unfundedCredit =
+    savedJob && stagedJob && pricingChanged
+      ? editCreditHandback(savedJob, stagedJob, state.payments, state.taxRate, state.creditMoves)
+      : 0;
   // A settled work order must not quietly start owing money again.
   const leavesOwing = Boolean(
     paymentTotals?.status === 'paid' && stagedTotals && stagedTotals.balance > 0,
@@ -124,7 +123,7 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
     !stagedTotals || !pricingChanged || !hasSettledMoney
       ? null
       : unfundedCredit > 0
-        ? `Saving would hand back ${money(unfundedCredit)} of credit this work order already sent to another job or refunded. Raise the rate back, or undo that move first.`
+        ? `Saving would hand back ${money(unfundedCredit)} of credit this work order already sent to another job or refunded. Raise the total back, or undo that move first.`
         : stagedTotals.balance > 0
           ? `After saving: ${money(stagedTotals.paid)} paid, ${money(stagedTotals.balance)} due.`
           : stagedTotals.credit > 0
@@ -146,6 +145,40 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
       vehicleId: firstVehicle?.id ?? '',
       mileageIn: firstVehicle?.mileage ?? current.mileageIn,
     }));
+  }
+
+  /** Re-price a saved line from its quantity or price field. */
+  function editLine(line: LineItem, field: 'qty' | 'price', text: string) {
+    setLineText((current) => ({
+      ...current,
+      [line.id]: { ...current[line.id], [field]: text },
+    }));
+    const value = Number(text);
+    if (text.trim() === '' || !Number.isFinite(value)) return;
+    const qty = field === 'qty' ? value : line.qty;
+    const price = field === 'price' ? value : line.unitPrice;
+    if (qty <= 0 || price < 0) return;
+    patch({
+      items: form.items.map((entry) =>
+        entry.id === line.id
+          ? {
+              ...entry,
+              qty: field === 'qty' ? value : entry.qty,
+              unitPrice: field === 'price' ? value : entry.unitPrice,
+            }
+          : entry,
+      ),
+    });
+  }
+
+  /** Put a line's field back on its saved number when the edit ends. */
+  function clearLineText(id: string) {
+    setLineText((current) => {
+      if (!current[id]) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
   }
 
   function addItemLine(item: CatalogItem) {
@@ -382,13 +415,38 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
           <p className="muted">No lines yet. Add a service or part from the catalog below.</p>
         ) : (
           form.items.map((line) => (
-            <div className="line-item" key={line.id}>
+            <div className="line-item line-item-edit" key={line.id}>
               <div className="line-main">
                 <span className="line-name">{line.description}</span>
-                <span className="line-meta">
-                  {line.kind === 'labor' ? 'Labor' : 'Part'} · {line.qty} ×{' '}
-                  {money(line.unitPrice)}
-                </span>
+                <span className="line-meta">{line.kind === 'labor' ? 'Labor' : 'Part'}</span>
+              </div>
+              <div className="line-edit">
+                <label className="line-edit-field qty">
+                  <span>Qty</span>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    inputMode="decimal"
+                    aria-label={`Quantity for ${line.description}`}
+                    value={lineText[line.id]?.qty ?? String(line.qty)}
+                    onChange={(event) => editLine(line, 'qty', event.target.value)}
+                    onBlur={() => clearLineText(line.id)}
+                  />
+                </label>
+                <label className="line-edit-field">
+                  <span>Price</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    aria-label={`Unit price for ${line.description}`}
+                    value={lineText[line.id]?.price ?? line.unitPrice.toFixed(2)}
+                    onChange={(event) => editLine(line, 'price', event.target.value)}
+                    onBlur={() => clearLineText(line.id)}
+                  />
+                </label>
               </div>
               <span className="line-total">{money(line.qty * line.unitPrice)}</span>
               <button

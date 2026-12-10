@@ -130,6 +130,27 @@ export function addDays(days: number): string {
   return isoDate(date);
 }
 
+/** The Monday and the Sunday of the week that holds `day`. */
+export function weekRange(day: string): { from: string; to: string } {
+  const date = new Date(`${day}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return { from: day, to: day };
+  const offset = (date.getDay() + 6) % 7;
+  const from = new Date(date);
+  from.setDate(date.getDate() - offset);
+  const to = new Date(from);
+  to.setDate(from.getDate() + 6);
+  return { from: isoDate(from), to: isoDate(to) };
+}
+
+/** The first and the last day of the month that holds `day`. */
+export function monthRange(day: string): { from: string; to: string } {
+  const date = new Date(`${day}T12:00:00`);
+  if (Number.isNaN(date.getTime())) return { from: day, to: day };
+  const from = new Date(date.getFullYear(), date.getMonth(), 1, 12);
+  const to = new Date(date.getFullYear(), date.getMonth() + 1, 0, 12);
+  return { from: isoDate(from), to: isoDate(to) };
+}
+
 export function prettyDate(iso: string): string {
   if (!iso) return 'No date';
   const date = new Date(`${iso}T12:00:00`);
