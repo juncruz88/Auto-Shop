@@ -9,6 +9,7 @@
 <style>
 :root{--bg:#f5f6f8;--card:#fff;--ink:#111827;--mut:#6b7280;--line:#e4e7ec;--accent:#0f766e;--accent-2:#0b5d57;--soft:#f0fdfa}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:env(safe-area-inset-bottom)}
 header{max-width:1020px;margin:0 auto;padding:22px 16px 6px}
@@ -70,6 +71,8 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   .cols li{grid-template-columns:auto auto 1fr auto}
   .cols .kindSel{max-width:78px}
 }
+/* keep a hidden panel hidden even when its class sets a display */
+label[hidden],.recipe[hidden]{display:none}
 </style>
 </head>
 <body>
