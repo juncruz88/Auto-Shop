@@ -382,21 +382,27 @@ function readZip(buf){
     const nlen=dv.getUint16(p+28,true), elen=dv.getUint16(p+30,true), clen=dv.getUint16(p+32,true);
     const off=dv.getUint32(p+42,true);
     const name=new TextDecoder().decode(buf.subarray(p+46,p+46+nlen));
-    entries.set(name,{method,csize,off});
+    entries.set(name,{method,csize,usize:dv.getUint32(p+24,true),crc:dv.getUint32(p+16,true),off});
     p+=46+nlen+elen+clen;
   }
   const dec=new TextDecoder('utf-8');
   return {
     has:name=>entries.has(name),
-    text(name){
+    names(){ return Array.from(entries.keys()); },
+    /* the bytes as stored in the file, so a part can be copied without a rewrite */
+    entry(name){
       const en=entries.get(name);
       if(!en) return null;
       if(dv.getUint32(en.off,true)!==0x04034b50) return null;
       const nlen=dv.getUint16(en.off+26,true), elen=dv.getUint16(en.off+28,true);
       const start=en.off+30+nlen+elen;
-      const raw=buf.subarray(start,start+en.csize);
-      const bytes=en.method===0?raw:inflateRaw(raw);
-      return dec.decode(bytes);
+      return {method:en.method,crc:en.crc,usize:en.usize,data:buf.subarray(start,start+en.csize)};
+    },
+    text(name){
+      const en=this.entry(name);
+      if(!en) return null;
+      const bytes=en.method===0?en.data:en.method===8?inflateRaw(en.data):null;
+      return bytes?dec.decode(bytes):null;
     }
   };
 }
@@ -509,6 +515,8 @@ function openXlsx(buf){
   const extra={sheets:sheets.length,formulas:false,styles:!!zip.text('xl/styles.xml')};
   return {
     sheetNames:sheets.map(s=>s.name),
+    paths:sheets.map(s=>s.path),
+    zip,
     extra,
     read(i){
       const xml=zip.text(sheets[i].path);
@@ -596,7 +604,7 @@ function parseDate(v,mode){
 /* ---------- state ---------- */
 const state={headers:[],rows:[],cols:[],meta:[],name:'cleaned',sortCol:-1,sortDir:'asc',sumCol:-1,
   groupCol:-1,groupCol2:-1,dateMode:'auto',book:null,bookName:'',raw:null,rawLabel:'',headerRow:0,recipeApplied:false,noRemember:false,
-  sheetName:'',fromBook:null,addBase:null,addBook:null,picked:new Set(),
+  sheetName:'',fromBook:null,bookExt:'xlsx',addBase:null,addBook:null,picked:new Set(),
   f:{dateCol:-1,from:'',to:'',find:'',findCol:-1,drop:false}};
 const PREVIEW_MAX=200;
 
@@ -1050,11 +1058,21 @@ function fmtNum(n,raw){
 function renderSaveInfo(){
   const el=$('#saveInfo');
   if(!el) return;
-  let t='Only the cleaned table goes into the new file.';
-  if(state.fromBook){
-    if(state.fromBook.sheets>1) t+=' The workbook has '+state.fromBook.sheets+' sheets; the others are not copied.';
-    if(state.fromBook.formulas) t+=' Formulas are replaced by the values shown here.';
-    t+=' Colours, borders and other formats are not copied.';
+  const fb=state.fromBook;
+  const keep=!!(fb&&fb.path&&state.book&&state.book.zip);
+  let t;
+  if(keep){
+    const others=fb.sheets-1;
+    t=others===1?'The other sheet is copied to the new file unchanged.'
+      :others>1?'The other '+others+' sheets are copied to the new file unchanged.'
+      :'This file has one sheet.';
+    t+=' The cleaned sheet keeps its place.';
+    if(fb.formulas) t+=' Its formulas become the values you see.';
+    t+=' Colours and borders inside the cleaned sheet are not copied; the other sheets keep theirs.';
+  }else{
+    t='Only the cleaned table goes into the new file.';
+    if(fb&&fb.formulas) t+=' Formulas are replaced by the values shown here.';
+    if(fb) t+=' Colours, borders and other formats are not copied.';
   }
   el.textContent=t;
 }
@@ -1105,26 +1123,28 @@ function zip(files){
   for(const f of files){
     const name=enc.encode(f.name);
     const data=f.data;
-    const crc=crc32(data);
-    const size=data.length;
+    const method=f.method||0;
+    const crc=f.crc===undefined?crc32(data):f.crc;
+    const csize=data.length;
+    const size=f.usize===undefined?csize:f.usize;
     const lh=new Uint8Array(30+name.length);
     const lv=new DataView(lh.buffer);
     lv.setUint32(0,0x04034b50,true); lv.setUint16(4,20,true); lv.setUint16(6,0x0800,true);
-    lv.setUint16(8,0,true); lv.setUint16(10,0,true); lv.setUint16(12,0,true);
-    lv.setUint32(14,crc,true); lv.setUint32(18,size,true); lv.setUint32(22,size,true);
+    lv.setUint16(8,method,true); lv.setUint16(10,0,true); lv.setUint16(12,0,true);
+    lv.setUint32(14,crc,true); lv.setUint32(18,csize,true); lv.setUint32(22,size,true);
     lv.setUint16(26,name.length,true); lv.setUint16(28,0,true);
     lh.set(name,30);
     chunks.push(lh,data);
     const ch=new Uint8Array(46+name.length);
     const cv=new DataView(ch.buffer);
     cv.setUint32(0,0x02014b50,true); cv.setUint16(4,20,true); cv.setUint16(6,20,true);
-    cv.setUint16(8,0x0800,true); cv.setUint16(10,0,true); cv.setUint16(12,0,true); cv.setUint16(14,0,true);
-    cv.setUint32(16,crc,true); cv.setUint32(20,size,true); cv.setUint32(24,size,true);
+    cv.setUint16(8,0x0800,true); cv.setUint16(10,method,true); cv.setUint16(12,0,true); cv.setUint16(14,0,true);
+    cv.setUint32(16,crc,true); cv.setUint32(20,csize,true); cv.setUint32(24,size,true);
     cv.setUint16(28,name.length,true); cv.setUint16(30,0,true); cv.setUint16(32,0,true);
     cv.setUint16(34,0,true); cv.setUint16(36,0,true); cv.setUint32(38,0,true); cv.setUint32(42,offset,true);
     ch.set(name,46);
     central.push(ch);
-    offset+=lh.length+size;
+    offset+=lh.length+data.length;
   }
   const cdStart=offset;let cdSize=0;
   for(const c of central){chunks.push(c);cdSize+=c.length;}
@@ -1145,7 +1165,11 @@ function xlsxEsc(s){
   return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]))
     .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'');
 }
-function sheetXml(headers,body,total,types){
+/* `base` is how many cell styles the file already has, so our styles sit after them.
+   A null `base` means the file's styles could not take our styles: write plain cells then. */
+function sheetXml(headers,body,total,types,base){
+  const styled=typeof base==='number';
+  const sb=styled?base:0;
   const rows=[headers.slice(),...body.map(r=>{
     const out=r.map((v,i)=>{
       if(!types[i]||types[i].kind!=='num') return v;
@@ -1173,18 +1197,18 @@ function sheetXml(headers,body,total,types){
     x+='<row r="'+(ri+1)+'">';
     r.forEach((v,ci)=>{
       const ref=colName(ci)+(ri+1);
-      if(types[ci]&&types[ci].kind==='date'&&!sub&&!(total&&ri===rows.length-1)){
+      if(styled&&types[ci]&&types[ci].kind==='date'&&!sub&&!(total&&ri===rows.length-1)){
         const info=v===''||v==null?null:excelDate(v,types[ci].mode);
         if(info){
-          x+='<c r="'+ref+'" s="'+(info.secs%60?'8':info.secs?'7':'6')+'"><v>'+info.serial+'</v></c>';
+          x+='<c r="'+ref+'" s="'+(sb+(info.secs%60?8:info.secs?7:6))+'"><v>'+info.serial+'</v></c>';
           return;
         }
       }
       if(typeof v==='number'){
-        const style=bold?(intCol[ci]?'5':'4'):(intCol[ci]?'3':'2');
-        x+='<c r="'+ref+'" s="'+style+'"><v>'+v+'</v></c>';
+        const style=styled?' s="'+(sb+(bold?(intCol[ci]?5:4):(intCol[ci]?3:2)))+'"':'';
+        x+='<c r="'+ref+'"'+style+'><v>'+v+'</v></c>';
       } else if(String(v??'')!==''){
-        x+='<c r="'+ref+'" t="inlineStr"'+(bold?' s="1"':'')+'><is><t xml:space="preserve">'+xlsxEsc(v)+'</t></is></c>';
+        x+='<c r="'+ref+'" t="inlineStr"'+(styled&&bold?' s="'+(sb+1)+'"':'')+'><is><t xml:space="preserve">'+xlsxEsc(v)+'</t></is></c>';
       }
     });
     x+='</row>';
@@ -1201,9 +1225,176 @@ function cleanFileName(s){
   const t=String(s||'').replace(/[\\/:*?"<>|]/g,'-').trim().replace(/\.(xlsx|csv)$/i,'');
   return t||'cleaned';
 }
+/* ---------- keep the other sheets of the source workbook ---------- */
+/* add one bold font, three date formats and nine cell styles after the ones the file already has */
+function addStyles(xml){
+  if(!xml) return null;
+  let out=xml;
+  const fHead=/<fonts\b([^>]*)>/.exec(out);
+  if(!fHead) return null;
+  const fEnd=out.indexOf('</fonts>',fHead.index);
+  if(fEnd<0) return null;
+  const fCount=/\bcount="(\d+)"/.exec(fHead[1]);
+  /* a file can write the wrong count, so trust the larger of the count and the real number of fonts */
+  const bold=Math.max(fCount?+fCount[1]:0,(out.match(/<font\b/g)||[]).length);
+  out=out.slice(0,fEnd)+'<font><b/><sz val="11"/><name val="Calibri"/></font>'+out.slice(fEnd);
+  out=out.replace(/<fonts\b([^>]*?)\bcount="\d+"/,'<fonts$1count="'+(bold+1)+'"');
+
+  const used=[];
+  const fmtRe=/<numFmt\b[^>]*?numFmtId="(\d+)"/g;
+  let fm;
+  while((fm=fmtRe.exec(out))) used.push(+fm[1]);
+  let next=163;
+  for(const id of used) if(id>next) next=id;
+  const d1=++next, d2=++next, d3=++next;
+  const fmts='<numFmt numFmtId="'+d1+'" formatCode="yyyy-mm-dd"/>'
+    +'<numFmt numFmtId="'+d2+'" formatCode="yyyy-mm-dd hh:mm"/>'
+    +'<numFmt numFmtId="'+d3+'" formatCode="yyyy-mm-dd hh:mm:ss"/>';
+  const nm=/<numFmts\b([^>]*)>([\s\S]*?)<\/numFmts>/.exec(out);
+  if(nm){
+    let attrs=nm[1];
+    const c=/\bcount="(\d+)"/.exec(attrs);
+    attrs=c?attrs.replace(/count="\d+"/,'count="'+(+c[1]+3)+'"'):attrs+' count="3"';
+    out=out.replace(nm[0],'<numFmts'+attrs+'>'+nm[2]+fmts+'</numFmts>');
+  }else{
+    out=out.replace(/<numFmts\b[^>]*\/>/,'');
+    out=out.replace(/<fonts\b/,'<numFmts count="3">'+fmts+'</numFmts><fonts');
+  }
+
+  const cx=/<cellXfs\b([^>]*)>([\s\S]*?)<\/cellXfs>/.exec(out);
+  if(!cx) return null;
+  const xCount=/\bcount="(\d+)"/.exec(cx[1]);
+  const base=Math.max(xCount?+xCount[1]:0,(cx[2].match(/<xf\b/g)||[]).length);
+  /* plain, bold, money, whole money, bold money, bold whole money, date, date and time, date time and seconds */
+  const shapes=[[0,0],[0,bold],[4,0],[3,0],[4,bold],[3,bold],[d1,0],[d2,0],[d3,0]];
+  const xfs=shapes.map(s=>'<xf numFmtId="'+s[0]+'" fontId="'+s[1]+'" fillId="0" borderId="0" xfId="0"'
+    +(s[0]?' applyNumberFormat="1"':'')+(s[1]?' applyFont="1"':'')+'/>').join('');
+  let attrs=cx[1];
+  const c2=/\bcount="(\d+)"/.exec(attrs);
+  attrs=c2?attrs.replace(/count="\d+"/,'count="'+(base+shapes.length)+'"'):attrs+' count="'+(base+shapes.length)+'"';
+  out=out.replace(cx[0],'<cellXfs'+attrs+'>'+cx[2]+xfs+'</cellXfs>');
+  return {xml:out,base};
+}
+function sheetRelId(zipRef,path){
+  const rel=zipRef.text('xl/_rels/workbook.xml.rels');
+  if(!rel) return '';
+  const doc=new DOMParser().parseFromString(rel,'application/xml');
+  for(const r of doc.getElementsByTagName('Relationship')){
+    let t=(r.getAttribute('Target')||'').replace(/^\//,'');
+    if(!t.startsWith('xl/')) t='xl/'+t;
+    if(t===path) return r.getAttribute('Id')||'';
+  }
+  return '';
+}
+function renameSheet(xml,rid,name){
+  const tag=new RegExp('<sheet\\b[^>]*?\\br:id="'+rid+'"[^>]*?/?>');
+  return xml.replace(tag,m=>/\bname="[^"]*"/.test(m)
+    ? m.replace(/\bname="[^"]*"/,'name="'+xlsxEsc(name)+'"')
+    : m.replace('<sheet','<sheet name="'+xlsxEsc(name)+'"'));
+}
+/* a relationship target becomes a part name, with ".." resolved against the folder that holds it */
+function partPath(dir,target){
+  if(!target||/^[a-z]+:/i.test(target)) return '';
+  const bits=target.startsWith('/')?[]:dir.split('/').filter(Boolean);
+  for(const t of target.replace(/^\//,'').split('/')){
+    if(t==='..') bits.pop();
+    else if(t&&t!=='.') bits.push(t);
+  }
+  return bits.join('/');
+}
+/* the cleaned sheet has no table, so its table part, its link and its content type must go.
+   A table left in the file points at cells that no longer exist, and Excel then asks to repair it. */
+function sheetTables(zipRef,path){
+  const cut=path.lastIndexOf('/');
+  const dir=cut<0?'':path.slice(0,cut+1);
+  const relsPath=dir+'_rels/'+path.slice(cut+1)+'.rels';
+  const out={relsPath,rels:null,parts:[]};
+  const rels=zipRef.text(relsPath);
+  if(!rels) return out;
+  const next=rels.replace(/<Relationship\b[^>]*?(?:\/>|>[\s\S]*?<\/Relationship>)/g,m=>{
+    if(!/Type="[^"]*\/table"/.test(m)) return m;
+    const t=/Target="([^"]*)"/.exec(m);
+    const p=t?partPath(dir,t[1].replace(/&amp;/g,'&')):'';
+    if(!p) return m;
+    out.parts.push(p);
+    return '';
+  });
+  if(!out.parts.length) return out;
+  /* an empty link file is useless, so drop it too */
+  out.rels=/<Relationship\b/.test(next)?next:null;
+  return out;
+}
+/* copy every part of the source file and swap only the sheet that was cleaned */
+function xlsxKeep(zipRef,fb,headers,body,total,types,wantName,enc){
+  let styles=null;
+  try{
+    styles=addStyles(zipRef.text('xl/styles.xml'));
+  }catch(err){
+    styles=null;
+  }
+  /* when the styles cannot be patched, the sheet is written without our styles instead of pointing at style ids the file lacks */
+  const base=styles?styles.base:null;
+  const swap=new Map();
+  if(styles) swap.set('xl/styles.xml',enc.encode(styles.xml));
+  const others=(fb.names||[]).filter(n=>n!==fb.origName);
+  const taken=new Set(others.map(n=>String(n).toLowerCase()));
+  let finalName=wantName;
+  if(taken.has(finalName.toLowerCase())){
+    let k=2;
+    while(taken.has((wantName+' '+k).toLowerCase())) k++;
+    finalName=(wantName+' '+k).slice(0,31);
+  }
+  if(fb.origName!==finalName){
+    const rid=sheetRelId(zipRef,fb.path), wb=zipRef.text('xl/workbook.xml');
+    if(rid&&wb){
+      const next=renameSheet(wb,rid,finalName);
+      if(next!==wb) swap.set('xl/workbook.xml',enc.encode(next));
+    }
+  }
+  /* parts that must not stay in the file: a formula chain and the tables of the cleaned sheet */
+  const dropParts=new Set();
+  const rels=zipRef.text('xl/_rels/workbook.xml.rels');
+  if(rels&&/calcChain/.test(rels)){
+    const next=rels.replace(/<Relationship\b[^>]*?Type="[^"]*\/calcChain"[^>]*?\/>/g,'');
+    if(next!==rels){ dropParts.add('xl/calcChain.xml'); swap.set('xl/_rels/workbook.xml.rels',enc.encode(next)); }
+  }
+  const tb=sheetTables(zipRef,fb.path);
+  if(tb.parts.length){
+    for(const p of tb.parts) dropParts.add(p);
+    if(tb.rels) swap.set(tb.relsPath,enc.encode(tb.rels));
+    else dropParts.add(tb.relsPath);
+  }
+  /* the content types must not name a part that is gone */
+  if(dropParts.size){
+    const ct=zipRef.text('[Content_Types].xml');
+    if(ct){
+      let next=ct;
+      for(const p of dropParts){
+        const name=p.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+        next=next.replace(new RegExp('<Override\\b[^>]*?PartName="/'+name+'"[^>]*?/>'),'');
+      }
+      if(next!==ct) swap.set('[Content_Types].xml',enc.encode(next));
+    }
+  }
+  const parts=[], seen=new Set();
+  for(const name of zipRef.names()){
+    if(dropParts.has(name)) continue;
+    seen.add(name);
+    if(name===fb.path){ parts.push({name,data:enc.encode(sheetXml(headers,body,total,types,base))}); continue; }
+    if(swap.has(name)){ parts.push({name,data:swap.get(name)}); continue; }
+    const en=zipRef.entry(name);
+    if(!en) continue;
+    parts.push({name,data:en.data,method:en.method,crc:en.crc,usize:en.usize});
+  }
+  for(const [name,data] of swap) if(!seen.has(name)) parts.push({name,data});
+  return zip(parts);
+}
 function xlsxBlob(sheetName){
   const {headers,body,total,types}=matrix();
   const enc=new TextEncoder();
+  const fb=state.fromBook, zipRef=state.book&&state.book.zip;
+  if(fb&&fb.path&&zipRef&&zipRef.has(fb.path))
+    return xlsxKeep(zipRef,fb,headers,body,total,types,cleanSheetName(sheetName||state.name),enc);
   const files=[
     {name:'[Content_Types].xml',xml:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       +'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
@@ -1292,7 +1483,8 @@ function openSheet(i){
   if(!book) return;
   try{
     const {rows}=book.read(i);
-    state.fromBook={sheets:book.sheetNames.length,formulas:!!(book.extra&&book.extra.formulas)};
+    state.fromBook={sheets:book.sheetNames.length,formulas:!!(book.extra&&book.extra.formulas),
+      path:book.paths&&book.paths[i],origName:book.sheetNames[i]||'',names:book.sheetNames.slice()};
     state.sheetName=book.sheetNames[i]||'';
     state.addBase=null; state.addBook=null;
     $('#addSheetWrap').hidden=true;
@@ -1317,7 +1509,7 @@ $('#loadBtn').onclick=()=>{
   if(!text.trim()){ $('#srcStatus').textContent='Paste some rows first.'; $('#srcStatus').classList.add('err'); return; }
   const rows=parseCSV(text);
   if(rows.length<2){ $('#srcStatus').textContent='Need a title row and at least one row of data.'; $('#srcStatus').classList.add('err'); return; }
-  state.book=null; state.fromBook=null; state.sheetName=''; state.addBase=null; state.addBook=null;
+  state.book=null; state.fromBook=null; state.sheetName=''; state.bookExt='xlsx'; state.addBase=null; state.addBook=null;
   $('#sheetWrap').hidden=true;
   $('#addSheetWrap').hidden=true;
   $('#addStatus').textContent='';
@@ -1344,11 +1536,12 @@ const READ_ERROR={
 $('#file').onchange=async e=>{
   const f=e.target.files&&e.target.files[0];
   if(!f) return;
-  state.book=null; state.fromBook=null; state.sheetName=''; state.addBase=null; state.addBook=null;
+  state.book=null; state.fromBook=null; state.sheetName=''; state.bookExt='xlsx'; state.addBase=null; state.addBook=null;
   $('#sheetWrap').hidden=true;
   $('#addSheetWrap').hidden=true;
   $('#addStatus').textContent='';
   const status=$('#srcStatus');
+  state.bookExt='xlsx';
   try{
     const bytes=new Uint8Array(await f.arrayBuffer());
     const kind=kindOf(bytes,f.name);
@@ -1358,6 +1551,7 @@ $('#file').onchange=async e=>{
       status.textContent='Reading '+f.name+'\u2026';
       const book=openXlsx(bytes);
       state.book=book;
+      state.bookExt=/\.xlsm$/i.test(f.name)?'xlsm':'xlsx';
       state.bookName=f.name.replace(/\.[^.]+$/,'');
       fillSheets(book);
       openSheet(0);
@@ -1377,7 +1571,7 @@ $('#sheetSel').onchange=e=>openSheet(+e.target.value);
 $('#headSel').onchange=e=>{ state.headerRow=+e.target.value; buildFromRaw(); };
 $('#demoBtn').onclick=()=>{
   const rows=parseCSV(DEMO);
-  state.book=null; state.fromBook=null; state.sheetName=''; state.addBase=null; state.addBook=null;
+  state.book=null; state.fromBook=null; state.sheetName=''; state.bookExt='xlsx'; state.addBase=null; state.addBook=null;
   $('#sheetWrap').hidden=true;
   $('#addSheetWrap').hidden=true;
   $('#addStatus').textContent='';
@@ -1549,7 +1743,10 @@ $('#fDrop').onchange=e=>{state.f.drop=e.target.checked;state.picked.clear();rend
 $('#xlsxBtn').onclick=()=>{
   const name=cleanFileName($('#saveName').value);
   state.name=name;
-  download(xlsxBlob($('#saveSheet').value),name+'.xlsx');
+  const fb=state.fromBook;
+  const kept=fb&&fb.path&&state.book&&state.book.zip?fb.sheets-1:0;
+  download(xlsxBlob($('#saveSheet').value),name+'.'+(state.bookExt||'xlsx'));
+  if(kept>0) $('#saveStatus').textContent+=' · '+kept+' other sheet'+(kept===1?'':'s')+' kept';
 };
 $('#csvBtn').onclick=()=>{
   const name=cleanFileName($('#saveName').value);
