@@ -532,7 +532,9 @@ function openXlsx(buf){
         drawings:/\/drawing"/.test(rels)||/<drawing\b/.test(xml),
         links:/<hyperlinks[\s>]/.test(xml),
         rules:/<dataValidations?[\s>]/.test(xml),
-        formats:/<conditionalFormatting[\s>]/.test(xml)};
+        formats:/<conditionalFormatting[\s>]/.test(xml),
+        merges:/<mergeCells[\s>]/.test(xml),
+        tables:/\/table"/.test(rels)};
     }
   };
 }
@@ -1088,6 +1090,8 @@ function renderSaveInfo(){
   if(fb&&fb.links) t+=' Its hyperlinks are not copied.';
   if(fb&&fb.rules) t+=' Its data validation is not copied.';
   if(fb&&fb.formats) t+=' Its conditional formatting is not copied.';
+  if(fb&&fb.merges) t+=' Its merged cells are not copied.';
+  if(fb&&fb.tables) t+=' Its Excel table is not copied.';
   el.textContent=t;
 }
 
@@ -1483,10 +1487,11 @@ function openSheet(i){
   const book=state.book;
   if(!book) return;
   try{
-    const {rows,comments,drawings,links,rules,formats}=book.read(i);
+    const {rows,comments,drawings,links,rules,formats,merges,tables}=book.read(i);
     state.fromBook={sheets:book.sheetNames.length,formulas:!!(book.extra&&book.extra.formulas),
       path:book.paths&&book.paths[i],origName:book.sheetNames[i]||'',names:book.sheetNames.slice(),
-      comments:!!comments,drawings:!!drawings,links:!!links,rules:!!rules,formats:!!formats};
+      comments:!!comments,drawings:!!drawings,links:!!links,rules:!!rules,formats:!!formats,
+      merges:!!merges,tables:!!tables};
     state.sheetName=book.sheetNames[i]||'';
     state.addBase=null; state.addBook=null;
     $('#addSheetWrap').hidden=true;
