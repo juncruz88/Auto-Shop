@@ -106,6 +106,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
     <ol class="cols" id="colList"></ol>
     <div class="row" style="margin-top:10px">
       <button class="ghost" id="resetBtn" type="button">Reset columns</button>
+      <button class="ghost" id="forgetAllBtn" type="button" hidden>Forget all saved settings</button>
       <span class="status" id="colStatus"></span>
     </div>
   </section>
@@ -534,7 +535,7 @@ function parseDate(v,mode){
 
 /* ---------- state ---------- */
 const state={headers:[],rows:[],cols:[],meta:[],name:'cleaned',sortCol:-1,sortDir:'asc',sumCol:-1,
-  groupCol:-1,dateMode:'auto',book:null,bookName:'',raw:null,rawLabel:'',headerRow:0,recipeApplied:false,
+  groupCol:-1,dateMode:'auto',book:null,bookName:'',raw:null,rawLabel:'',headerRow:0,recipeApplied:false,noRemember:false,
   f:{dateCol:-1,from:'',to:'',find:'',findCol:-1,drop:false}};
 const PREVIEW_MAX=200;
 
@@ -562,27 +563,22 @@ function analyze(){
       else if(numVals.length/total>=0.8) kind='num';
     } else if(total&&numVals.length/total>=0.8) kind='num';
     const seen=new Set();
-    let min=Infinity,max=-Infinity,bad=0;const badRows=[];
-    state.rows.forEach((r,ri)=>{
-      const raw=String(r[i]??'').trim();
-      if(raw) seen.add(raw);
-      if(!raw||badRows.length>=3) return;
-      if(kind==='date'&&isNaN(parseDate(raw,mode))){bad++;badRows.push(ri+1);}
-      else if(kind==='num'){
-        const v=num(raw);
-        if(isNaN(v)){bad++;badRows.push(ri+1);}
-        else{ if(v<min) min=v; if(v>max) max=v; }
+    let min=null,max=null,bad=0;const badRows=[];
+    for(let ri=0;ri<state.rows.length;ri++){
+      const raw=String(state.rows[ri][i]??'').trim();
+      if(!raw) continue;
+      seen.add(raw);
+      if(kind==='text') continue;
+      const v=kind==='num'?num(raw):parseDate(raw,mode);
+      if(isNaN(v)){
+        bad++;
+        if(badRows.length<3) badRows.push(ri+1);
+      }else if(kind==='num'){
+        if(min===null||v<min) min=v;
+        if(max===null||v>max) max=v;
       }
-    });
-    if(kind==='num'){ /* min/max must count every row, not just the first three bad ones */
-      min=Infinity;max=-Infinity;
-      for(const v of vals){const n=num(v); if(!isNaN(n)){if(n<min)min=n;if(n>max)max=n;}}
-    } else if(kind==='date'){
-      bad=0;badRows.length=0;
-      state.rows.forEach((r,ri)=>{const raw=String(r[i]??'').trim();if(raw&&isNaN(parseDate(raw,mode))){bad++;if(badRows.length<3)badRows.push(ri+1);}});
     }
-    return {kind,mode,total,blank:state.rows.length-total,distinct:seen.size,
-      min:min===Infinity?null:min,max:max===-Infinity?null:max,bad,badRows};
+    return {kind,mode,total,blank:state.rows.length-total,distinct:seen.size,min,max,bad,badRows};
   });
 }
 /* ---------- remembered settings ---------- */
@@ -593,10 +589,9 @@ function recipes(){
 }
 function sigOf(){ return state.headers.map(h=>h.trim().toLowerCase()).join('\u0001'); }
 function saveRecipe(){
-  if(!state.headers.length) return;
+  if(!state.headers.length||state.noRemember) return;
   try{
     const rec={sig:sigOf(),
-      order:state.cols.map(c=>state.headers[c.orig]),
       cols:state.cols.map(c=>({title:state.headers[c.orig],on:c.on,kind:c.kind||''})),
       sort:state.sortCol>=0?state.headers[state.sortCol]:'',
       dir:state.sortDir,
@@ -606,6 +601,8 @@ function saveRecipe(){
     const all=recipes().filter(r=>r.sig!==rec.sig);
     all.unshift(rec);
     localStorage.setItem(RECIPE_KEY,JSON.stringify(all.slice(0,12)));
+    const btn=$('#forgetAllBtn');
+    if(btn) btn.hidden=false;
   }catch(e){}
 }
 function applyRecipe(){
@@ -616,10 +613,8 @@ function applyRecipe(){
     const r=byTitle.get(state.headers[c.orig]);
     if(r){ c.on=r.on; c.kind=r.kind||null; }
   });
-  if(Array.isArray(rec.order)){
-    const pos=t=>{const i=rec.order.indexOf(t);return i<0?rec.order.length:i;};
-    state.cols.sort((a,b)=>pos(state.headers[a.orig])-pos(state.headers[b.orig]));
-  }
+  const pos=t=>{const i=rec.cols.findIndex(c=>c.title===t);return i<0?rec.cols.length:i;};
+  state.cols.sort((a,b)=>pos(state.headers[a.orig])-pos(state.headers[b.orig]));
   const at=t=>t?state.headers.indexOf(t):-1;
   const s=at(rec.sort),su=at(rec.sum),g=at(rec.group);
   if(s>=0) state.sortCol=s;
@@ -628,6 +623,18 @@ function applyRecipe(){
   if(rec.dir==='asc'||rec.dir==='desc') state.sortDir=rec.dir;
   if(rec.dateMode==='auto'||rec.dateMode==='dmy'||rec.dateMode==='mdy') state.dateMode=rec.dateMode;
   return true;
+}
+/* forget means: no saved settings for this file, and do not save new ones for it */
+function forgetRecipe(){
+  const sig=sigOf();
+  try{ localStorage.setItem(RECIPE_KEY,JSON.stringify(recipes().filter(r=>r.sig!==sig))); }catch(e){}
+  state.recipeApplied=false;
+  state.noRemember=true;
+}
+function forgetAllRecipes(){
+  try{ localStorage.removeItem(RECIPE_KEY); }catch(e){}
+  state.recipeApplied=false;
+  state.noRemember=true;
 }
 
 function loadTable(headers,rows,label){
@@ -639,6 +646,7 @@ function loadTable(headers,rows,label){
   state.f={dateCol:-1,from:'',to:'',find:'',findCol:-1,drop:false};
   state.dateMode='auto';
   state.groupCol=-1;
+  state.noRemember=false;
   analyze();
   state.f.dateCol=state.meta.findIndex(m=>m.kind==='date');
   const firstDate=state.meta.findIndex(m=>m.kind==='date');
@@ -683,14 +691,17 @@ function renderRecipeNote(){
   const note=$('#recipeNote'), warn=$('#saveWarn');
   note.hidden=!state.recipeApplied;
   if(state.recipeApplied){
-    note.innerHTML=hidden.length
-      ? '<span><b>Remembered settings</b> from your last file hid '+hidden.length+' column'+(hidden.length===1?'':'s')
-        +': '+esc(hidden.join(', '))+'.</span><button class="ghost" type="button" id="showAllBtn">Show every column</button>'
-      : '<span><b>Remembered settings</b> from your last file were applied. Check the columns below before you save.</span>';
+    const msg=hidden.length
+      ? '<b>Remembered settings</b> hid '+hidden.length+' column'+(hidden.length===1?'':'s')+': '+esc(hidden.join(', '))+'.'
+      : '<b>Remembered settings</b> from your last file with these titles were applied.';
+    note.innerHTML='<span>'+msg+'</span>'
+      +(hidden.length?'<button class="ghost" type="button" id="showAllBtn">Show every column</button>':'')
+      +'<button class="ghost" type="button" id="forgetBtn">Forget these settings</button>';
   }
   warn.hidden=!(state.recipeApplied&&hidden.length);
   if(!warn.hidden) warn.textContent='Saving now leaves out '+hidden.length+' column'+(hidden.length===1?'':'s')
     +': '+hidden.join(', ')+'. Choose “Show every column” above if you need them.';
+  $('#forgetAllBtn').hidden=recipes().length===0;
 }
 
 /* ---------- sort / total controls ---------- */
@@ -721,6 +732,7 @@ function renderControls(){
   $('#fFrom').value=state.f.from;
   $('#fTo').value=state.f.to;
   $('#fFind').value=state.f.find;
+  if(state.sumCol<0) state.f.drop=false;
   $('#fDrop').checked=state.f.drop;
   $('#fDrop').disabled=state.sumCol<0;
   grpSel.disabled=state.sumCol<0;
@@ -734,28 +746,29 @@ function renderControls(){
 
 /* ---------- building the result ---------- */
 function visible(){ return state.cols.filter(c=>c.on); }
-/* the rows the filters keep */
-function keepRow(r){
+/* one filter test per render, not one date parse of the limits per row */
+function rowFilter(){
   const f=state.f;
-  if(f.dateCol>=0&&(f.from||f.to)){
-    const t=parseDate(r[f.dateCol],modeAt(f.dateCol));
-    if(isNaN(t)) return false;
-    if(f.from&&t<new Date(f.from+'T00:00:00').getTime()) return false;
-    if(f.to&&t>new Date(f.to+'T00:00:00').getTime()+86399999) return false;
-  }
-  if(f.find.trim()){
-    const q=f.find.trim().toLowerCase();
-    const list=f.findCol>=0?[f.findCol]:state.cols.filter(c=>c.on).map(c=>c.orig);
-    if(!list.some(i=>String(r[i]??'').toLowerCase().includes(q))) return false;
-  }
-  if(f.drop&&state.sumCol>=0){
-    const v=num(r[state.sumCol]);
-    if(isNaN(v)||v===0) return false;
-  }
-  return true;
+  const from=f.from?new Date(f.from+'T00:00:00').getTime():null;
+  const to=f.to?new Date(f.to+'T00:00:00').getTime()+86399999:null;
+  const q=f.find.trim().toLowerCase();
+  const searched=q?(f.findCol>=0?[f.findCol]:state.cols.filter(c=>c.on).map(c=>c.orig)):null;
+  const mode=f.dateCol>=0?modeAt(f.dateCol):null;
+  return r=>{
+    if(f.dateCol>=0&&(from!==null||to!==null)){
+      const t=parseDate(r[f.dateCol],mode);
+      if(isNaN(t)||(from!==null&&t<from)||(to!==null&&t>to)) return false;
+    }
+    if(searched&&!searched.some(i=>String(r[i]??'').toLowerCase().includes(q))) return false;
+    if(f.drop&&state.sumCol>=0){
+      const v=num(r[state.sumCol]);
+      if(isNaN(v)||v===0) return false;
+    }
+    return true;
+  };
 }
 function orderedRows(){
-  const rows=state.rows.filter(keepRow).map(r=>r.slice());
+  const rows=state.rows.filter(rowFilter()).map(r=>r.slice());
   const i=state.sortCol;
   const gi=state.sumCol>=0?state.groupCol:-1;
   if(i<0&&gi<0) return rows;
@@ -795,7 +808,7 @@ function subtotalRow(cols,label,sum,at){
 function matrix(){
   const cols=visible();
   const sumAt=cols.findIndex(c=>c.orig===state.sumCol);
-  const groupAt=state.groupCol>=0?cols.findIndex(c=>c.orig===state.groupCol):-1;
+  const groupAt=cols.findIndex(c=>c.orig===state.groupCol);
   let body=orderedRows().map(r=>cols.map(c=>r[c.orig]));
   if(sumAt>=0&&groupAt>=0){
     const out=[];
@@ -856,7 +869,7 @@ function render(){
   const notes=[];
   if(state.rows.length!==kept) notes.push(fmt0(state.rows.length-kept)+' of '+fmt0(state.rows.length)+' rows are hidden by the filters.');
   notes.push(body.length>PREVIEW_MAX
-    ? 'Showing the first '+previewShown(body)+' rows. All '+fmt0(kept)+' rows go into the saved file.'
+    ? 'Showing the first '+Math.min(PREVIEW_MAX,body.length)+' rows. All '+fmt0(kept)+' rows go into the saved file.'
     : 'All '+fmt0(kept)+' rows go into the saved file.');
   const sc=state.sortCol>=0?state.meta[state.sortCol]:null;
   if(sc&&kindAt(state.sortCol)==='date'&&sc.bad)
@@ -868,7 +881,6 @@ function render(){
     +(su.bad===1?'is':'are')+' not a number and left out of the total.');
   $('#previewNote').textContent=notes.join(' ');
 }
-function previewShown(body){ return Math.min(PREVIEW_MAX,body.length); }
 function fmt0(n){ return Number(n).toLocaleString(); }
 function colTitle(orig){
   const c=state.cols.find(c=>c.orig===orig);
@@ -1247,11 +1259,19 @@ $('#resetBtn').onclick=()=>{
   refresh(); saveRecipe();
 };
 $('#recipeNote').addEventListener('click',e=>{
-  if(!e.target.closest('#showAllBtn')) return;
+  const show=e.target.closest('#showAllBtn'), forget=e.target.closest('#forgetBtn');
+  if(!show&&!forget) return;
   state.cols.forEach(c=>{c.on=true;});
-  state.recipeApplied=false;
-  renderCols(); renderControls(); render(); saveRecipe();
+  if(forget) forgetRecipe(); else state.recipeApplied=false;
+  renderCols(); renderControls(); render();
+  if(show) saveRecipe();
 });
+$('#forgetAllBtn').onclick=()=>{
+  forgetAllRecipes();
+  state.cols.forEach(c=>{c.on=true;});
+  renderCols(); renderControls(); render();
+  $('#colStatus').textContent+=' · Saved settings cleared, this file will not be remembered';
+};
 $('#sortCol').onchange=e=>{state.sortCol=+e.target.value;renderControls();render();saveRecipe();};
 $('#sortDir').onchange=e=>{state.sortDir=e.target.value;render();saveRecipe();};
 $('#sumCol').onchange=e=>{state.sumCol=+e.target.value;renderControls();render();saveRecipe();};
