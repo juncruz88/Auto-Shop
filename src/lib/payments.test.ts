@@ -8,6 +8,7 @@ import {
   creditSentAway,
   editCreditHandback,
   fundingMethod,
+  jobDeletePastDaysNote,
   jobHeldMoney,
   jobPaymentTotals,
   pastDayDeleteNote,
@@ -120,6 +121,37 @@ describe('pastDayDeleteNote', () => {
     expect(pastDayDeleteNote('receipt', '2026-12-10', '2026-12-10')).toBe('');
     expect(pastDayDeleteNote('refund', '2026-12-11', '2026-12-10')).toBe('');
     expect(pastDayDeleteNote('refund', '', '2026-12-10')).toBe('');
+  });
+});
+
+describe('jobDeletePastDaysNote', () => {
+  it('names each past day a work order delete would rewrite', () => {
+    const payments = [
+      payment('p1', 'a', 100, '2026-12-07'),
+      payment('p2', 'a', 50, '2026-12-09'),
+      payment('p3', 'b', 20, '2026-12-05'),
+      payment('p4', 'a', 30, '2026-12-10'),
+    ];
+    const refunds = [move('m1', 'a', 10, { kind: 'refund', date: '2026-12-07' })];
+
+    expect(jobDeletePastDaysNote('a', payments, refunds, '2026-12-10')).toBe(
+      'This work order has records dated Mon, Dec 7 and Wed, Dec 9. Deleting it changes the Cash-up totals for those past days. ',
+    );
+  });
+
+  it('speaks of one past day in the singular', () => {
+    expect(jobDeletePastDaysNote('a', [payment('p1', 'a', 100, '2026-12-07')], [], '2026-12-10')).toBe(
+      'This work order has records dated Mon, Dec 7. Deleting it changes the Cash-up total for that past day. ',
+    );
+  });
+
+  it('says nothing for today or a later day', () => {
+    expect(
+      jobDeletePastDaysNote('a', [payment('p1', 'a', 100, '2026-12-10')], [], '2026-12-10'),
+    ).toBe('');
+    expect(
+      jobDeletePastDaysNote('a', [payment('p1', 'a', 100, '2026-12-11')], [], '2026-12-10'),
+    ).toBe('');
   });
 });
 

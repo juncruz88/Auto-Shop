@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Jobs from './Jobs';
+import { addDays, prettyDate } from '../lib/format';
 import type { CreditMove, DayClose, Payment } from '../types';
 
 const mocks = vi.hoisted(() => ({
@@ -137,6 +138,25 @@ describe('deleting a work order', () => {
     expect(warning).toContain('1 refund: ₱20.00');
     expect(warning).toContain('Cash-up');
     expect(warning).toContain('cannot be undone');
+  });
+
+  it('names each past day a delete would rewrite', () => {
+    const first = addDays(-4);
+    const second = addDays(-2);
+    mocks.state.payments = [
+      { ...receipt(100), id: 'p1', date: first },
+      { ...receipt(50), id: 'p2', date: second },
+    ];
+
+    render(<Jobs />);
+    fireEvent.click(deleteButton());
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    const question = String(confirm.mock.calls[0][0]);
+    expect(question).toContain(`records dated ${prettyDate(first)} and ${prettyDate(second)}`);
+    expect(question).toContain('Cash-up totals for those past days');
+    expect(question).toContain('Delete work order #1043?');
+    expect(mocks.dispatch).not.toHaveBeenCalled();
   });
 
   it('stops the delete when the warning is cancelled', () => {

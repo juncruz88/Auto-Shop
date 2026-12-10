@@ -9,7 +9,12 @@ import {
   today,
   vehicleName,
 } from '../lib/format';
-import { jobHeldMoney, jobPaymentTotals, type PaymentStatus } from '../lib/payments';
+import {
+  jobDeletePastDaysNote,
+  jobHeldMoney,
+  jobPaymentTotals,
+  type PaymentStatus,
+} from '../lib/payments';
 import { jobClosedDay, jobIncomingCredit } from '../lib/cashUp';
 import { Badge, Button, Empty, PageHeader } from './ui';
 import JobModal from './JobModal';
@@ -81,8 +86,11 @@ export default function Jobs() {
       return;
     }
     const held = jobHeldMoney(job.id, state.payments, state.creditMoves);
+    // Erasing a receipt dated in the past moves a Cash-up total the shop has
+    // already counted, so the question names every such day first.
+    const pastDays = jobDeletePastDaysNote(job.id, state.payments, state.creditMoves);
     const question = held.held
-      ? deleteWarning(job, held)
+      ? `${pastDays}${deleteWarning(job, held)}`
       : `Delete work order #${job.number}?`;
     if (window.confirm(question)) {
       dispatch({ type: 'job/delete', id: job.id });

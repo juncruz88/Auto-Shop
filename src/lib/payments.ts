@@ -32,6 +32,41 @@ export function pastDayDeleteNote(
   return `This ${row} is dated ${prettyDate(date)}. Deleting it changes the Cash-up total for that past day. `;
 }
 
+/** Sun, Dec 6 → "Sun, Dec 6"; two days → "Sun, Dec 6 and Mon, Dec 7". */
+function dayList(days: string[]): string {
+  const named = days.map(prettyDate);
+  if (named.length <= 1) return named[0] ?? '';
+  return `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`;
+}
+
+/**
+ * The words a work order delete puts in front of its question when the delete
+ * also erases records dated on days already behind us. Deleting the work order
+ * rewrites the Cash-up total for each of those days, so the question names
+ * them. Empty when every record is dated today or later.
+ */
+export function jobDeletePastDaysNote(
+  jobId: ID,
+  payments: Payment[],
+  creditMoves: CreditMove[] = [],
+  on = today(),
+): string {
+  const days = new Set<string>();
+  const keep = (date: string) => {
+    if (date && date < on) days.add(date);
+  };
+  payments.filter((payment) => payment.jobId === jobId).forEach((payment) => keep(payment.date));
+  creditMoves
+    .filter((move) => move.fromJobId === jobId || move.toJobId === jobId)
+    .forEach((move) => keep(move.date));
+  const list = [...days].sort();
+  if (list.length === 0) return '';
+  const names = dayList(list);
+  return list.length === 1
+    ? `This work order has records dated ${names}. Deleting it changes the Cash-up total for that past day. `
+    : `This work order has records dated ${names}. Deleting it changes the Cash-up totals for those past days. `;
+}
+
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
 /** Payments recorded against one job, newest first. */
