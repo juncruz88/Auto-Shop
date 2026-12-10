@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import JobModal from './JobModal';
+import { addDays, prettyDate } from '../lib/format';
 import type { CreditMove, Job, Payment } from '../types';
 
 const mocks = vi.hoisted(() => {
@@ -233,6 +234,27 @@ describe('JobModal tax rate', () => {
     });
     const saved = mocks.dispatch.mock.calls[0][0] as { job: Job };
     expect(saved.job.items).toHaveLength(2);
+    confirm.mockRestore();
+  });
+
+  it('asks before it deletes a receipt dated in the past', () => {
+    const past = addDays(-4);
+    mocks.state.payments = [{ ...settledPayment(108.25), date: past }];
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete payment of 108.25' }));
+
+    expect(confirm).toHaveBeenCalledTimes(1);
+    const question = String(confirm.mock.calls[0][0]);
+    expect(question).toContain('This receipt is dated');
+    expect(question).toContain(prettyDate(past));
+    expect(question).toContain('Cash-up total for that past day');
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete payment of 108.25' }));
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'payment/delete', id: 'p1' });
     confirm.mockRestore();
   });
 
