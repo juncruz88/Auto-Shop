@@ -10,8 +10,10 @@ public/downloads/
 dist-manongtom/
 artifacts/
 *.idsig
+downloads/*.signing
 # Signing keys stay out of the repo.
 *.jks
 *.keystore
 .DS_Store
 *.log
+keys-private/

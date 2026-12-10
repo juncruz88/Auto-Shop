@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { versionStatus } from '../scripts/check-download-version.mjs';
 import { annotatedTagCommit, tagsToCheck } from '../scripts/check-release-tag-annotated.mjs';
-import { latestReleaseTag } from '../scripts/release-tags.mjs';
+import { latestReleaseTag, tagAnnotation, tagObjectType } from '../scripts/release-tags.mjs';
 
 let repo;
 
@@ -46,6 +46,18 @@ describe('release tag annotation guard', () => {
 
   it('rejects a lightweight backport even when it is not the newest tag', () => {
     expect(() => annotatedTagCommit('v1.0.1', repo)).toThrow(/lightweight/);
+  });
+});
+
+describe('tag annotation reader', () => {
+  it('reads an annotated tag’s own message', () => {
+    expect(tagObjectType('v1.0.2', repo)).toBe('tag');
+    expect(tagAnnotation('v1.0.2', repo)).toBe('Ridgeline Auto Shop 1.0.2');
+  });
+
+  it('refuses a lightweight tag instead of handing back the commit message', () => {
+    expect(tagObjectType('v1.0.1', repo)).toBe('commit');
+    expect(() => tagAnnotation('v1.0.1', repo)).toThrow(/not an annotated tag/);
   });
 });
 
