@@ -26,3 +26,28 @@ export function latestReleaseTag(cwd) {
   });
   return tags[0];
 }
+
+/** What a tag ref points at: `tag` for an annotated tag, `commit` for a lightweight one. */
+export function tagObjectType(tag, cwd) {
+  return execFileSync('git', ['cat-file', '-t', `refs/tags/${tag}`], { cwd, encoding: 'utf8' }).trim();
+}
+
+/**
+ * The annotation subject of an annotated tag, which is what says which app and
+ * version a tag releases. A lightweight tag has no annotation: git answers with
+ * the commit's message instead, so it is refused rather than read.
+ */
+export function tagAnnotation(tag, cwd) {
+  const objectType = tagObjectType(tag, cwd);
+  if (objectType !== 'tag') {
+    throw new Error(
+      `${tag} is ${objectType === 'commit' ? 'a lightweight' : `a ${objectType}`} tag, not an annotated tag, ` +
+        `so it has no annotation to read. Recreate it with git tag -a ${tag} <sha> -m "Ridgeline Auto Shop ` +
+        `${tag.replace(/^v/, '')}" (or "Coopbook ${tag.replace(/^v/, '')}").`,
+    );
+  }
+  return execFileSync('git', ['for-each-ref', '--format=%(contents:subject)', `refs/tags/${tag}`], {
+    cwd,
+    encoding: 'utf8',
+  }).trim();
+}

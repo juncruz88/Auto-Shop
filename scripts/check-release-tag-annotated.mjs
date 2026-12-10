@@ -15,7 +15,7 @@
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { latestReleaseTag, releaseTagPattern } from './release-tags.mjs';
+import { latestReleaseTag, releaseTagPattern, tagObjectType } from './release-tags.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -36,7 +36,7 @@ export function annotatedTagCommit(tag, cwd) {
   if (!releaseTagPattern.test(tag)) {
     throw new Error(`Not a vMAJOR.MINOR.PATCH release tag: ${tag}`);
   }
-  const objectType = git(['cat-file', '-t', `refs/tags/${tag}`], cwd);
+  const objectType = tagObjectType(tag, cwd);
   if (objectType !== 'tag') {
     throw new Error(
       `${tag} is ${objectType === 'commit' ? 'a lightweight' : `a ${objectType}`} tag, not an annotated tag. Recreate it with git tag -a ${tag} <sha> -m "Ridgeline Auto Shop ${tag.slice(1)}" and push it.`,

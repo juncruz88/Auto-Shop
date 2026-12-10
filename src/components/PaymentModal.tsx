@@ -12,6 +12,7 @@ import {
 } from '../lib/payments';
 import { isDayClosed } from '../lib/cashUp';
 import { Button, Field, Modal } from './ui';
+import { UndoBar, useUndo } from './UndoBar';
 import CreditModal, { type CreditMode } from './CreditModal';
 
 export default function PaymentModal({ job, onClose }: { job: Job; onClose: () => void }) {
@@ -31,6 +32,7 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
   const [reference, setReference] = useState('');
   const [date, setDate] = useState(today());
   const [moving, setMoving] = useState<CreditMode | null>(null);
+  const { offer, offerUndo, clearUndo } = useUndo();
 
   const closedDay = isDayClosed(state.dayCloses, date);
 
@@ -40,6 +42,15 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
 
   function save() {
     if (!valid || closedDay) return;
+    const paidOn = date || today();
+    // A receipt dated in the past rewrites a day the shop has already counted,
+    // so it must not happen without a word.
+    if (paidOn < today()) {
+      const confirmed = window.confirm(
+        `This receipt is dated ${prettyDate(paidOn)}. Saving changes the Cash-up total for that past day. Save ${money(Math.round(parsed * 100) / 100)} anyway?`,
+      );
+      if (!confirmed) return;
+    }
     dispatch({
       type: 'payment/add',
       payment: {
@@ -48,7 +59,7 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
         amount: Math.round(parsed * 100) / 100,
         method,
         reference: reference.trim().slice(0, 60),
-        date: date || today(),
+        date: paidOn,
         createdAt: new Date().toISOString(),
       },
     });
@@ -213,6 +224,10 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
                     }
                     if (window.confirm(`Delete this ${money(payment.amount)} payment?`)) {
                       dispatch({ type: 'payment/delete', id: payment.id });
+                      offerUndo(
+                        `Receipt of ${money(payment.amount)} on #${job.number} deleted.`,
+                        () => dispatch({ type: 'payment/add', payment }),
+                      );
                     }
                   }}
                 >
@@ -264,12 +279,16 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
                             : undefined
                         }
                         onClick={() => {
-                          if (
-                            window.confirm(
-                              `Undo this ${money(move.amount)} credit move? The credit returns to this work order.`,
-                            )
-                          ) {
+                          const question =
+                            move.kind === 'refund'
+                              ? `Undo this ${money(move.amount)} refund? The credit returns to this work order, and the Cash-up total for ${prettyDate(move.date)} will change. This cannot be undone.`
+                              : `Undo this ${money(move.amount)} credit move? The credit returns to this work order.`;
+                          if (window.confirm(question)) {
                             dispatch({ type: 'credit/delete', id: move.id });
+                            offerUndo(
+                              `${move.kind === 'refund' ? 'Refund' : 'Credit move'} of ${money(move.amount)} undone.`,
+                              () => dispatch({ type: 'credit/move', move }),
+                            );
                           }
                         }}
                       >
@@ -287,6 +306,15 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
       {moving ? (
         <CreditModal job={job} mode={moving} onClose={() => setMoving(null)} />
       ) : null}
+
+      <UndoBar
+        offer={offer}
+        onUndo={() => {
+          offer?.run();
+          clearUndo();
+        }}
+        onDismiss={clearUndo}
+      />
     </>
   );
 }

@@ -9,11 +9,35 @@ import {
   varianceLabel,
   varianceTone,
 } from '../lib/cashUp';
+import {
+  OFF_DEVICE_DUE_DAYS,
+  offDeviceHealth,
+  readLastOffDeviceSave,
+} from '../lib/backupHealth';
+import type { MoneyLogEntry } from '../types';
 import { Badge, Button, Empty, Field, PageHeader, Stat, TypedConfirm } from './ui';
 
 function closedAtLabel(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+function logTime(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+/**
+ * How a money change reads on the day's list. A receipt adds money, a refund
+ * takes it out, and a delete or an undo shows it the other way.
+ */
+function logAmount(entry: MoneyLogEntry, money: (value: number) => string): string | null {
+  if (entry.kind === 'day-reopened') return null;
+  if (entry.kind === 'day-closed') return `Counted ${money(entry.amount)}`;
+  if (entry.kind === 'receipt') return `+${money(entry.amount)}`;
+  return `-${money(entry.amount)}`;
 }
 
 export default function CashUp() {
@@ -24,6 +48,7 @@ export default function CashUp() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [reopening, setReopening] = useState(false);
+  const [reopenReason, setReopenReason] = useState('');
 
   const expected = expectedForDay(state.payments, date, state.creditMoves);
   const closed = dayCloseOn(state.dayCloses, date);
@@ -34,6 +59,7 @@ export default function CashUp() {
     (a, b) => b.date.localeCompare(a.date) || b.closedAt.localeCompare(a.closedAt),
   );
   const closedDayCount = new Set(state.dayCloses.map((entry) => entry.date)).size;
+  const logEntries = (state.moneyLog ?? []).filter((entry) => entry.date === date).slice(0, 20);
 
   const countedValue = counted.trim() === '' ? Number.NaN : Number(counted);
   const countedValid = Number.isFinite(countedValue) && countedValue >= 0;
@@ -49,6 +75,20 @@ export default function CashUp() {
     setNotice('');
   }
 
+  /**
+   * A locked day is the shop's own record, so the lock also asks whether the
+   * records have left the phone. A lost phone then cannot take the day with it.
+   */
+  function confirmBackup(): boolean {
+    const health = offDeviceHealth(readLastOffDeviceSave());
+    if (health.state === 'ok') return true;
+    const question =
+      health.state === 'never'
+        ? `No copy of the shop records has been saved off this phone yet. Lock ${prettyDate(date)} anyway?`
+        : `No copy of the shop records has been saved off this phone in the last ${OFF_DEVICE_DUE_DAYS} days. Lock ${prettyDate(date)} anyway?`;
+    return window.confirm(question);
+  }
+
   function lockDay() {
     setError('');
     if (!countedValid) {
@@ -59,6 +99,7 @@ export default function CashUp() {
       setError('Add a note explaining the difference before closing the day.');
       return;
     }
+    if (!confirmBackup()) return;
     dispatch({
       type: 'day/close',
       close: buildDayClose({
@@ -149,11 +190,15 @@ export default function CashUp() {
               ) : (
                 <p className="muted">The drawer matched. No difference was recorded.</p>
               )}
+              {closed.reopenReason ? (
+                <p className="cash-note">Reopened: {closed.reopenReason}</p>
+              ) : null}
               {earlierCounts.map((entry) => (
                 <p className="muted" key={entry.id}>
                   Earlier count: {money(entry.countedCash)} counted,{' '}
                   {varianceLabel(entry.variance, money).toLowerCase()}, reopened{' '}
-                  {closedAtLabel(entry.reopenedAt!)}.
+                  {closedAtLabel(entry.reopenedAt!)}
+                  {entry.reopenReason ? ` — ${entry.reopenReason}` : ''}.
                 </p>
               ))}
               <p className="muted">
@@ -291,6 +336,41 @@ export default function CashUp() {
 
       <section className="card">
         <div className="card-head">
+          <h2>Money changes on {prettyDate(date)}</h2>
+          <span className="muted">{plural(logEntries.length, 'change')}</span>
+        </div>
+        {logEntries.length === 0 ? (
+          <Empty
+            title="No money changes recorded for this day yet"
+            text="Each receipt, refund, credit move and day close is listed here as it happens."
+          />
+        ) : (
+          <ul className="rows">
+            {logEntries.map((entry) => {
+              const amount = logAmount(entry, money);
+              return (
+                <li key={entry.id} className="row">
+                  <div className="row-main">
+                    <span className="row-title">{entry.detail}</span>
+                    <span className="row-sub">
+                      {logTime(entry.at)}
+                      {entry.jobNumber ? ` · #${entry.jobNumber}` : ''}
+                    </span>
+                  </div>
+                  {amount ? (
+                    <div className="row-side">
+                      <span className="amount">{amount}</span>
+                    </div>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="card-head">
           <h2>Closed days</h2>
           <span className="muted">{plural(closedDayCount, 'day')}</span>
         </div>
@@ -311,7 +391,9 @@ export default function CashUp() {
                   <span className="row-main">
                     <span className="row-title">{prettyDate(entry.date)}</span>
                     <span className="row-sub">
-                      {entry.reopenedAt ? 'Reopened · ' : ''}
+                      {entry.reopenedAt
+                        ? `Reopened${entry.reopenReason ? ` · ${entry.reopenReason}` : ''} · `
+                        : ''}
                       {entry.note || 'No difference noted'}
                     </span>
                   </span>
@@ -336,10 +418,13 @@ export default function CashUp() {
           confirmLabel="Reopen day"
           onClose={() => setReopening(false)}
           onConfirm={() => {
-            dispatch({ type: 'day/reopen', date: closed.date });
+            const reason = reopenReason.trim();
+            if (!reason) return 'Say why you are reopening this day.';
+            dispatch({ type: 'day/reopen', date: closed.date, reason });
             setNotice(`${prettyDate(closed.date)} is open again. Take a fresh count before locking it.`);
             setCounted('');
             setNote('');
+            setReopenReason('');
             return null;
           }}
         >
@@ -347,6 +432,18 @@ export default function CashUp() {
             The counted cash and variance stay on record as they were taken. Lock the day again
             once you have recounted.
           </p>
+          <Field
+            label="Why are you reopening this day?"
+            hint="Required — the reason stays on the day's record."
+          >
+            <textarea
+              rows={2}
+              value={reopenReason}
+              onChange={(event) => setReopenReason(event.target.value)}
+              placeholder="e.g. A bank deposit was counted on the wrong day"
+              maxLength={200}
+            />
+          </Field>
         </TypedConfirm>
       ) : null}
     </div>

@@ -2,11 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { CreditMove, Job, Payment } from '../types';
 import {
   collectionDays,
+  collectionsBetween,
   collectionsOn,
+  creditHeld,
   creditSentAway,
+  editCreditHandback,
+  fundingMethod,
+  jobHeldMoney,
   jobPaymentTotals,
   paymentDeleteShortfall,
-  requoteCredit,
+  refundNeedsReference,
 } from './payments';
 
 const job = (id: string, price: number, number = 1000): Job => ({
@@ -47,6 +52,80 @@ const move = (
   date: '2026-01-03',
   createdAt: '2026-01-03T00:00:00.000Z',
   ...extra,
+});
+
+describe('creditHeld', () => {
+  it('adds the credit left on every open work order', () => {
+    const jobs = [job('a', 100, 1044), job('b', 200, 1041)];
+    const payments = [payment('p1', 'a', 130), payment('p2', 'b', 250)];
+
+    expect(creditHeld(jobs, payments, 0)).toEqual({ total: 80, count: 2 });
+  });
+
+  it('leaves out estimates and work orders with no credit', () => {
+    const jobs = [
+      { ...job('a', 100), status: 'estimate' as const },
+      job('b', 200, 1041),
+      job('c', 50, 1040),
+    ];
+    const payments = [payment('p1', 'a', 150), payment('p2', 'b', 200)];
+
+    expect(creditHeld(jobs, payments, 0)).toEqual({ total: 0, count: 0 });
+  });
+
+  it('counts credit the job sent away as no longer held', () => {
+    const jobs = [job('a', 100, 1044), job('b', 200, 1041)];
+    const payments = [payment('p1', 'a', 160)];
+    const moves = [move('m1', 'a', 40, { toJobId: 'b' })];
+
+    expect(creditHeld(jobs, payments, 0, moves)).toEqual({ total: 20, count: 1 });
+  });
+});
+
+describe('collectionsBetween', () => {
+  const payments = [
+    payment('p1', 'a', 100, '2026-02-01'),
+    payment('p2', 'a', 50, '2026-02-07'),
+    payment('p3', 'a', 70, '2026-02-08'),
+  ];
+  const refunds = [move('m1', 'a', 20, { kind: 'refund', method: 'cash', date: '2026-02-05' })];
+
+  it('totals receipts and refunds inside the range, both ends included', () => {
+    const totals = collectionsBetween(payments, '2026-02-01', '2026-02-07', refunds);
+
+    expect(totals).toMatchObject({ receiptCount: 2, refundCount: 1, receipts: 150, refunds: 20, net: 130 });
+    expect(totals.byMethod[0]).toMatchObject({ id: 'cash', receipts: 150, refunds: 20, net: 130 });
+  });
+
+  it('leaves out days outside the range', () => {
+    const totals = collectionsBetween(payments, '2026-02-01', '2026-02-07', refunds);
+
+    expect(totals.receiptCount).toBe(2);
+    expect(totals.receipts).toBe(150);
+  });
+});
+
+describe('refundNeedsReference', () => {
+  it('asks for a reference only from the large refund limit up', () => {
+    expect(refundNeedsReference(999.99)).toBe(false);
+    expect(refundNeedsReference(1000)).toBe(true);
+    expect(refundNeedsReference(Number.NaN)).toBe(false);
+  });
+});
+
+describe('fundingMethod', () => {
+  it('names the method of the newest receipt on the work order', () => {
+    const payments = [
+      { ...payment('p1', 'a', 50, '2026-01-02'), method: 'cash' as const },
+      { ...payment('p2', 'a', 50, '2026-01-05'), method: 'gcash' as const },
+    ];
+
+    expect(fundingMethod(payments, 'a')).toBe('gcash');
+  });
+
+  it('falls back to cash when the work order took no money', () => {
+    expect(fundingMethod([], 'a')).toBe('cash');
+  });
 });
 
 describe('jobPaymentTotals', () => {
@@ -178,7 +257,7 @@ describe('paymentDeleteShortfall', () => {
   });
 });
 
-describe('requoteCredit', () => {
+describe('editCreditHandback', () => {
   const written = { ...job('a', 100), taxRate: 0.0825 };
   const payments = [payment('p1', 'a', 120)];
   const refund = move('m1', 'a', 11.75, { kind: 'refund', method: 'cash' });
@@ -194,16 +273,106 @@ describe('requoteCredit', () => {
 
     const requoted = { ...written, taxRate: 0.05 };
 
-    expect(requoteCredit(written, requoted, payments, 0, [refund])).toBe(3.25);
+    expect(editCreditHandback(written, requoted, payments, 0, [refund])).toBe(3.25);
     expect(jobPaymentTotals(requoted, payments, 0, [refund]).credit).toBe(3.25);
   });
 
-  it('allows a re-quote when no credit has moved off the job', () => {
-    expect(requoteCredit(written, { ...written, taxRate: 0.05 }, payments, 0)).toBe(0);
+  it('holds back the credit a cheaper line would hand back after a refund', () => {
+    const cheaper = {
+      ...written,
+      items: [{ ...written.items[0], unitPrice: 50 }],
+    };
+
+    expect(jobPaymentTotals(cheaper, payments, 0, [refund])).toMatchObject({
+      total: 54.13,
+      paid: 108.25,
+      credit: 54.12,
+      status: 'paid',
+    });
+    expect(editCreditHandback(written, cheaper, payments, 0, [refund])).toBe(54.12);
+  });
+
+  it('holds back the credit a cheaper line would hand back after a transfer', () => {
+    const transfer = move('m1', 'a', 11.75, { toJobId: 'b' });
+    const cheaper = {
+      ...written,
+      items: [{ ...written.items[0], unitPrice: 80 }],
+    };
+
+    expect(editCreditHandback(written, cheaper, payments, 0, [transfer])).toBe(21.65);
+  });
+
+  it('allows a line edit that raises the total past what already moved', () => {
+    const dearer = {
+      ...written,
+      items: [{ ...written.items[0], unitPrice: 150 }],
+    };
+
+    expect(editCreditHandback(written, dearer, payments, 0, [refund])).toBe(0);
+  });
+
+  it('allows an edit when no credit has moved off the job', () => {
+    expect(editCreditHandback(written, { ...written, taxRate: 0.05 }, payments, 0)).toBe(0);
   });
 
   it('allows a re-quote that raises the total past what already moved', () => {
-    expect(requoteCredit(written, { ...written, taxRate: 0.1 }, payments, 0, [refund])).toBe(0);
+    expect(editCreditHandback(written, { ...written, taxRate: 0.1 }, payments, 0, [refund])).toBe(
+      0,
+    );
+  });
+
+  it('counts only the new credit when the job already carried credit', () => {
+    const paid = { ...job('a', 100), taxRate: 0 };
+    const receipts = [payment('p1', 'a', 300)];
+    const refunded = move('m1', 'a', 50, { kind: 'refund', method: 'cash' });
+    const cheaper = { ...paid, items: [{ ...paid.items[0], unitPrice: 90 }] };
+
+    expect(jobPaymentTotals(paid, receipts, 0, [refunded]).credit).toBe(150);
+    expect(editCreditHandback(paid, cheaper, receipts, 0, [refunded])).toBe(10);
+    expect(editCreditHandback(paid, { ...paid, notes: 'Edited' }, receipts, 0, [refunded])).toBe(
+      0,
+    );
+  });
+});
+
+describe('jobHeldMoney', () => {
+  it('names the receipts and refunds a delete would erase', () => {
+    const held = jobHeldMoney(
+      'a',
+      [payment('p1', 'a', 120), payment('p2', 'a', 60.5, '2026-01-04'), payment('p3', 'b', 50)],
+      [move('m1', 'a', 20, { kind: 'refund', method: 'cash' })],
+    );
+
+    expect(held).toEqual({
+      receipts: 180.5,
+      receiptCount: 2,
+      refunds: 20,
+      refundCount: 1,
+      transfers: 0,
+      transferCount: 0,
+      held: true,
+    });
+  });
+
+  it('counts credit moved to or from the job in both directions', () => {
+    const held = jobHeldMoney('a', [], [
+      move('m1', 'a', 30, { toJobId: 'b' }),
+      move('m2', 'b', 10, { toJobId: 'a' }),
+    ]);
+
+    expect(held).toMatchObject({ transfers: 40, transferCount: 2, held: true });
+  });
+
+  it('reports no money on a work order with no records', () => {
+    expect(jobHeldMoney('a', [payment('p1', 'b', 50)], [])).toEqual({
+      receipts: 0,
+      receiptCount: 0,
+      refunds: 0,
+      refundCount: 0,
+      transfers: 0,
+      transferCount: 0,
+      held: false,
+    });
   });
 });
 

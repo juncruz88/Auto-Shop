@@ -9,6 +9,7 @@ import type {
   Job,
   JobStatus,
   LineItem,
+  MoneyLogEntry,
   Payment,
   PaymentMethod,
   ShopSettings,
@@ -559,6 +560,9 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
       creditMoves: moves.items,
       dayCloses: dayCloses.items,
       appointments: appointments.items,
+      moneyLog: moneyLogFrom(
+        Array.isArray(candidate.moneyLog) ? (candidate.moneyLog as unknown[]) : [],
+      ),
       settings: settingsFrom(candidate.settings, fallback),
       taxRate,
       nextJobNumber: Math.max(
@@ -567,6 +571,43 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
       ),
     },
   };
+}
+
+const MONEY_LOG_KINDS: readonly MoneyLogEntry['kind'][] = [
+  'receipt',
+  'refund',
+  'transfer',
+  'receipt-deleted',
+  'move-undone',
+  'job-deleted',
+  'day-closed',
+  'day-reopened',
+];
+
+/** Keeps the money changes a backup carries, newest first, skips broken rows. */
+function moneyLogFrom(input: unknown[]): MoneyLogEntry[] {
+  const items: MoneyLogEntry[] = [];
+  for (const value of input) {
+    if (!isObject(value)) continue;
+    const kind = (MONEY_LOG_KINDS as readonly string[]).includes(String(value.kind))
+      ? (value.kind as MoneyLogEntry['kind'])
+      : null;
+    const date = dateOr(value.date, '');
+    const at = cleanText(value.at, 40);
+    if (!kind || !date || Number.isNaN(Date.parse(at))) continue;
+    const jobNumber = wholeNumber(value.jobNumber, 0, 0, 999_999_999);
+    items.push({
+      id: cleanText(value.id, 64) || uid(),
+      at,
+      kind,
+      date,
+      amount: wholeNumber(value.amount, 0, 0, MAX_PRICE),
+      jobId: cleanText(value.jobId, 64) || undefined,
+      jobNumber: jobNumber || undefined,
+      detail: cleanText(value.detail, 120),
+    });
+  }
+  return items.slice(0, 400);
 }
 
 interface SaveHandle {

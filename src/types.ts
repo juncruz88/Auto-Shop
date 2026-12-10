@@ -142,6 +142,34 @@ export interface DayClose {
   closedAt: string;
   /** Set when the day was reopened. The count stays on record as it was taken. */
   reopenedAt?: string;
+  /** Why the day was reopened, in the user's words. */
+  reopenReason?: string;
+}
+
+/**
+ * One change to the shop's money records, kept so the shop can explain later
+ * why a day's total or a work order's balance changed.
+ */
+export interface MoneyLogEntry {
+  id: ID;
+  /** When the change was saved, as an ISO timestamp. */
+  at: string;
+  kind:
+    | 'receipt'
+    | 'refund'
+    | 'transfer'
+    | 'receipt-deleted'
+    | 'move-undone'
+    | 'job-deleted'
+    | 'day-closed'
+    | 'day-reopened';
+  /** Trading day the change belongs to, `YYYY-MM-DD`. */
+  date: string;
+  amount: number;
+  jobId?: ID;
+  jobNumber?: number;
+  /** A short plain phrase for the row, e.g. `Cash receipt`. */
+  detail: string;
 }
 
 export interface AppState {
@@ -156,4 +184,6 @@ export interface AppState {
   settings: ShopSettings;
   nextJobNumber: number;
   taxRate: number;
+  /** Money changes, newest first. Older backups have no log. */
+  moneyLog?: MoneyLogEntry[];
 }
