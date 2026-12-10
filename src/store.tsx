@@ -458,7 +458,7 @@ interface ShopContextValue {
 const ShopContext = createContext<ShopContextValue | null>(null);
 
 export function ShopProvider({ children }: { children: ReactNode }) {
-  const initial = useRef<LoadedShopState>();
+  const initial = useRef<LoadedShopState | null>(null);
   if (!initial.current) initial.current = initialState();
   const initialLoad = initial.current!;
   const [state, dispatch] = useReducer(reducer, initialLoad.state);
