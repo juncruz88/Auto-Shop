@@ -27,8 +27,8 @@ import type {
 } from './types';
 import { seedState } from './seed';
 import { formatMoney } from './lib/format';
-import { editCreditHandback, jobPaymentTotals, paymentDeleteShortfall } from './lib/payments';
-import { dayCloseOn, isDayClosed, jobClosedDay } from './lib/cashUp';
+import { editCreditHandback, paymentDeleteShortfall } from './lib/payments';
+import { creditMoveBlock, dayCloseOn, isDayClosed, jobClosedDay } from './lib/cashUp';
 import {
   AUTO_BACKUP_INTERVAL_MS,
   ensureLocalBackup,
@@ -229,24 +229,19 @@ export function reducer(state: AppState, action: Action): AppState {
     }
 
     case 'credit/move': {
-      const move = action.move;
-      if (closedDay(move.date)) return state;
-      const fromJob = state.jobs.find((job) => job.id === move.fromJobId);
-      const amount = Math.round(move.amount * 100) / 100;
-      if (!fromJob || !Number.isFinite(amount) || amount <= 0) return state;
-      if (move.kind !== 'transfer' && move.kind !== 'refund') return state;
-      if (move.kind === 'transfer') {
-        const toJob = state.jobs.find((job) => job.id === move.toJobId);
-        if (!toJob || toJob.id === fromJob.id) return state;
-      }
-      const { credit } = jobPaymentTotals(
-        fromJob,
-        state.payments,
-        state.taxRate,
-        state.creditMoves,
-      );
-      if (amount > credit + 0.004) return state;
-      return { ...state, creditMoves: [{ ...move, amount }, ...state.creditMoves] };
+      // One shared rule, so the credit modal shows the same reason this guard
+      // would refuse the move for.
+      const block = creditMoveBlock({
+        move: action.move,
+        jobs: state.jobs,
+        payments: state.payments,
+        taxRate: state.taxRate,
+        creditMoves: state.creditMoves,
+        closes: state.dayCloses,
+      });
+      if (block) return state;
+      const amount = Math.round(action.move.amount * 100) / 100;
+      return { ...state, creditMoves: [{ ...action.move, amount }, ...state.creditMoves] };
     }
 
     case 'credit/delete': {
