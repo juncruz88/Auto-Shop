@@ -528,13 +528,13 @@ function openXlsx(buf){
       const cut=path.lastIndexOf('/')+1;
       const rels=zip.text(path.slice(0,cut)+'_rels/'+path.slice(cut)+'.rels')||'';
       return {rows,
-        comments:/\/(comments|threadedComment)"/.test(rels)||(/<legacyDrawing\b/.test(xml)&&/\/vmlDrawing"/.test(rels)),
-        drawings:/\/drawing"/.test(rels)||/<drawing\b/.test(xml),
+        comments:/\/(comments|threadedComment)"/.test(rels),
+        drawings:/<drawing\b/.test(xml),
         links:/<hyperlinks[\s>]/.test(xml),
         rules:/<dataValidations?[\s>]/.test(xml),
         formats:/<conditionalFormatting[\s>]/.test(xml),
         merges:/<mergeCells[\s>]/.test(xml),
-        tables:/\/table"/.test(rels)};
+        tables:/<tableParts[\s>]/.test(xml)};
     }
   };
 }
@@ -1079,20 +1079,21 @@ function renderSaveInfo(){
       :'This file has one sheet.';
     t+=' The cleaned sheet keeps its place.';
     if(fb.formulas) t+=' Its formulas become the values you see.';
-    t+=' Colours and borders inside the cleaned sheet are not copied; the other sheets keep theirs.';
   }else{
     t='Only the cleaned table goes into the new file.';
     if(fb&&fb.formulas) t+=' Formulas are replaced by the values shown here.';
-    if(fb) t+=' Colours, borders and other formats are not copied.';
   }
-  if(fb&&fb.comments) t+=' Its comments are not copied.';
-  if(fb&&fb.drawings) t+=' Its pictures and drawings are not copied.';
-  if(fb&&fb.links) t+=' Its hyperlinks are not copied.';
-  if(fb&&fb.rules) t+=' Its data validation is not copied.';
-  if(fb&&fb.formats) t+=' Its conditional formatting is not copied.';
-  if(fb&&fb.merges) t+=' Its merged cells are not copied.';
-  if(fb&&fb.tables) t+=' Its Excel table is not copied.';
-  el.textContent=t;
+  const lost=['colours, borders and other formats'];
+  if(fb){
+    if(fb.comments) lost.push('comments');
+    if(fb.drawings) lost.push('pictures and drawings');
+    if(fb.links) lost.push('hyperlinks');
+    if(fb.rules) lost.push('data validation');
+    if(fb.formats) lost.push('conditional formatting');
+    if(fb.merges) lost.push('merged cells');
+    if(fb.tables) lost.push('Excel table');
+  }
+  el.textContent=t+' Not copied from the cleaned sheet: '+lost.join('; ')+'.';
 }
 
 /* ---------- saving ---------- */
@@ -1490,8 +1491,7 @@ function openSheet(i){
     const {rows,comments,drawings,links,rules,formats,merges,tables}=book.read(i);
     state.fromBook={sheets:book.sheetNames.length,formulas:!!(book.extra&&book.extra.formulas),
       path:book.paths&&book.paths[i],origName:book.sheetNames[i]||'',names:book.sheetNames.slice(),
-      comments:!!comments,drawings:!!drawings,links:!!links,rules:!!rules,formats:!!formats,
-      merges:!!merges,tables:!!tables};
+      comments,drawings,links,rules,formats,merges,tables};
     state.sheetName=book.sheetNames[i]||'';
     state.addBase=null; state.addBook=null;
     $('#addSheetWrap').hidden=true;
