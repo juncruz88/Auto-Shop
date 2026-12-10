@@ -1,6 +1,6 @@
-import type { CreditMove, DayClose, ID, Payment } from '../types';
+import type { CreditMove, DayClose, ID, Job, Payment } from '../types';
 import { uid } from './format';
-import { collectionsOn } from './payments';
+import { collectionsOn, jobPaymentTotals } from './payments';
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
@@ -96,6 +96,97 @@ export function buildDayClose({
     note: note.trim().slice(0, 300),
     closedAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Why a credit move cannot be saved. The reducer and the credit modal both ask
+ * this, so the refusal and the reason shown to the user cannot disagree.
+ */
+export type CreditMoveBlock =
+  | { reason: 'closed-day'; date: string }
+  | { reason: 'unknown-job' }
+  | { reason: 'bad-amount' }
+  | { reason: 'bad-kind' }
+  | { reason: 'unknown-target' }
+  | { reason: 'same-job' }
+  | { reason: 'over-credit'; available: number };
+
+/**
+ * The first reason a credit move cannot be saved, or null when it can go
+ * ahead. The checks run in the same order the reducer needs them, so a move
+ * that passes here is accepted there.
+ */
+export function creditMoveBlock({
+  move,
+  jobs,
+  payments,
+  taxRate,
+  creditMoves = [],
+  closes = [],
+}: {
+  move: CreditMove;
+  jobs: Job[];
+  payments: Payment[];
+  taxRate: number;
+  creditMoves?: CreditMove[];
+  closes?: DayClose[];
+}): CreditMoveBlock | null {
+  if (isDayClosed(closes, move.date)) return { reason: 'closed-day', date: move.date };
+  const fromJob = jobs.find((job) => job.id === move.fromJobId);
+  if (!fromJob) return { reason: 'unknown-job' };
+  const amount = round2(move.amount);
+  if (!Number.isFinite(move.amount) || amount <= 0) return { reason: 'bad-amount' };
+  if (move.kind !== 'transfer' && move.kind !== 'refund') return { reason: 'bad-kind' };
+  if (move.kind === 'transfer') {
+    const toJob = jobs.find((job) => job.id === move.toJobId);
+    if (!toJob) return { reason: 'unknown-target' };
+    if (toJob.id === fromJob.id) return { reason: 'same-job' };
+  }
+  const { credit } = jobPaymentTotals(fromJob, payments, taxRate, creditMoves);
+  if (amount > credit + 0.004) return { reason: 'over-credit', available: round2(credit) };
+  return null;
+}
+
+/** The reason a blocked credit move is shown to the user, in plain words. */
+export function creditMoveMessage(
+  block: CreditMoveBlock,
+  money: (value: number) => string,
+): string {
+  switch (block.reason) {
+    case 'closed-day':
+      return `Cash-up is already closed for ${block.date}. Reopen that day, or pick an open date.`;
+    case 'unknown-job':
+      return 'This work order no longer exists, so the credit cannot move.';
+    case 'bad-amount':
+      return 'Enter an amount above 0.';
+    case 'bad-kind':
+      return 'This credit type cannot be saved.';
+    case 'unknown-target':
+      return 'Pick another work order that still has a balance.';
+    case 'same-job':
+      return 'Credit cannot move to the same work order.';
+    case 'over-credit':
+      return `Only ${money(block.available)} of credit is available.`;
+  }
+}
+
+/**
+ * Credit moved onto this work order from another one. Deleting the work order
+ * would erase that move too, so the other job's balance would change with it.
+ * Returns the move and the job that sent it, or null when there is none.
+ */
+export function jobIncomingCredit(
+  jobId: ID,
+  creditMoves: CreditMove[],
+  jobs: Job[],
+): { move: CreditMove; fromJobNumber: number } | null {
+  const move = creditMoves.find(
+    (entry) => entry.kind === 'transfer' && entry.toJobId === jobId,
+  );
+  if (!move) return null;
+  const fromJob = jobs.find((job) => job.id === move.fromJobId);
+  if (!fromJob) return null;
+  return { move, fromJobNumber: fromJob.number };
 }
 
 /**

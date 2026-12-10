@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { CreditMove, DayClose, Payment } from '../types';
+import type { CreditMove, DayClose, Job, Payment } from '../types';
 import {
   buildDayClose,
   cashVariance,
+  creditMoveBlock,
+  creditMoveMessage,
   dayCloseOn,
   expectedForDay,
   isDayClosed,
@@ -49,6 +51,47 @@ const close = (date: string, countedCash: number, expectedCash: number): DayClos
   variance: cashVariance(countedCash, expectedCash),
   note: '',
   closedAt: `${date}T20:00:00.000Z`,
+});
+
+describe('creditMoveBlock', () => {
+  const job: Job = {
+    id: 'job-1',
+    number: 1043,
+    customerId: 'cust-1',
+    vehicleId: 'veh-1',
+    status: 'completed',
+    technician: '',
+    promisedAt: '2026-02-03',
+    mileageIn: 0,
+    notes: '',
+    createdAt: '2026-02-03T08:00:00.000Z',
+    items: [{ id: 'line-1', kind: 'labor', description: 'Brake job', qty: 1, unitPrice: 100 }],
+  };
+  const paid = [payment('p1', 150, 'cash')];
+  const ask = (move: CreditMove, closes: DayClose[] = []) =>
+    creditMoveBlock({ move, jobs: [job], payments: paid, taxRate: 0, closes });
+
+  it('allows a refund that fits an open day', () => {
+    expect(ask(refund(50, 'cash'))).toBeNull();
+  });
+
+  it('blocks a refund dated inside a closed day', () => {
+    const block = ask(refund(50, 'cash'), [close('2026-02-03', 150, 150)]);
+
+    expect(block).toEqual({ reason: 'closed-day', date: '2026-02-03' });
+    expect(creditMoveMessage(block!, (value) => `₱${value.toFixed(2)}`)).toContain(
+      'Cash-up is already closed for 2026-02-03',
+    );
+  });
+
+  it('blocks a refund above the credit the job holds', () => {
+    const block = ask(refund(80, 'cash'));
+
+    expect(block).toEqual({ reason: 'over-credit', available: 50 });
+    expect(creditMoveMessage(block!, (value) => `₱${value.toFixed(2)}`)).toBe(
+      'Only ₱50.00 of credit is available.',
+    );
+  });
 });
 
 describe('expectedForDay', () => {

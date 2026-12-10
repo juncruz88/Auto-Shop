@@ -69,21 +69,148 @@ export function creditSentAway(creditMoves: CreditMove[], jobId: ID): number {
   );
 }
 
+export interface JobHeldMoney {
+  receipts: number;
+  receiptCount: number;
+  refunds: number;
+  refundCount: number;
+  transfers: number;
+  transferCount: number;
+  /** True when deleting the work order erases money records. */
+  held: boolean;
+}
+
 /**
- * Credit a re-quote would hand back on a job that already sent money away.
- * The receipts that funded that move were taken against the old total, so a
- * lower total must not make the same money refundable a second time. Zero means
- * the rate change is safe to save.
+ * Money a work order still holds. Deleting the work order erases its receipts,
+ * its refunds and any credit moved to or from it, so Cash-up then shows a
+ * different total for the days involved. The caller names these amounts in the
+ * warning before the delete. All zero and `held: false` means no money is lost.
  */
-export function requoteCredit(
+export function jobHeldMoney(
+  jobId: ID,
+  payments: Payment[],
+  creditMoves: CreditMove[] = [],
+): JobHeldMoney {
+  const receipts = payments.filter((payment) => payment.jobId === jobId);
+  const refunds = creditMoves.filter(
+    (move) => move.fromJobId === jobId && move.kind === 'refund',
+  );
+  const transfers = creditMoves.filter(
+    (move) =>
+      move.kind === 'transfer' && (move.fromJobId === jobId || move.toJobId === jobId),
+  );
+  const sum = (entries: { amount: number }[]) =>
+    round2(entries.reduce((total, entry) => total + entry.amount, 0));
+  return {
+    receipts: sum(receipts),
+    receiptCount: receipts.length,
+    refunds: sum(refunds),
+    refundCount: refunds.length,
+    transfers: sum(transfers),
+    transferCount: transfers.length,
+    held: receipts.length > 0 || refunds.length > 0 || transfers.length > 0,
+  };
+}
+
+/**
+ * Credit the shop owes customers on open work orders. Cash-up counts cash
+ * only, so this total is the shop's own debt and must be visible on its own.
+ */
+export function creditHeld(
+  jobs: Job[],
+  payments: Payment[],
+  taxRate: number,
+  creditMoves: CreditMove[] = [],
+): { total: number; count: number } {
+  let total = 0;
+  let count = 0;
+  jobs
+    .filter((job) => job.status !== 'estimate')
+    .forEach((job) => {
+      const { credit } = jobPaymentTotals(job, payments, taxRate, creditMoves);
+      if (credit > 0.004) {
+        total += credit;
+        count += 1;
+      }
+    });
+  return { total: round2(total), count };
+}
+
+/** Receipts and refunds between two trading days, both ends included. */
+export function collectionsBetween(
+  payments: Payment[],
+  from: string,
+  to: string,
+  creditMoves: CreditMove[] = [],
+) {
+  const inside = (date: string) => date >= from && date <= to;
+  const receipts = payments.filter((payment) => inside(payment.date));
+  const refunds = creditMoves.filter((move) => move.kind === 'refund' && inside(move.date));
+  const byMethod = PAYMENT_METHODS.map((method) => {
+    const taken = receipts.filter((payment) => payment.method === method.id);
+    const paidOut = refunds.filter((move) => (move.method ?? 'cash') === method.id);
+    const receiptTotal = round2(taken.reduce((sum, payment) => sum + payment.amount, 0));
+    const refundTotal = round2(paidOut.reduce((sum, move) => sum + move.amount, 0));
+    return {
+      ...method,
+      count: taken.length,
+      refundCount: paidOut.length,
+      receipts: receiptTotal,
+      refunds: refundTotal,
+      net: round2(receiptTotal - refundTotal),
+    };
+  });
+  const receiptTotal = round2(receipts.reduce((sum, payment) => sum + payment.amount, 0));
+  const refundTotal = round2(refunds.reduce((sum, move) => sum + move.amount, 0));
+  return {
+    from,
+    to,
+    receiptCount: receipts.length,
+    refundCount: refunds.length,
+    receipts: receiptTotal,
+    refunds: refundTotal,
+    net: round2(receiptTotal - refundTotal),
+    byMethod,
+  };
+}
+
+/** A refund this large must carry a reference, so the payout can be checked. */
+export const LARGE_REFUND = 1000;
+
+export function refundNeedsReference(amount: number): boolean {
+  return Number.isFinite(amount) && amount >= LARGE_REFUND - 0.004;
+}
+
+/**
+ * The method the job's money came in by. A refund should go back the same way
+ * by default, so cash is not paid out for a card or bank receipt.
+ */
+export function fundingMethod(payments: Payment[], jobId: ID): PaymentMethod {
+  const newest = paymentsForJob(payments, jobId)[0];
+  return newest?.method ?? 'cash';
+}
+
+/**
+ * Credit an edit would hand back on a job that already sent money away.
+ * The receipts that funded that move were taken against the old total, so a
+ * lower total must not make the same money refundable a second time. A cheaper
+ * line drops the total the same way a lower rate does, so both are measured the
+ * same way. Credit the job already carried is the baseline and is not counted
+ * twice, so unrelated edits on a job that has credit still save. Zero means the
+ * edit is safe to save.
+ */
+export function editCreditHandback(
   written: Job,
-  requoted: Job,
+  edited: Job,
   payments: Payment[],
   taxRate: number,
   creditMoves: CreditMove[] = [],
 ): number {
   if (creditSentAway(creditMoves, written.id) <= 0) return 0;
-  return jobPaymentTotals(requoted, payments, taxRate, creditMoves).credit;
+  const settled = jobPaymentTotals(written, payments, taxRate, creditMoves).credit;
+  const after = jobPaymentTotals(edited, payments, taxRate, creditMoves).credit;
+  const handback = round2(after - settled);
+  return handback > 0.004 ? handback : 0;
 }
 
 /**
