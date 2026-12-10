@@ -110,6 +110,7 @@ describe('deleting a work order', () => {
 
   beforeEach(() => {
     mocks.dispatch.mockClear();
+    mocks.state.jobs = mocks.state.jobs.slice(0, 1);
     mocks.state.payments = [];
     mocks.state.creditMoves = [];
     mocks.state.dayCloses = [];
@@ -168,6 +169,32 @@ describe('deleting a work order', () => {
     expect(question).toBe('Delete work order #1043?');
     expect(question).not.toContain('receipt');
     expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'job/delete', id: 'job-1' });
+  });
+
+  it('stops a delete when another work order moved credit onto this one', () => {
+    mocks.state.jobs = [
+      ...mocks.state.jobs,
+      { ...mocks.state.jobs[0], id: 'job-2', number: 1041, status: 'in-progress' as const },
+    ];
+    mocks.state.creditMoves = [
+      {
+        id: 'm1',
+        fromJobId: 'job-2',
+        toJobId: 'job-1',
+        amount: 20,
+        kind: 'transfer',
+        reference: '',
+        date: '2026-01-03',
+        createdAt: '2026-01-03T00:00:00.000Z',
+      },
+    ];
+
+    render(<Jobs />);
+    fireEvent.click(deleteButton());
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+    expect(String(alert.mock.calls[0][0])).toContain('from #1041');
   });
 
   it('blocks a delete from a closed day before it asks', () => {

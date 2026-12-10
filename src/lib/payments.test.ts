@@ -2,12 +2,16 @@ import { describe, expect, it } from 'vitest';
 import type { CreditMove, Job, Payment } from '../types';
 import {
   collectionDays,
+  collectionsBetween,
   collectionsOn,
+  creditHeld,
   creditSentAway,
   editCreditHandback,
+  fundingMethod,
   jobHeldMoney,
   jobPaymentTotals,
   paymentDeleteShortfall,
+  refundNeedsReference,
 } from './payments';
 
 const job = (id: string, price: number, number = 1000): Job => ({
@@ -48,6 +52,80 @@ const move = (
   date: '2026-01-03',
   createdAt: '2026-01-03T00:00:00.000Z',
   ...extra,
+});
+
+describe('creditHeld', () => {
+  it('adds the credit left on every open work order', () => {
+    const jobs = [job('a', 100, 1044), job('b', 200, 1041)];
+    const payments = [payment('p1', 'a', 130), payment('p2', 'b', 250)];
+
+    expect(creditHeld(jobs, payments, 0)).toEqual({ total: 80, count: 2 });
+  });
+
+  it('leaves out estimates and work orders with no credit', () => {
+    const jobs = [
+      { ...job('a', 100), status: 'estimate' as const },
+      job('b', 200, 1041),
+      job('c', 50, 1040),
+    ];
+    const payments = [payment('p1', 'a', 150), payment('p2', 'b', 200)];
+
+    expect(creditHeld(jobs, payments, 0)).toEqual({ total: 0, count: 0 });
+  });
+
+  it('counts credit the job sent away as no longer held', () => {
+    const jobs = [job('a', 100, 1044), job('b', 200, 1041)];
+    const payments = [payment('p1', 'a', 160)];
+    const moves = [move('m1', 'a', 40, { toJobId: 'b' })];
+
+    expect(creditHeld(jobs, payments, 0, moves)).toEqual({ total: 20, count: 1 });
+  });
+});
+
+describe('collectionsBetween', () => {
+  const payments = [
+    payment('p1', 'a', 100, '2026-02-01'),
+    payment('p2', 'a', 50, '2026-02-07'),
+    payment('p3', 'a', 70, '2026-02-08'),
+  ];
+  const refunds = [move('m1', 'a', 20, { kind: 'refund', method: 'cash', date: '2026-02-05' })];
+
+  it('totals receipts and refunds inside the range, both ends included', () => {
+    const totals = collectionsBetween(payments, '2026-02-01', '2026-02-07', refunds);
+
+    expect(totals).toMatchObject({ receiptCount: 2, refundCount: 1, receipts: 150, refunds: 20, net: 130 });
+    expect(totals.byMethod[0]).toMatchObject({ id: 'cash', receipts: 150, refunds: 20, net: 130 });
+  });
+
+  it('leaves out days outside the range', () => {
+    const totals = collectionsBetween(payments, '2026-02-01', '2026-02-07', refunds);
+
+    expect(totals.receiptCount).toBe(2);
+    expect(totals.receipts).toBe(150);
+  });
+});
+
+describe('refundNeedsReference', () => {
+  it('asks for a reference only from the large refund limit up', () => {
+    expect(refundNeedsReference(999.99)).toBe(false);
+    expect(refundNeedsReference(1000)).toBe(true);
+    expect(refundNeedsReference(Number.NaN)).toBe(false);
+  });
+});
+
+describe('fundingMethod', () => {
+  it('names the method of the newest receipt on the work order', () => {
+    const payments = [
+      { ...payment('p1', 'a', 50, '2026-01-02'), method: 'cash' as const },
+      { ...payment('p2', 'a', 50, '2026-01-05'), method: 'gcash' as const },
+    ];
+
+    expect(fundingMethod(payments, 'a')).toBe('gcash');
+  });
+
+  it('falls back to cash when the work order took no money', () => {
+    expect(fundingMethod([], 'a')).toBe('cash');
+  });
 });
 
 describe('jobPaymentTotals', () => {

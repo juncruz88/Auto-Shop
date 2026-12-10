@@ -10,7 +10,7 @@ import {
   vehicleName,
 } from '../lib/format';
 import { jobHeldMoney, jobPaymentTotals, type PaymentStatus } from '../lib/payments';
-import { jobClosedDay } from '../lib/cashUp';
+import { jobClosedDay, jobIncomingCredit } from '../lib/cashUp';
 import { Badge, Button, Empty, PageHeader } from './ui';
 import JobModal from './JobModal';
 import PaymentModal from './PaymentModal';
@@ -68,6 +68,15 @@ export default function Jobs() {
     if (closed) {
       window.alert(
         `Work order #${job.number} has money recorded on ${prettyDate(closed)}, which is closed in Cash-up. Reopen that day before deleting the work order.`,
+      );
+      return;
+    }
+    // Credit moved onto this job belongs to another job. Erasing it would
+    // change that job's balance, so the move has to be undone first.
+    const incoming = jobIncomingCredit(job.id, state.creditMoves, state.jobs);
+    if (incoming) {
+      window.alert(
+        `Credit of ${money(incoming.move.amount)} from #${incoming.fromJobNumber} is on this work order. Undo that credit move in Payments before deleting it.`,
       );
       return;
     }

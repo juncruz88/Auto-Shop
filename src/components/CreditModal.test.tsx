@@ -54,7 +54,7 @@ vi.mock('../store', () => ({
   }),
 }));
 
-const overpaid = (amount: number): Payment => ({
+const overpaid = (amount: number, extra: Partial<Payment> = {}): Payment => ({
   id: 'p1',
   jobId: 'job-1',
   amount,
@@ -62,6 +62,7 @@ const overpaid = (amount: number): Payment => ({
   reference: '',
   date: '2026-01-02',
   createdAt: '2026-01-02T00:00:00.000Z',
+  ...extra,
 });
 
 const close = (date: string): DayClose => ({
@@ -79,7 +80,9 @@ const close = (date: string): DayClose => ({
 });
 
 const refundDate = () => screen.getByLabelText('Refund date');
-const refundButton = () => screen.getByRole('button', { name: 'Refund credit' });
+const refundButton = () => screen.getByRole('button', { name: 'Refund credit' }) as HTMLButtonElement;
+const amountField = () => screen.getByLabelText(/Amount/) as HTMLInputElement;
+const referenceField = () => screen.getByLabelText(/Reference/) as HTMLInputElement;
 
 describe('a refused credit move', () => {
   beforeEach(() => {
@@ -98,6 +101,7 @@ describe('a refused credit move', () => {
     mocks.state.dayCloses = [close('2026-01-05')];
 
     render(<CreditModal job={mocks.job} mode="refund" onClose={mocks.onClose} />);
+    fireEvent.change(amountField(), { target: { value: '20' } });
     fireEvent.change(refundDate(), { target: { value: '2026-01-05' } });
     fireEvent.click(refundButton());
 
@@ -110,6 +114,7 @@ describe('a refused credit move', () => {
 
   it('saves a refund on an open day and closes', () => {
     render(<CreditModal job={mocks.job} mode="refund" onClose={mocks.onClose} />);
+    fireEvent.change(amountField(), { target: { value: '50' } });
     fireEvent.change(refundDate(), { target: { value: '2026-01-06' } });
     fireEvent.click(refundButton());
 
@@ -125,6 +130,7 @@ describe('a refused credit move', () => {
     mocks.state.dayCloses = [close('2026-01-05')];
 
     render(<CreditModal job={mocks.job} mode="refund" onClose={mocks.onClose} />);
+    fireEvent.change(amountField(), { target: { value: '20' } });
     fireEvent.change(refundDate(), { target: { value: '2026-01-05' } });
     fireEvent.click(refundButton());
     expect(screen.getByRole('alert')).toBeTruthy();
@@ -134,5 +140,70 @@ describe('a refused credit move', () => {
 
     expect(mocks.dispatch).toHaveBeenCalledTimes(1);
     expect(mocks.onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('starting a refund', () => {
+  beforeEach(() => {
+    mocks.dispatch.mockClear();
+    mocks.onClose.mockClear();
+    mocks.state.payments = [overpaid(150)];
+    mocks.state.creditMoves = [];
+    mocks.state.dayCloses = [];
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('opens with an empty amount so the whole credit is never paid out by one press', () => {
+    render(<CreditModal job={mocks.job} mode="refund" onClose={mocks.onClose} />);
+
+    expect(amountField().value).toBe('');
+    expect(refundButton().disabled).toBe(true);
+    expect(screen.getByText(/Enter the amount to pay out/)).toBeTruthy();
+  });
+
+  it('follows the method of the newest receipt on the work order', () => {
+    mocks.state.payments = [
+      overpaid(80, { id: 'p1', method: 'cash', date: '2026-01-02' }),
+      overpaid(70, { id: 'p2', method: 'gcash', date: '2026-01-05' }),
+    ];
+
+    render(<CreditModal job={mocks.job} mode="refund" onClose={mocks.onClose} />);
+
+    expect((screen.getByLabelText('Refund method') as HTMLSelectElement).value).toBe('gcash');
+  });
+
+  it('asks for a reference before a large refund is paid out', () => {
+    mocks.state.payments = [overpaid(1200)];
+
+    render(<CreditModal job={mocks.job} mode="refund" onClose={mocks.onClose} />);
+    fireEvent.change(amountField(), { target: { value: '1000' } });
+
+    expect(screen.getByText(/Required for refunds of ₱1000.00 or more/)).toBeTruthy();
+    expect(refundButton().disabled).toBe(true);
+
+    fireEvent.change(referenceField(), { target: { value: 'PAY-1' } });
+    fireEvent.click(refundButton());
+
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'credit/move',
+      move: expect.objectContaining({ amount: 1000, kind: 'refund', reference: 'PAY-1' }),
+    });
+    expect(mocks.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('still saves a small refund without a reference', () => {
+    render(<CreditModal job={mocks.job} mode="refund" onClose={mocks.onClose} />);
+    fireEvent.change(amountField(), { target: { value: '20' } });
+
+    expect(refundButton().disabled).toBe(false);
+    fireEvent.click(refundButton());
+
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'credit/move',
+      move: expect.objectContaining({ amount: 20, reference: '' }),
+    });
   });
 });

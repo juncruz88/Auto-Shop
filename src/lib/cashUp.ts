@@ -171,6 +171,25 @@ export function creditMoveMessage(
 }
 
 /**
+ * Credit moved onto this work order from another one. Deleting the work order
+ * would erase that move too, so the other job's balance would change with it.
+ * Returns the move and the job that sent it, or null when there is none.
+ */
+export function jobIncomingCredit(
+  jobId: ID,
+  creditMoves: CreditMove[],
+  jobs: Job[],
+): { move: CreditMove; fromJobNumber: number } | null {
+  const move = creditMoves.find(
+    (entry) => entry.kind === 'transfer' && entry.toJobId === jobId,
+  );
+  if (!move) return null;
+  const fromJob = jobs.find((job) => job.id === move.fromJobId);
+  if (!fromJob) return null;
+  return { move, fromJobNumber: fromJob.number };
+}
+
+/**
  * Deleting a work order removes its receipts. Returns the closed day that
  * would lose money, or null when the delete is safe.
  */

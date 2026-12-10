@@ -2,7 +2,13 @@ import { useState } from 'react';
 import { useShop } from '../store';
 import type { CreditMove, Job, PaymentMethod } from '../types';
 import { today, uid } from '../lib/format';
-import { PAYMENT_METHODS, jobPaymentTotals } from '../lib/payments';
+import {
+  LARGE_REFUND,
+  PAYMENT_METHODS,
+  fundingMethod,
+  jobPaymentTotals,
+  refundNeedsReference,
+} from '../lib/payments';
 import { creditMoveBlock, creditMoveMessage } from '../lib/cashUp';
 import { Button, Field, Modal } from './ui';
 
@@ -35,8 +41,14 @@ export default function CreditModal({
   const maxAmount =
     mode === 'transfer' ? Math.min(totals.credit, target?.totals.balance ?? 0) : totals.credit;
 
-  const [amount, setAmount] = useState(maxAmount.toFixed(2));
-  const [method, setMethod] = useState<PaymentMethod>('cash');
+  // A refund starts empty, so the full credit is never paid out by one press.
+  const [amount, setAmount] = useState(
+    mode === 'transfer' ? maxAmount.toFixed(2) : '',
+  );
+  // Refund back the way the money came in by default, not always in cash.
+  const [method, setMethod] = useState<PaymentMethod>(
+    mode === 'refund' ? fundingMethod(state.payments, job.id) : 'cash',
+  );
   const [reference, setReference] = useState('');
   const [date, setDate] = useState(today());
   // A refused move keeps the modal open with the reason here.
@@ -44,6 +56,9 @@ export default function CreditModal({
 
   const customer = state.customers.find((entry) => entry.id === job.customerId);
   const parsed = Number(amount);
+  // A large payout must carry a reference, so the money can be traced.
+  const needsReference = mode === 'refund' && refundNeedsReference(parsed);
+  const referenceMissing = needsReference && reference.trim() === '';
   const valid =
     Number.isFinite(parsed) &&
     parsed > 0 &&
@@ -59,6 +74,10 @@ export default function CreditModal({
 
   function save() {
     if (!valid) return;
+    if (referenceMissing) {
+      setProblem(`A refund of ${money(LARGE_REFUND)} or more needs a reference.`);
+      return;
+    }
     const move: CreditMove = {
       id: uid(),
       fromJobId: job.id,
@@ -101,7 +120,7 @@ export default function CreditModal({
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button onClick={save} disabled={!valid}>
+            <Button onClick={save} disabled={!valid || referenceMissing}>
               {mode === 'transfer' ? 'Apply credit' : 'Refund credit'}
             </Button>
           </div>
@@ -171,7 +190,14 @@ export default function CreditModal({
       ) : (
         <>
           <div className="form-grid cols-2">
-            <Field label="Amount" hint={`Up to ${money(maxAmount)}`}>
+            <Field
+              label="Amount"
+              hint={
+                mode === 'refund'
+                  ? `Enter the amount to pay out, up to ${money(maxAmount)}.`
+                  : `Up to ${money(maxAmount)}`
+              }
+            >
               <input
                 type="number"
                 min="0"
@@ -200,11 +226,21 @@ export default function CreditModal({
                 ))}
               </select>
             </Field>
-            <Field label="Reference" hint="Payout or receipt reference">
+            <Field
+              label="Reference"
+              hint={
+                needsReference
+                  ? `Required for refunds of ${money(LARGE_REFUND)} or more.`
+                  : 'Payout or receipt reference'
+              }
+            >
               <input
                 value={reference}
-                onChange={(event) => setReference(event.target.value)}
-                placeholder="Optional"
+                onChange={(event) => {
+                  setReference(event.target.value);
+                  setProblem(null);
+                }}
+                placeholder={needsReference ? 'Required' : 'Optional'}
                 maxLength={60}
               />
             </Field>

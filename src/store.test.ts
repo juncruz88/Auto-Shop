@@ -78,6 +78,98 @@ function shopState(
   };
 }
 
+describe('money log', () => {
+  it('records a receipt with its day, work order and amount', () => {
+    const state = shopState([], []);
+
+    const next = reducer(state, { type: 'payment/add', payment: payment('p1', 'a', 100) });
+
+    expect(next.moneyLog?.[0]).toMatchObject({
+      kind: 'receipt',
+      date: '2026-01-02',
+      amount: 100,
+      jobNumber: 1044,
+      detail: 'Cash receipt',
+    });
+  });
+
+  it('keeps the log newest first', () => {
+    const first = reducer(shopState([], []), {
+      type: 'payment/add',
+      payment: payment('p1', 'a', 100),
+    });
+    const next = reducer(first, { type: 'payment/delete', id: 'p1' });
+
+    expect(next.moneyLog?.map((entry) => entry.kind)).toEqual([
+      'receipt-deleted',
+      'receipt',
+    ]);
+  });
+
+  it('records an undone refund', () => {
+    const withRefund = shopState(
+      [payment('p1', 'a', 150)],
+      [move('m1', 'a', 20, { kind: 'refund', method: 'cash' })],
+    );
+
+    const next = reducer(withRefund, { type: 'credit/delete', id: 'm1' });
+
+    expect(next.moneyLog?.[0]).toMatchObject({
+      kind: 'move-undone',
+      amount: 20,
+      detail: 'Refund undone',
+    });
+  });
+});
+
+describe('job/delete with credit from another job', () => {
+  it('refuses the delete while another job sent credit to this one', () => {
+    const state = shopState([], [move('m1', 'b', 20, { toJobId: 'a' })]);
+
+    expect(reducer(state, { type: 'job/delete', id: 'a' })).toBe(state);
+  });
+
+  it('allows the delete once that credit move is undone', () => {
+    const withTransfer = shopState([], [move('m1', 'b', 20, { toJobId: 'a' })]);
+    const undone = reducer(withTransfer, { type: 'credit/delete', id: 'm1' });
+
+    expect(reducer(undone, { type: 'job/delete', id: 'a' }).jobs.map((entry) => entry.id)).toEqual([
+      'b',
+    ]);
+  });
+
+  it('still allows the delete when the sending job is gone', () => {
+    const state = shopState([], [move('m1', 'gone', 20, { toJobId: 'a' })]);
+
+    expect(reducer(state, { type: 'job/delete', id: 'a' }).jobs).toHaveLength(1);
+  });
+});
+
+describe('day/reopen reason', () => {
+  it('keeps the reason on the day and in the money log', () => {
+    const state = shopState([payment('p1', 'a', 100)], [], [close('2026-01-02')]);
+
+    const next = reducer(state, {
+      type: 'day/reopen',
+      date: '2026-01-02',
+      reason: 'Bank deposit was late',
+    });
+
+    expect(next.dayCloses[0].reopenReason).toBe('Bank deposit was late');
+    expect(next.moneyLog?.[0]).toMatchObject({ kind: 'day-reopened' });
+    expect(next.moneyLog?.[0].detail).toContain('Bank deposit was late');
+  });
+
+  it('reopens without a reason when none is given', () => {
+    const state = shopState([payment('p1', 'a', 100)], [], [close('2026-01-02')]);
+
+    const next = reducer(state, { type: 'day/reopen', date: '2026-01-02' });
+
+    expect(next.dayCloses[0].reopenReason).toBeUndefined();
+    expect(isDayClosed(next.dayCloses, '2026-01-02')).toBe(false);
+  });
+});
+
 describe('settings/save', () => {
   it('stores the shop tax rate with the shop details', () => {
     const state = shopState([], []);
@@ -301,7 +393,7 @@ describe('job/delete', () => {
     const payments = [payment('p1', 'a', 120), payment('p2', 'b', 50)];
     const state = shopState(payments, [
       move('m1', 'a', 20, { kind: 'refund', method: 'cash' }),
-      move('m2', 'b', 10, { toJobId: 'a' }),
+      move('m2', 'a', 10, { toJobId: 'b' }),
     ]);
 
     const held = jobHeldMoney('a', state.payments, state.creditMoves);
