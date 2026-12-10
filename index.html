@@ -519,11 +519,17 @@ function openXlsx(buf){
     zip,
     extra,
     read(i){
-      const xml=zip.text(sheets[i].path);
+      const path=sheets[i].path;
+      const xml=zip.text(path);
       if(/<f[ >\/]/.test(xml)) extra.formulas=true;
       const rows=sheetRows(xml,shared,dateStyles,dateOff);
       if(!rows.length) throw new Error('Sheet is empty');
-      return {rows};
+      /* the link file of this sheet tells what sits on top of its cells */
+      const cut=path.lastIndexOf('/')+1;
+      const rels=zip.text(path.slice(0,cut)+'_rels/'+path.slice(cut)+'.rels')||'';
+      return {rows,
+        comments:/\/(comments|threadedComment)"/.test(rels)||(/<legacyDrawing\b/.test(xml)&&/\/vmlDrawing"/.test(rels)),
+        drawings:/\/drawing"/.test(rels)||/<drawing\b/.test(xml)};
     }
   };
 }
@@ -1074,6 +1080,8 @@ function renderSaveInfo(){
     if(fb&&fb.formulas) t+=' Formulas are replaced by the values shown here.';
     if(fb) t+=' Colours, borders and other formats are not copied.';
   }
+  if(fb&&fb.comments) t+=' Its comments are not copied.';
+  if(fb&&fb.drawings) t+=' Its pictures and drawings are not copied.';
   el.textContent=t;
 }
 
@@ -1469,9 +1477,10 @@ function openSheet(i){
   const book=state.book;
   if(!book) return;
   try{
-    const {rows}=book.read(i);
+    const {rows,comments,drawings}=book.read(i);
     state.fromBook={sheets:book.sheetNames.length,formulas:!!(book.extra&&book.extra.formulas),
-      path:book.paths&&book.paths[i],origName:book.sheetNames[i]||'',names:book.sheetNames.slice()};
+      path:book.paths&&book.paths[i],origName:book.sheetNames[i]||'',names:book.sheetNames.slice(),
+      comments:!!comments,drawings:!!drawings};
     state.sheetName=book.sheetNames[i]||'';
     state.addBase=null; state.addBook=null;
     $('#addSheetWrap').hidden=true;
