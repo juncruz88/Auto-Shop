@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useShop } from '../store';
 import type { CreditMove, Job, PaymentMethod } from '../types';
-import { today, uid } from '../lib/format';
+import { prettyDate, today, uid } from '../lib/format';
 import {
   LARGE_REFUND,
   PAYMENT_METHODS,
@@ -102,6 +102,14 @@ export default function CreditModal({
     if (block) {
       setProblem(creditMoveMessage(block, money));
       return;
+    }
+    // A refund dated in the past rewrites a day the shop has already counted,
+    // so it must not happen without a word.
+    if (mode === 'refund' && move.date < today()) {
+      const confirmed = window.confirm(
+        `This refund is dated ${prettyDate(move.date)}. Saving changes the Cash-up total for that past day. Refund ${money(move.amount)} anyway?`,
+      );
+      if (!confirmed) return;
     }
     dispatch({ type: 'credit/move', move });
     onClose();
