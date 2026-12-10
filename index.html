@@ -529,7 +529,10 @@ function openXlsx(buf){
       const rels=zip.text(path.slice(0,cut)+'_rels/'+path.slice(cut)+'.rels')||'';
       return {rows,
         comments:/\/(comments|threadedComment)"/.test(rels)||(/<legacyDrawing\b/.test(xml)&&/\/vmlDrawing"/.test(rels)),
-        drawings:/\/drawing"/.test(rels)||/<drawing\b/.test(xml)};
+        drawings:/\/drawing"/.test(rels)||/<drawing\b/.test(xml),
+        links:/<hyperlinks[\s>]/.test(xml),
+        rules:/<dataValidations?[\s>]/.test(xml),
+        formats:/<conditionalFormatting[\s>]/.test(xml)};
     }
   };
 }
@@ -1082,6 +1085,9 @@ function renderSaveInfo(){
   }
   if(fb&&fb.comments) t+=' Its comments are not copied.';
   if(fb&&fb.drawings) t+=' Its pictures and drawings are not copied.';
+  if(fb&&fb.links) t+=' Its hyperlinks are not copied.';
+  if(fb&&fb.rules) t+=' Its data validation is not copied.';
+  if(fb&&fb.formats) t+=' Its conditional formatting is not copied.';
   el.textContent=t;
 }
 
@@ -1477,10 +1483,10 @@ function openSheet(i){
   const book=state.book;
   if(!book) return;
   try{
-    const {rows,comments,drawings}=book.read(i);
+    const {rows,comments,drawings,links,rules,formats}=book.read(i);
     state.fromBook={sheets:book.sheetNames.length,formulas:!!(book.extra&&book.extra.formulas),
       path:book.paths&&book.paths[i],origName:book.sheetNames[i]||'',names:book.sheetNames.slice(),
-      comments:!!comments,drawings:!!drawings};
+      comments:!!comments,drawings:!!drawings,links:!!links,rules:!!rules,formats:!!formats};
     state.sheetName=book.sheetNames[i]||'';
     state.addBase=null; state.addBook=null;
     $('#addSheetWrap').hidden=true;
