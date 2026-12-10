@@ -15,6 +15,24 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          # The APK guard compares the pull request's merge commit with the
+          # newest release tag, so it needs the tag refs.
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      # Keep the merge guard in this already-required check instead of adding a
+      # new required context. A new context is absent from pull requests whose
+      # base predates it, which would leave them blocked forever. This step
+      # checks the pull request's merge commit, so an older APK is rejected at
+      # merge time while the current older pull requests keep their old check.
+      - name: Check the merged APK is not older than the newest release
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-download-version.mjs
 
       - name: Run actionlint
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12

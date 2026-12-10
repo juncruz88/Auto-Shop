@@ -9,11 +9,17 @@
  * The upload itself is the Freebuff Sites deploy step: no Sites credentials are
  * available inside the workspace, so this script stops at a verified `dist/`
  * plus `dist/version.json`, which is what gets served and compared.
+ *
+ * --verify reads every live file through scripts/live-fetch.mjs, the same rules
+ * the Coopbook live checks use: three attempts a second apart for a dropped
+ * connection, a 5xx, a 408 or a 429, none for a 404, and a deadline on each
+ * attempt so a stalled connection fails the run instead of hanging it.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fetchLive } from './live-fetch.mjs';
 
 const root = process.cwd();
 const dist = path.join(root, 'dist');
@@ -82,7 +88,10 @@ function gitHead() {
 function gitCommit() {
   const sha = gitHead();
   try {
-    const dirty = execFileSync('git', ['status', '--porcelain'], {
+    // Only tracked changes make the build unreproducible. Untracked files (a
+    // zipped downloads folder, a stray log) are not part of dist/, so they must
+    // not label an identical build as dirty and fail --verify.
+    const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], {
       cwd: root,
       encoding: 'utf8',
     }).trim();
@@ -191,9 +200,7 @@ let drifted = false;
 for (const target of targets) {
   let live = null;
   try {
-    const response = await fetch(`${target.url}/version.json?t=${Date.now()}`, {
-      cache: 'no-store',
-    });
+    const response = await fetchLive(`${target.url}/version.json`);
     if (response.ok) live = await response.json();
     else console.error(`${target.name}: HTTP ${response.status} for /version.json`);
   } catch (error) {
@@ -201,7 +208,7 @@ for (const target of targets) {
   }
   let liveMeta = 'missing';
   try {
-    const page = await fetch(`${target.url}/?t=${Date.now()}`, { cache: 'no-store' });
+    const page = await fetchLive(`${target.url}/`);
     if (page.ok) {
       liveMeta =
         /<meta name="app-build" content="([^"]*)"/.exec(await page.text())?.[1] ?? 'missing';
@@ -222,9 +229,7 @@ for (const target of targets) {
     let liveHash = 'unreachable';
     let size = 0;
     try {
-      const response = await fetch(`${target.url}/downloads/${file}?t=${Date.now()}`, {
-        cache: 'no-store',
-      });
+      const response = await fetchLive(`${target.url}/downloads/${file}`);
       if (response.ok) {
         const bytes = Buffer.from(await response.arrayBuffer());
         size = bytes.length;

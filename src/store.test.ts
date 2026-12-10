@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { reducer } from './store';
 import type { AppState, CreditMove, DayClose, Job, Payment } from './types';
-import { jobPaymentTotals } from './lib/payments';
+import { jobHeldMoney, jobPaymentTotals } from './lib/payments';
 import { dayCloseOn, isDayClosed } from './lib/cashUp';
 
 const job = (id: string, number: number, price: number): Job => ({
@@ -78,6 +78,257 @@ function shopState(
   };
 }
 
+describe('money log', () => {
+  it('records a receipt with its day, work order and amount', () => {
+    const state = shopState([], []);
+
+    const next = reducer(state, { type: 'payment/add', payment: payment('p1', 'a', 100) });
+
+    expect(next.moneyLog?.[0]).toMatchObject({
+      kind: 'receipt',
+      date: '2026-01-02',
+      amount: 100,
+      jobNumber: 1044,
+      detail: 'Cash receipt',
+    });
+  });
+
+  it('keeps the log newest first', () => {
+    const first = reducer(shopState([], []), {
+      type: 'payment/add',
+      payment: payment('p1', 'a', 100),
+    });
+    const next = reducer(first, { type: 'payment/delete', id: 'p1' });
+
+    expect(next.moneyLog?.map((entry) => entry.kind)).toEqual([
+      'receipt-deleted',
+      'receipt',
+    ]);
+  });
+
+  it('records an undone refund', () => {
+    const withRefund = shopState(
+      [payment('p1', 'a', 150)],
+      [move('m1', 'a', 20, { kind: 'refund', method: 'cash' })],
+    );
+
+    const next = reducer(withRefund, { type: 'credit/delete', id: 'm1' });
+
+    expect(next.moneyLog?.[0]).toMatchObject({
+      kind: 'move-undone',
+      amount: 20,
+      detail: 'Refund undone',
+    });
+  });
+});
+
+describe('job/delete with credit from another job', () => {
+  it('refuses the delete while another job sent credit to this one', () => {
+    const state = shopState([], [move('m1', 'b', 20, { toJobId: 'a' })]);
+
+    expect(reducer(state, { type: 'job/delete', id: 'a' })).toBe(state);
+  });
+
+  it('allows the delete once that credit move is undone', () => {
+    const withTransfer = shopState([], [move('m1', 'b', 20, { toJobId: 'a' })]);
+    const undone = reducer(withTransfer, { type: 'credit/delete', id: 'm1' });
+
+    expect(reducer(undone, { type: 'job/delete', id: 'a' }).jobs.map((entry) => entry.id)).toEqual([
+      'b',
+    ]);
+  });
+
+  it('still allows the delete when the sending job is gone', () => {
+    const state = shopState([], [move('m1', 'gone', 20, { toJobId: 'a' })]);
+
+    expect(reducer(state, { type: 'job/delete', id: 'a' }).jobs).toHaveLength(1);
+  });
+});
+
+describe('day/reopen reason', () => {
+  it('keeps the reason on the day and in the money log', () => {
+    const state = shopState([payment('p1', 'a', 100)], [], [close('2026-01-02')]);
+
+    const next = reducer(state, {
+      type: 'day/reopen',
+      date: '2026-01-02',
+      reason: 'Bank deposit was late',
+    });
+
+    expect(next.dayCloses[0].reopenReason).toBe('Bank deposit was late');
+    expect(next.moneyLog?.[0]).toMatchObject({ kind: 'day-reopened' });
+    expect(next.moneyLog?.[0].detail).toContain('Bank deposit was late');
+  });
+
+  it('reopens without a reason when none is given', () => {
+    const state = shopState([payment('p1', 'a', 100)], [], [close('2026-01-02')]);
+
+    const next = reducer(state, { type: 'day/reopen', date: '2026-01-02' });
+
+    expect(next.dayCloses[0].reopenReason).toBeUndefined();
+    expect(isDayClosed(next.dayCloses, '2026-01-02')).toBe(false);
+  });
+});
+
+describe('settings/save', () => {
+  it('stores the shop tax rate with the shop details', () => {
+    const state = shopState([], []);
+
+    const next = reducer(state, {
+      type: 'settings/save',
+      settings: { shopName: 'New Name', currency: 'USD' },
+      taxRate: 0.0725,
+    });
+
+    expect(next.taxRate).toBe(0.0725);
+    expect(next.settings).toEqual({ shopName: 'New Name', currency: 'USD' });
+  });
+
+  it('keeps the shop tax rate through a demo reset', () => {
+    const state = { ...shopState([], []), taxRate: 0.05 };
+
+    expect(reducer(state, { type: 'reset' }).taxRate).toBe(0.05);
+  });
+});
+
+describe('job/save tax rate', () => {
+  it('stamps the shop tax rate on a new work order', () => {
+    const state = { ...shopState([], []), taxRate: 0.1 };
+
+    const next = reducer(state, { type: 'job/save', job: job('c', 1046, 100) });
+
+    expect(next.jobs[0].taxRate).toBe(0.1);
+    expect(jobPaymentTotals(next.jobs[0], [], next.taxRate).total).toBe(110);
+  });
+
+  it('keeps the rate an existing work order was written with', () => {
+    const written = { ...job('a', 1044, 100), taxRate: 0.0825 };
+    const state = { ...shopState([], []), jobs: [written], taxRate: 0.1 };
+
+    const next = reducer(state, { type: 'job/save', job: { ...written, notes: 'Edited' } });
+
+    expect(next.jobs[0].taxRate).toBe(0.0825);
+    expect(jobPaymentTotals(next.jobs[0], [], next.taxRate).total).toBe(108.25);
+  });
+
+  it('re-quotes an existing work order at the rate typed on it', () => {
+    const written = { ...job('a', 1044, 100), taxRate: 0.0825 };
+    const state = { ...shopState([], []), jobs: [written], taxRate: 0.1 };
+
+    const next = reducer(state, {
+      type: 'job/save',
+      job: { ...written, taxRate: 0.1, notes: 'Re-quoted' },
+    });
+
+    expect(next.jobs[0].taxRate).toBe(0.1);
+    expect(jobPaymentTotals(next.jobs[0], [], next.taxRate).total).toBe(110);
+  });
+
+  it('keeps a typed rate inside the shop limit', () => {
+    const state = shopState([], []);
+
+    const next = reducer(state, {
+      type: 'job/save',
+      job: { ...job('new', 1046, 100), taxRate: 0.9 },
+    });
+
+    expect(next.jobs[0].taxRate).toBe(0.5);
+  });
+});
+
+describe('job/save re-quote guard', () => {
+  const written = { ...job('a', 1044, 100), taxRate: 0.0825 };
+  const payments = [payment('p1', 'a', 120)];
+  const refund = move('m1', 'a', 11.75, { kind: 'refund', method: 'cash' });
+  const state: AppState = {
+    ...shopState(payments, [refund]),
+    jobs: [written, job('b', 1041, 80)],
+  };
+  const workOrderA = (next: AppState) => next.jobs.find((entry) => entry.id === 'a')!;
+
+  it('refuses a rate change that would hand back credit already refunded', () => {
+    const next = reducer(state, { type: 'job/save', job: { ...written, taxRate: 0.05 } });
+
+    expect(next).toBe(state);
+    expect(workOrderA(next).taxRate).toBe(0.0825);
+  });
+
+  it('allows the same rate change once the refund is undone', () => {
+    const undone = reducer(state, { type: 'credit/delete', id: 'm1' });
+    const next = reducer(undone, { type: 'job/save', job: { ...written, taxRate: 0.05 } });
+
+    expect(workOrderA(next).taxRate).toBe(0.05);
+    expect(
+      jobPaymentTotals(workOrderA(next), next.payments, next.taxRate, next.creditMoves),
+    ).toMatchObject({ total: 105, paid: 120, credit: 15 });
+  });
+
+  it('allows a re-quote that raises the total past the moved credit', () => {
+    const next = reducer(state, { type: 'job/save', job: { ...written, taxRate: 0.12 } });
+
+    expect(workOrderA(next).taxRate).toBe(0.12);
+  });
+
+  it('refuses a cheaper line that would hand back credit already refunded', () => {
+    const edited = {
+      ...written,
+      items: [{ ...written.items[0], unitPrice: 50 }],
+    };
+
+    const next = reducer(state, { type: 'job/save', job: edited });
+
+    expect(next).toBe(state);
+    expect(workOrderA(next).items[0].unitPrice).toBe(100);
+  });
+
+  it('refuses a cheaper line that would hand back credit already moved', () => {
+    const transferred = move('m1', 'a', 11.75, { toJobId: 'b' });
+    const moved: AppState = { ...shopState(payments, [transferred]), jobs: [written] };
+    const edited = {
+      ...written,
+      items: [{ ...written.items[0], unitPrice: 80 }],
+    };
+
+    const next = reducer(moved, { type: 'job/save', job: edited });
+
+    expect(next).toBe(moved);
+    expect(workOrderA(next).items[0].unitPrice).toBe(100);
+  });
+
+  it('allows a cheaper line once the refund is undone', () => {
+    const undone = reducer(state, { type: 'credit/delete', id: 'm1' });
+    const edited = {
+      ...written,
+      items: [{ ...written.items[0], unitPrice: 50 }],
+    };
+
+    const next = reducer(undone, { type: 'job/save', job: edited });
+
+    expect(workOrderA(next).items[0].unitPrice).toBe(50);
+    expect(
+      jobPaymentTotals(workOrderA(next), next.payments, next.taxRate, next.creditMoves),
+    ).toMatchObject({ total: 54.13, paid: 120, credit: 65.87 });
+  });
+
+  it('allows a line edit that raises the total past the moved credit', () => {
+    const edited = {
+      ...written,
+      items: [{ ...written.items[0], unitPrice: 150 }],
+    };
+
+    const next = reducer(state, { type: 'job/save', job: edited });
+
+    expect(workOrderA(next).items[0].unitPrice).toBe(150);
+  });
+
+  it('keeps saving unrelated edits on a job that moved credit', () => {
+    const next = reducer(state, { type: 'job/save', job: { ...written, notes: 'Edited' } });
+
+    expect(workOrderA(next).notes).toBe('Edited');
+    expect(workOrderA(next).taxRate).toBe(0.0825);
+  });
+});
+
 describe('payment/delete', () => {
   it('keeps the receipt that funded credit applied to another job', () => {
     const payments = [payment('p1', 'a', 120)];
@@ -134,6 +385,29 @@ describe('payment/delete', () => {
       balance: 70,
       status: 'partial',
     });
+  });
+});
+
+describe('job/delete', () => {
+  it('erases the receipts and refunds the warning has to name', () => {
+    const payments = [payment('p1', 'a', 120), payment('p2', 'b', 50)];
+    const state = shopState(payments, [
+      move('m1', 'a', 20, { kind: 'refund', method: 'cash' }),
+      move('m2', 'a', 10, { toJobId: 'b' }),
+    ]);
+
+    const held = jobHeldMoney('a', state.payments, state.creditMoves);
+    const next = reducer(state, { type: 'job/delete', id: 'a' });
+
+    expect(held).toMatchObject({
+      receipts: 120,
+      refunds: 20,
+      transfers: 10,
+      held: true,
+    });
+    expect(next.jobs.map((entry) => entry.id)).toEqual(['b']);
+    expect(next.payments.map((entry) => entry.jobId)).toEqual(['b']);
+    expect(next.creditMoves).toHaveLength(0);
   });
 });
 

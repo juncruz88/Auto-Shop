@@ -1,32 +1,108 @@
 import { useState } from 'react';
 import { useShop } from '../store';
-import { prettyDate, plural, today } from '../lib/format';
+import { monthRange, prettyDate, plural, today, weekRange } from '../lib/format';
 import {
   PAYMENT_METHOD_LABEL,
   collectionDays,
+  collectionsBetween,
   collectionsOn,
+  creditHeld,
   jobPaymentTotals,
+  pastDayDeleteNote,
   paymentDeleteShortfall,
 } from '../lib/payments';
 import { isDayClosed } from '../lib/cashUp';
 import { Badge, Button, Empty, PageHeader, Stat } from './ui';
+import { UndoBar, useUndo } from './UndoBar';
+
+/** One period's receipts and refunds, by method, with a total row. */
+function PeriodTable({
+  title,
+  totals,
+  money,
+}: {
+  title: string;
+  totals: ReturnType<typeof collectionsBetween>;
+  money: (value: number) => string;
+}) {
+  return (
+    <div role="group" aria-label={title}>
+      <div className="card-head">
+        <h3>{title}</h3>
+        <span className="muted">
+          {prettyDate(totals.from)} – {prettyDate(totals.to)}
+        </span>
+      </div>
+      <div className="table-wrap">
+        <table className="table compact">
+          <thead>
+            <tr>
+              <th>Method</th>
+              <th className="right">Receipts</th>
+              <th className="right">Refunds</th>
+              <th className="right">Net</th>
+            </tr>
+          </thead>
+          <tbody>
+            {totals.byMethod.map((method) => (
+              <tr key={method.id}>
+                <td>{method.label}</td>
+                <td className="right amount">{money(method.receipts)}</td>
+                <td className="right amount">
+                  {method.refunds > 0 ? `-${money(method.refunds)}` : <span className="muted">—</span>}
+                </td>
+                <td className="right amount">{money(method.net)}</td>
+              </tr>
+            ))}
+            <tr>
+              <td>
+                <strong>Total</strong>
+              </td>
+              <td className="right amount">
+                <strong>{money(totals.receipts)}</strong>
+              </td>
+              <td className="right amount">
+                <strong>
+                  {totals.refunds > 0 ? `-${money(totals.refunds)}` : money(0)}
+                </strong>
+              </td>
+              <td className="right amount">
+                <strong>{money(totals.net)}</strong>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
 
 export default function Payments() {
   const { state, dispatch, money } = useShop();
   const [date, setDate] = useState(today());
+  const { offer, offerUndo, clearUndo } = useUndo();
 
   const closed = isDayClosed(state.dayCloses, date);
+  const held = creditHeld(state.jobs, state.payments, state.taxRate, state.creditMoves);
+  const week = weekRange(today());
+  const monthDays = monthRange(today());
+  const weekTotals = collectionsBetween(
+    state.payments,
+    week.from,
+    week.to,
+    state.creditMoves,
+  );
+  const monthTotals = collectionsBetween(
+    state.payments,
+    monthDays.from,
+    monthDays.to,
+    state.creditMoves,
+  );
   const summary = collectionsOn(state.payments, date, state.creditMoves);
   const days = collectionDays(state.payments, state.creditMoves).slice(0, 8);
   const refunds = state.creditMoves.filter((move) => move.kind === 'refund');
   const refundTotal = refunds.reduce((sum, move) => sum + move.amount, 0);
   const allTime = state.payments.reduce((sum, payment) => sum + payment.amount, 0) - refundTotal;
-  const month = today().slice(0, 7);
-  const monthPayments = state.payments.filter((payment) => payment.date.startsWith(month));
-  const monthRefunds = refunds.filter((move) => move.date.startsWith(month));
-  const monthTotal =
-    monthPayments.reduce((sum, payment) => sum + payment.amount, 0) -
-    monthRefunds.reduce((sum, move) => sum + move.amount, 0);
 
   const openJobs = state.jobs.filter((job) => job.status !== 'estimate');
   const balances = openJobs.map((job) => ({
@@ -84,9 +160,14 @@ export default function Payments() {
           hint={`${owing} work order${owing === 1 ? '' : 's'} with money due`}
         />
         <Stat
+          label="Credit held"
+          value={money(held.total)}
+          hint={`${held.count} work order${held.count === 1 ? '' : 's'} with credit to use or refund`}
+        />
+        <Stat
           label="This month"
-          value={money(monthTotal)}
-          hint={plural(monthPayments.length, 'receipt')}
+          value={money(monthTotals.net)}
+          hint={plural(monthTotals.receiptCount, 'receipt')}
         />
       </div>
 
@@ -172,6 +253,17 @@ export default function Payments() {
 
       <section className="card">
         <div className="card-head">
+          <h2>Receipts by period</h2>
+          <span className="muted">Check these against the bank and GCash records</span>
+        </div>
+        <div className="grid-2">
+          <PeriodTable title="This week" totals={weekTotals} money={money} />
+          <PeriodTable title="This month" totals={monthTotals} money={money} />
+        </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head">
           <h2>Receipts and refunds on {prettyDate(date)}</h2>
           <span className="muted">{money(summary.total)}</span>
         </div>
@@ -230,8 +322,15 @@ export default function Payments() {
                             return;
                           }
                         }
-                        if (window.confirm(`Delete this ${money(payment.amount)} payment?`)) {
+                        const note = pastDayDeleteNote('receipt', payment.date);
+                        if (
+                          window.confirm(`${note}Delete this ${money(payment.amount)} payment?`)
+                        ) {
                           dispatch({ type: 'payment/delete', id: payment.id });
+                          offerUndo(
+                            `Receipt of ${money(payment.amount)}${job ? ` on #${job.number}` : ''} deleted.`,
+                            () => dispatch({ type: 'payment/add', payment }),
+                          );
                         }
                       }}
                     >
@@ -267,6 +366,16 @@ export default function Payments() {
           </ul>
         )}
       </section>
+
+      <UndoBar
+        offer={offer}
+        onUndo={() => {
+          if (!offer) return;
+          offer.run();
+          clearUndo();
+        }}
+        onDismiss={clearUndo}
+      />
     </div>
   );
 }
