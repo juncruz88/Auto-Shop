@@ -45,6 +45,11 @@ input[type=date],input[type=search]{font:inherit;font-size:13.5px;color:var(--in
 .cols .kindSel{width:auto;font-size:11.5px;padding:4px 6px;border-radius:7px}
 tr.sub td{font-weight:600;background:#f6fefc!important;border-top:1px solid #ccfbf1}
 label.inline{display:flex;gap:8px;align-items:center;flex:0 0 auto;color:var(--ink);font-size:13px}
+.recipe{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:10px;padding:9px 11px;margin:0 0 10px;
+  display:flex;gap:9px;flex-wrap:wrap;align-items:center;font-size:12.5px;line-height:1.45}
+.recipe b{font-weight:700}
+.recipe button{font-size:12px;padding:5px 10px;font-weight:600}
+.warn{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:10px;padding:8px 10px;margin:0 0 10px;font-size:12.5px}
 input[type=checkbox]{width:18px;height:18px;accent-color:var(--accent);margin:0}
 .grid{display:flex;gap:10px;flex-wrap:wrap}
 label{display:grid;gap:5px;font-size:12px;color:var(--mut);flex:1 1 190px;min-width:0}
@@ -97,6 +102,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   <section id="colsCard" hidden>
     <h2><b>2</b> · Columns</h2>
     <p class="hint">Untick a column to delete it from the result. Use the arrows to move it. Type over a title to rename it.</p>
+    <p class="note recipe" id="recipeNote" role="status" aria-live="polite" hidden></p>
     <ol class="cols" id="colList"></ol>
     <div class="row" style="margin-top:10px">
       <button class="ghost" id="resetBtn" type="button">Reset columns</button>
@@ -162,6 +168,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   <section id="saveCard" hidden>
     <h2><b>5</b> · Save</h2>
     <p class="hint">The Excel file keeps your column titles, the sorted order and a bold total row.</p>
+    <p class="note warn" id="saveWarn" hidden></p>
     <div class="row">
       <button id="xlsxBtn" type="button">Download Excel (.xlsx)</button>
       <button class="ghost" id="csvBtn" type="button">Download CSV</button>
@@ -527,7 +534,7 @@ function parseDate(v,mode){
 
 /* ---------- state ---------- */
 const state={headers:[],rows:[],cols:[],meta:[],name:'cleaned',sortCol:-1,sortDir:'asc',sumCol:-1,
-  groupCol:-1,dateMode:'auto',book:null,bookName:'',raw:null,rawLabel:'',headerRow:0,recipeNote:'',
+  groupCol:-1,dateMode:'auto',book:null,bookName:'',raw:null,rawLabel:'',headerRow:0,recipeApplied:false,
   f:{dateCol:-1,from:'',to:'',find:'',findCol:-1,drop:false}};
 const PREVIEW_MAX=200;
 
@@ -640,7 +647,7 @@ function loadTable(headers,rows,label){
   state.sortCol=firstDate>=0?firstDate:-1;
   state.sortDir='asc';
   state.sumCol=money!==undefined?money:(nums.length?nums[nums.length-1]:-1);
-  state.recipeNote=applyRecipe()?'Remembered settings from your last file with these titles.':'';
+  state.recipeApplied=applyRecipe();
   ['colsCard','sortCard','previewCard','saveCard'].forEach(id=>$('#'+id).hidden=false);
   renderCols(); renderControls(); render();
   $('#srcStatus').textContent=rows.length+' row'+(rows.length===1?'':'s')+' · '+width+' column'+(width===1?'':'s');
@@ -667,7 +674,23 @@ function renderCols(){
       +'</select></li>';
   }).join('');
   const on=state.cols.filter(c=>c.on).length;
-  $('#colStatus').textContent=on+' of '+state.cols.length+' columns kept'+(state.recipeNote?' · '+state.recipeNote:'');
+  $('#colStatus').textContent=on+' of '+state.cols.length+' columns kept';
+  renderRecipeNote();
+}
+/* remembered settings can hide columns the user never ticked: say so before a save */
+function renderRecipeNote(){
+  const hidden=state.cols.filter(c=>!c.on).map(c=>c.title);
+  const note=$('#recipeNote'), warn=$('#saveWarn');
+  note.hidden=!state.recipeApplied;
+  if(state.recipeApplied){
+    note.innerHTML=hidden.length
+      ? '<span><b>Remembered settings</b> from your last file hid '+hidden.length+' column'+(hidden.length===1?'':'s')
+        +': '+esc(hidden.join(', '))+'.</span><button class="ghost" type="button" id="showAllBtn">Show every column</button>'
+      : '<span><b>Remembered settings</b> from your last file were applied. Check the columns below before you save.</span>';
+  }
+  warn.hidden=!(state.recipeApplied&&hidden.length);
+  if(!warn.hidden) warn.textContent='Saving now leaves out '+hidden.length+' column'+(hidden.length===1?'':'s')
+    +': '+hidden.join(', ')+'. Choose “Show every column” above if you need them.';
 }
 
 /* ---------- sort / total controls ---------- */
@@ -1187,6 +1210,7 @@ $('#colList').addEventListener('change',e=>{
   if(box){
     const col=state.cols[+box.dataset.i];
     col.on=box.checked;
+    state.recipeApplied=false;
     if(!col.on&&col.orig===state.sumCol) state.sumCol=-1;
     if(!col.on&&col.orig===state.groupCol) state.groupCol=-1;
     if(!col.on&&col.orig===state.f.dateCol) state.f.dateCol=-1;
@@ -1198,6 +1222,7 @@ $('#colList').addEventListener('change',e=>{
     renderCols(); renderControls(); render(); saveRecipe();
   }else if(kind){
     state.cols[+kind.dataset.i].kind=kind.value||null;
+    state.recipeApplied=false;
     if(state.sumCol>=0&&kindAt(state.sumCol)!=='num') state.sumCol=-1;
     refresh(); saveRecipe();
   }else if(title){
@@ -1212,13 +1237,20 @@ $('#colList').addEventListener('click',e=>{
   if(j<0||j>=state.cols.length) return;
   const [c]=state.cols.splice(i,1);
   state.cols.splice(j,0,c);
+  state.recipeApplied=false;
   renderCols(); renderControls(); render(); saveRecipe();
 });
 $('#resetBtn').onclick=()=>{
   state.cols=state.headers.map((t,i)=>({orig:i,title:t,on:true,kind:null}));
-  state.recipeNote='';
+  state.recipeApplied=false;
   refresh(); saveRecipe();
 };
+$('#recipeNote').addEventListener('click',e=>{
+  if(!e.target.closest('#showAllBtn')) return;
+  state.cols.forEach(c=>{c.on=true;});
+  state.recipeApplied=false;
+  renderCols(); renderControls(); render(); saveRecipe();
+});
 $('#sortCol').onchange=e=>{state.sortCol=+e.target.value;renderControls();render();saveRecipe();};
 $('#sortDir').onchange=e=>{state.sortDir=e.target.value;render();saveRecipe();};
 $('#sumCol').onchange=e=>{state.sumCol=+e.target.value;renderControls();render();saveRecipe();};
