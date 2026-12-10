@@ -51,7 +51,12 @@ describe('screen lock PIN', () => {
     expect(verifyPin('4822')).toBe(false);
     const stored = localStorage.getItem('ridgeline:screen-lock');
     expect(stored).toBeTruthy();
-    expect(stored).not.toContain('4821');
+    const record = JSON.parse(stored as string) as Record<string, unknown>;
+    expect(Object.keys(record).sort()).toEqual(['hash', 'rounds', 'salt']);
+    expect(record).not.toHaveProperty('pin');
+    expect(typeof record.salt).toBe('string');
+    expect(typeof record.hash).toBe('string');
+    expect(typeof record.rounds).toBe('number');
   });
 
   it('rejects a new PIN that is not four digits', () => {
