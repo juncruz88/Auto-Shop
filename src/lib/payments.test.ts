@@ -4,9 +4,9 @@ import {
   collectionDays,
   collectionsOn,
   creditSentAway,
+  editCreditHandback,
   jobPaymentTotals,
   paymentDeleteShortfall,
-  requoteCredit,
 } from './payments';
 
 const job = (id: string, price: number, number = 1000): Job => ({
@@ -178,7 +178,7 @@ describe('paymentDeleteShortfall', () => {
   });
 });
 
-describe('requoteCredit', () => {
+describe('editCreditHandback', () => {
   const written = { ...job('a', 100), taxRate: 0.0825 };
   const payments = [payment('p1', 'a', 120)];
   const refund = move('m1', 'a', 11.75, { kind: 'refund', method: 'cash' });
@@ -194,16 +194,65 @@ describe('requoteCredit', () => {
 
     const requoted = { ...written, taxRate: 0.05 };
 
-    expect(requoteCredit(written, requoted, payments, 0, [refund])).toBe(3.25);
+    expect(editCreditHandback(written, requoted, payments, 0, [refund])).toBe(3.25);
     expect(jobPaymentTotals(requoted, payments, 0, [refund]).credit).toBe(3.25);
   });
 
-  it('allows a re-quote when no credit has moved off the job', () => {
-    expect(requoteCredit(written, { ...written, taxRate: 0.05 }, payments, 0)).toBe(0);
+  it('holds back the credit a cheaper line would hand back after a refund', () => {
+    const cheaper = {
+      ...written,
+      items: [{ ...written.items[0], unitPrice: 50 }],
+    };
+
+    expect(jobPaymentTotals(cheaper, payments, 0, [refund])).toMatchObject({
+      total: 54.13,
+      paid: 108.25,
+      credit: 54.12,
+      status: 'paid',
+    });
+    expect(editCreditHandback(written, cheaper, payments, 0, [refund])).toBe(54.12);
+  });
+
+  it('holds back the credit a cheaper line would hand back after a transfer', () => {
+    const transfer = move('m1', 'a', 11.75, { toJobId: 'b' });
+    const cheaper = {
+      ...written,
+      items: [{ ...written.items[0], unitPrice: 80 }],
+    };
+
+    expect(editCreditHandback(written, cheaper, payments, 0, [transfer])).toBe(21.65);
+  });
+
+  it('allows a line edit that raises the total past what already moved', () => {
+    const dearer = {
+      ...written,
+      items: [{ ...written.items[0], unitPrice: 150 }],
+    };
+
+    expect(editCreditHandback(written, dearer, payments, 0, [refund])).toBe(0);
+  });
+
+  it('allows an edit when no credit has moved off the job', () => {
+    expect(editCreditHandback(written, { ...written, taxRate: 0.05 }, payments, 0)).toBe(0);
   });
 
   it('allows a re-quote that raises the total past what already moved', () => {
-    expect(requoteCredit(written, { ...written, taxRate: 0.1 }, payments, 0, [refund])).toBe(0);
+    expect(editCreditHandback(written, { ...written, taxRate: 0.1 }, payments, 0, [refund])).toBe(
+      0,
+    );
+  });
+
+  it('counts only the new credit when the job already carried credit', () => {
+    const paid = { ...job('a', 100), taxRate: 0 };
+    const receipts = [payment('p1', 'a', 300)];
+    const refunded = move('m1', 'a', 50, { kind: 'refund', method: 'cash' });
+    const cheaper = { ...paid, items: [{ ...paid.items[0], unitPrice: 90 }] };
+
+    expect(jobPaymentTotals(paid, receipts, 0, [refunded]).credit).toBe(150);
+    expect(editCreditHandback(paid, cheaper, receipts, 0, [refunded])).toBe(10);
+    expect(editCreditHandback(paid, { ...paid, notes: 'Edited' }, receipts, 0, [refunded])).toBe(
+      0,
+    );
   });
 });
 

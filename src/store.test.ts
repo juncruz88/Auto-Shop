@@ -177,6 +177,58 @@ describe('job/save re-quote guard', () => {
     expect(workOrderA(next).taxRate).toBe(0.12);
   });
 
+  it('refuses a cheaper line that would hand back credit already refunded', () => {
+    const edited = {
+      ...written,
+      items: [{ ...written.items[0], unitPrice: 50 }],
+    };
+
+    const next = reducer(state, { type: 'job/save', job: edited });
+
+    expect(next).toBe(state);
+    expect(workOrderA(next).items[0].unitPrice).toBe(100);
+  });
+
+  it('refuses a cheaper line that would hand back credit already moved', () => {
+    const transferred = move('m1', 'a', 11.75, { toJobId: 'b' });
+    const moved: AppState = { ...shopState(payments, [transferred]), jobs: [written] };
+    const edited = {
+      ...written,
+      items: [{ ...written.items[0], unitPrice: 80 }],
+    };
+
+    const next = reducer(moved, { type: 'job/save', job: edited });
+
+    expect(next).toBe(moved);
+    expect(workOrderA(next).items[0].unitPrice).toBe(100);
+  });
+
+  it('allows a cheaper line once the refund is undone', () => {
+    const undone = reducer(state, { type: 'credit/delete', id: 'm1' });
+    const edited = {
+      ...written,
+      items: [{ ...written.items[0], unitPrice: 50 }],
+    };
+
+    const next = reducer(undone, { type: 'job/save', job: edited });
+
+    expect(workOrderA(next).items[0].unitPrice).toBe(50);
+    expect(
+      jobPaymentTotals(workOrderA(next), next.payments, next.taxRate, next.creditMoves),
+    ).toMatchObject({ total: 54.13, paid: 120, credit: 65.87 });
+  });
+
+  it('allows a line edit that raises the total past the moved credit', () => {
+    const edited = {
+      ...written,
+      items: [{ ...written.items[0], unitPrice: 150 }],
+    };
+
+    const next = reducer(state, { type: 'job/save', job: edited });
+
+    expect(workOrderA(next).items[0].unitPrice).toBe(150);
+  });
+
   it('keeps saving unrelated edits on a job that moved credit', () => {
     const next = reducer(state, { type: 'job/save', job: { ...written, notes: 'Edited' } });
 

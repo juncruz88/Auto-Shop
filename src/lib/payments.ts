@@ -70,20 +70,26 @@ export function creditSentAway(creditMoves: CreditMove[], jobId: ID): number {
 }
 
 /**
- * Credit a re-quote would hand back on a job that already sent money away.
+ * Credit an edit would hand back on a job that already sent money away.
  * The receipts that funded that move were taken against the old total, so a
- * lower total must not make the same money refundable a second time. Zero means
- * the rate change is safe to save.
+ * lower total must not make the same money refundable a second time. A cheaper
+ * line drops the total the same way a lower rate does, so both are measured the
+ * same way. Credit the job already carried is the baseline and is not counted
+ * twice, so unrelated edits on a job that has credit still save. Zero means the
+ * edit is safe to save.
  */
-export function requoteCredit(
+export function editCreditHandback(
   written: Job,
-  requoted: Job,
+  edited: Job,
   payments: Payment[],
   taxRate: number,
   creditMoves: CreditMove[] = [],
 ): number {
   if (creditSentAway(creditMoves, written.id) <= 0) return 0;
-  return jobPaymentTotals(requoted, payments, taxRate, creditMoves).credit;
+  const settled = jobPaymentTotals(written, payments, taxRate, creditMoves).credit;
+  const after = jobPaymentTotals(edited, payments, taxRate, creditMoves).credit;
+  const handback = round2(after - settled);
+  return handback > 0.004 ? handback : 0;
 }
 
 /**

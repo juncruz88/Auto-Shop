@@ -26,8 +26,8 @@ import type {
   Vehicle,
 } from './types';
 import { seedState } from './seed';
-import { appliedTaxRate, formatMoney } from './lib/format';
-import { jobPaymentTotals, paymentDeleteShortfall, requoteCredit } from './lib/payments';
+import { formatMoney } from './lib/format';
+import { editCreditHandback, jobPaymentTotals, paymentDeleteShortfall } from './lib/payments';
 import { dayCloseOn, isDayClosed, jobClosedDay } from './lib/cashUp';
 import {
   AUTO_BACKUP_INTERVAL_MS,
@@ -151,12 +151,18 @@ export function reducer(state: AppState, action: Action): AppState {
         ...action.job,
         taxRate: clampTaxRate(action.job.taxRate ?? previous?.taxRate, state.taxRate),
       };
-      // A re-quote must not hand back money this job already sent to another job
-      // or refunded: those receipts were taken against the old total.
+      // An edit must not hand back money this job already sent to another job or
+      // refunded: those receipts were taken against the old total, so a cheaper
+      // line drops the total the same way a lower rate does.
       if (
         previous &&
-        appliedTaxRate(saved, state.taxRate) !== appliedTaxRate(previous, state.taxRate) &&
-        requoteCredit(previous, saved, state.payments, state.taxRate, state.creditMoves) > 0
+        editCreditHandback(
+          previous,
+          saved,
+          state.payments,
+          state.taxRate,
+          state.creditMoves,
+        ) > 0
       ) {
         return state;
       }

@@ -5,7 +5,6 @@ import {
   JOB_STATUS,
   JOB_STATUS_ORDER,
   addDays,
-  appliedTaxRate,
   jobTotals,
   prettyDate,
   taxPercent,
@@ -14,10 +13,10 @@ import {
 import {
   PAYMENT_METHOD_LABEL,
   creditMovesForJob,
+  editCreditHandback,
   jobPaymentTotals,
   paymentDeleteShortfall,
   paymentsForJob,
-  requoteCredit,
 } from '../lib/payments';
 import { Button, Field, Modal } from './ui';
 import ScanModal from './ScanModal';
@@ -101,21 +100,18 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
   const stagedTotals = stagedJob
     ? jobPaymentTotals(stagedJob, state.payments, state.taxRate, state.creditMoves)
     : null;
-  const rateChanged =
-    savedJob && stagedJob
-      ? appliedTaxRate(stagedJob, state.taxRate) !== appliedTaxRate(savedJob, state.taxRate)
-      : false;
-  // Credit already moved off this work order must not become refundable again.
-  const unfundedCredit =
-    savedJob && stagedJob && rateChanged
-      ? requoteCredit(savedJob, stagedJob, state.payments, state.taxRate, state.creditMoves)
-      : 0;
   const hasSettledMoney = jobPayments.length > 0 || jobMoves.length > 0;
   // Any edit that moves the total — a re-quote or changed lines — is measured
   // against the money already on the work order.
   const pricingChanged = Boolean(
     paymentTotals && stagedTotals && Math.abs(stagedTotals.total - paymentTotals.total) > 0.004,
   );
+  // Credit already moved off this work order must not become refundable again,
+  // whether a cheaper line or a lower rate dropped the total.
+  const unfundedCredit =
+    savedJob && stagedJob && pricingChanged
+      ? editCreditHandback(savedJob, stagedJob, state.payments, state.taxRate, state.creditMoves)
+      : 0;
   // A settled work order must not quietly start owing money again.
   const leavesOwing = Boolean(
     paymentTotals?.status === 'paid' && stagedTotals && stagedTotals.balance > 0,
@@ -124,7 +120,7 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
     !stagedTotals || !pricingChanged || !hasSettledMoney
       ? null
       : unfundedCredit > 0
-        ? `Saving would hand back ${money(unfundedCredit)} of credit this work order already sent to another job or refunded. Raise the rate back, or undo that move first.`
+        ? `Saving would hand back ${money(unfundedCredit)} of credit this work order already sent to another job or refunded. Raise the total back, or undo that move first.`
         : stagedTotals.balance > 0
           ? `After saving: ${money(stagedTotals.paid)} paid, ${money(stagedTotals.balance)} due.`
           : stagedTotals.credit > 0

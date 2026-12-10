@@ -233,6 +233,36 @@ describe('JobModal tax rate', () => {
     confirm.mockRestore();
   });
 
+  it('refuses a line edit that would hand back credit already refunded', () => {
+    mocks.state.payments = [settledPayment(120)];
+    mocks.state.creditMoves = [refund(11.75)];
+
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Brake job' }));
+
+    expect(screen.getByText(/saving would hand back 108\.25 of credit/i)).toBeTruthy();
+    const save = screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+
+    fireEvent.click(save);
+
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('refuses a line edit that would hand back credit already moved to another job', () => {
+    mocks.state.payments = [settledPayment(120)];
+    mocks.state.creditMoves = [{ ...refund(11.75), kind: 'transfer', toJobId: 'job-2' }];
+
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Brake job' }));
+
+    expect(screen.getByText(/saving would hand back 108\.25 of credit/i)).toBeTruthy();
+    const save = screen.getByRole('button', { name: 'Save changes' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+  });
+
   it('does not ask when edited lines leave a credit instead of a balance', () => {
     mocks.state.payments = [settledPayment(108.25)];
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
