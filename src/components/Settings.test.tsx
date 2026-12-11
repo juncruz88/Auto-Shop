@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Settings from './Settings';
 import { addDays, prettyDate } from '../lib/format';
@@ -190,35 +190,198 @@ describe('Settings names the past money days a replace rewrites', () => {
     mocks.state.payments = [];
   });
 
-  function expectPastDayNamed(dialog: HTMLElement) {
+  async function expectPastDayNamed(dialog: HTMLElement, subject: string) {
     const note =
-      within(dialog).getByText(/The shop has money records dated/).textContent ?? '';
+      (await within(dialog).findByText(new RegExp(`${subject} has money records dated`)))
+        .textContent ?? '';
     expect(note).toContain(prettyDate(past));
     expect(note).toContain('Cash-up total for that past day');
+  }
+
+  /** A whole backup file that holds one cash receipt on each of the given days. */
+  function backupFile(days: string[]) {
+    const fileState = {
+      customers: [
+        {
+          id: 'c1',
+          name: 'Old Customer',
+          phone: '',
+          email: '',
+          address: '',
+          notes: '',
+          createdAt: '2026-11-01T00:00:00.000Z',
+        },
+      ],
+      vehicles: [
+        {
+          id: 'v1',
+          customerId: 'c1',
+          year: 2016,
+          make: 'Toyota',
+          model: 'Hilux',
+          vin: '',
+          plate: 'NBC 4821',
+          mileage: 100000,
+        },
+      ],
+      items: [],
+      jobs: [
+        {
+          id: 'j1',
+          number: 1001,
+          customerId: 'c1',
+          vehicleId: 'v1',
+          status: 'completed',
+          technician: '',
+          promisedAt: days[0],
+          mileageIn: 100000,
+          notes: '',
+          createdAt: `${days[0]}T08:00:00.000Z`,
+          items: [],
+          taxRate: 0.1,
+        },
+      ],
+      payments: days.map((date, index) => ({
+        id: `pay-file-${index}`,
+        jobId: 'j1',
+        amount: 100,
+        method: 'cash',
+        reference: '',
+        date,
+        createdAt: `${date}T09:00:00.000Z`,
+      })),
+      creditMoves: [],
+      dayCloses: [],
+      appointments: [],
+      settings: { shopName: 'Old Shop', currency: 'PHP' },
+      taxRate: 0.1,
+      nextJobNumber: 1002,
+    };
+    return new File(
+      [JSON.stringify({ app: 'ridgeline-autoshop', state: fileState })],
+      'shop-backup.json',
+      { type: 'application/json' },
+    );
   }
 
   it('names the day before a local snapshot restore', async () => {
     render(<Settings />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
-    expectPastDayNamed(await screen.findByRole('dialog'));
+    await expectPastDayNamed(await screen.findByRole('dialog'), 'This snapshot');
   });
 
   it('names the day before a file restore', async () => {
-    const json = JSON.stringify({ app: 'ridgeline-autoshop', state: mocks.state });
-    const file = new File([json], 'shop-backup.json', { type: 'application/json' });
     render(<Settings />);
 
     const input = document.querySelector('input[type="file"]')!;
-    fireEvent.change(input, { target: { files: [file] } });
-    expectPastDayNamed(await screen.findByRole('dialog'));
+    fireEvent.change(input, { target: { files: [backupFile([past])] } });
+    await expectPastDayNamed(await screen.findByRole('dialog'), 'This backup');
+  });
+
+  it('names the days in the file, not the days in the open shop', async () => {
+    const fileDays = [addDays(-10), addDays(-12)];
+    render(<Settings />);
+
+    const input = document.querySelector('input[type="file"]')!;
+    fireEvent.change(input, { target: { files: [backupFile(fileDays)] } });
+
+    const dialog = await screen.findByRole('dialog');
+    const note =
+      (await within(dialog).findByText(/This backup has money records dated/)).textContent ?? '';
+    expect(note).toContain(prettyDate(fileDays[0]));
+    expect(note).toContain(prettyDate(fileDays[1]));
+    expect(note).not.toContain(prettyDate(past));
+  });
+
+  it('names the days in the snapshot, not the days in the open shop', async () => {
+    const snapshotDay = addDays(-20);
+    mocks.getLocalBackup.mockResolvedValue({
+      ...mocks.backup,
+      state: {
+        ...mocks.state,
+        payments: [
+          {
+            id: 'pay-snap',
+            jobId: 'job-1',
+            amount: 90,
+            method: 'cash' as const,
+            reference: '',
+            date: snapshotDay,
+            createdAt: `${snapshotDay}T09:00:00.000Z`,
+          },
+        ],
+      },
+    });
+    render(<Settings />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+
+    const dialog = await screen.findByRole('dialog');
+    const note =
+      (await within(dialog).findByText(/This snapshot has money records dated/)).textContent ?? '';
+    expect(note).toContain(prettyDate(snapshotDay));
+    expect(note).not.toContain(prettyDate(past));
+  });
+
+  it('opens the snapshot question only after the snapshot is read', async () => {
+    const snapshotDay = addDays(-20);
+    let read: (value: unknown) => void = () => {};
+    mocks.getLocalBackup.mockReturnValue(
+      new Promise((resolve) => {
+        read = resolve;
+      }),
+    );
+    render(<Settings />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+    await waitFor(() => expect(mocks.getLocalBackup).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await act(async () => {
+      read({
+        ...mocks.backup,
+        state: {
+          ...mocks.state,
+          payments: [
+            {
+              id: 'pay-snap',
+              jobId: 'job-1',
+              amount: 90,
+              method: 'cash' as const,
+              reference: '',
+              date: snapshotDay,
+              createdAt: `${snapshotDay}T09:00:00.000Z`,
+            },
+          ],
+        },
+      });
+    });
+
+    // The question opens with the note already in it, so the warning never
+    // arrives late.
+    const dialog = await screen.findByRole('dialog');
+    expect(
+      within(dialog).getByText(/This snapshot has money records dated/).textContent ?? '',
+    ).toContain(prettyDate(snapshotDay));
+  });
+
+  it('opens no question when the snapshot cannot be read', async () => {
+    mocks.getLocalBackup.mockResolvedValue(null);
+    render(<Settings />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+    expect((await screen.findByRole('alert')).textContent).toContain(
+      'That local backup is no longer available.',
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('names the day before a demo reset', async () => {
     render(<Settings />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Reset demo data' }));
-    expectPastDayNamed(await screen.findByRole('dialog'));
+    await expectPastDayNamed(await screen.findByRole('dialog'), 'The shop');
   });
 });
 

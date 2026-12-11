@@ -13,6 +13,7 @@ import {
   jobPaymentTotals,
   migratedMoneyNotice,
   moneyHistoryDaysNote,
+  incomingMoneyDaysNote,
   pastDayDeleteNote,
   paymentDeleteShortfall,
   refundNeedsReference,
@@ -189,6 +190,40 @@ describe('moneyHistoryDaysNote', () => {
     const transfer = move('m1', 'a', 5, { toJobId: 'b', date: '2026-12-05' });
 
     expect(moneyHistoryDaysNote(payments, [transfer], '2026-12-10')).toBe('');
+  });
+});
+
+describe('incomingMoneyDaysNote', () => {
+  it('names each past day the incoming records hold', () => {
+    const payments = [
+      payment('p1', 'a', 100, '2026-11-20'),
+      payment('p2', 'b', 50, '2026-11-25'),
+    ];
+
+    expect(incomingMoneyDaysNote(payments, [], '2026-12-10', 'This backup')).toBe(
+      'This backup has money records dated Fri, Nov 20 and Wed, Nov 25. Restoring it changes the Cash-up totals for those past days. ',
+    );
+  });
+
+  it('speaks of one past day in the singular and names a snapshot', () => {
+    expect(
+      incomingMoneyDaysNote(
+        [payment('p1', 'a', 10, '2026-11-20')],
+        [],
+        '2026-12-10',
+        'This snapshot',
+      ),
+    ).toBe(
+      'This snapshot has money records dated Fri, Nov 20. Restoring it changes the Cash-up total for that past day. ',
+    );
+  });
+
+  it('says nothing when the incoming records hold no past day', () => {
+    const payments = [payment('p1', 'a', 10, '2026-12-10'), payment('p2', 'a', 10, '2026-12-11')];
+    const transfer = move('m1', 'a', 5, { toJobId: 'b', date: '2026-12-05' });
+
+    expect(incomingMoneyDaysNote(payments, [transfer], '2026-12-10')).toBe('');
+    expect(incomingMoneyDaysNote([], [], '2026-12-10')).toBe('');
   });
 });
 

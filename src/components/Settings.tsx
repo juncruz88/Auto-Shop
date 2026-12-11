@@ -13,12 +13,13 @@ import {
   type ExternalBackupStatus,
   type LocalBackupSummary,
 } from '../lib/localBackups';
-import { moneyHistoryDaysNote } from '../lib/payments';
+import { incomingMoneyDaysNote, moneyHistoryDaysNote } from '../lib/payments';
 import { runWithSafetySnapshot } from '../lib/safetyGate';
 import { useBackupHealth } from '../lib/useBackupHealth';
 import { PIN_LENGTH, hasPin, requestLock } from '../lib/pin';
 import PinModal, { type PinMode } from './PinModal';
 import { Button, Field, PageHeader, TypedConfirm } from './ui';
+import type { AppState } from '../types';
 
 const MAX_BACKUP_BYTES = 10 * 1024 * 1024;
 const RELEASES_URL = 'https://github.com/juncruz88/Auto-Shop/releases/latest';
@@ -55,6 +56,7 @@ export default function Settings() {
   const [error, setError] = useState('');
   const [pending, setPending] = useState<RestorePreview | null>(null);
   const [pendingLocal, setPendingLocal] = useState<LocalBackupSummary | null>(null);
+  const [pendingLocalState, setPendingLocalState] = useState<AppState | null>(null);
   const [pendingReset, setPendingReset] = useState(false);
   const [pinSet, setPinSet] = useState(() => hasPin());
   const [pinMode, setPinMode] = useState<PinMode | null>(null);
@@ -85,6 +87,24 @@ export default function Settings() {
     state.payments ?? [],
     state.creditMoves ?? [],
   ).trim();
+  // A restore brings its own money records in, so the days it names are the
+  // past days in the incoming file or snapshot, not the days in the open shop.
+  const fileMoneyNote = pending
+    ? incomingMoneyDaysNote(
+        pending.state.payments ?? [],
+        pending.state.creditMoves ?? [],
+        undefined,
+        'This backup',
+      ).trim()
+    : '';
+  const snapshotMoneyNote = pendingLocalState
+    ? incomingMoneyDaysNote(
+        pendingLocalState.payments ?? [],
+        pendingLocalState.creditMoves ?? [],
+        undefined,
+        'This snapshot',
+      ).trim()
+    : '';
 
   useEffect(() => {
     setShopName(state.settings.shopName);
@@ -215,6 +235,26 @@ export default function Settings() {
       setError(err instanceof Error ? err.message : 'Could not save a local snapshot.');
     } finally {
       setSnapshotting(false);
+    }
+  }
+
+  /**
+   * Reads the snapshot first, then opens the question, so the past days it
+   * holds are named from the first moment and never change under the user.
+   */
+  async function openLocalBackup(backup: LocalBackupSummary) {
+    setError('');
+    setPendingLocalState(null);
+    try {
+      const record = await getLocalBackup(backup.id);
+      if (!record) {
+        setError('That local backup is no longer available.');
+        return;
+      }
+      setPendingLocalState(record.state);
+      setPendingLocal(backup);
+    } catch {
+      setError('That local backup could not be read.');
     }
   }
 
@@ -412,7 +452,7 @@ export default function Settings() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={() => setPendingLocal(backup)}
+                  onClick={() => void openLocalBackup(backup)}
                 >
                   Restore
                 </Button>
@@ -586,9 +626,9 @@ export default function Settings() {
               </ul>
             </div>
           ) : null}
-          {pastMoneyNote ? (
+          {fileMoneyNote ? (
             <div className="backup-notes" role="status">
-              {pastMoneyNote}
+              {fileMoneyNote}
             </div>
           ) : null}
           <p className="muted">Its shop name, currency and tax rate are applied too.</p>
@@ -613,7 +653,10 @@ export default function Settings() {
           subtitle="The current shop data will be replaced."
           phrase="REPLACE"
           confirmLabel="Replace data"
-          onClose={() => setPendingLocal(null)}
+          onClose={() => {
+            setPendingLocal(null);
+            setPendingLocalState(null);
+          }}
           onConfirm={() => restoreLocalBackup(pendingLocal)}
         >
           <div className="backup-summary">
@@ -629,9 +672,9 @@ export default function Settings() {
               </strong>
             </div>
           </div>
-          {pastMoneyNote ? (
+          {snapshotMoneyNote ? (
             <div className="backup-notes" role="status">
-              {pastMoneyNote}
+              {snapshotMoneyNote}
             </div>
           ) : null}
           <p className="muted">A safety snapshot of the current shop is saved first.</p>

@@ -67,6 +67,21 @@ export function jobDeletePastDaysNote(
     : `This work order has records dated ${names}. Deleting it changes the Cash-up totals for those past days. `;
 }
 
+/** Every past day that holds a receipt or a refund, oldest first. */
+function pastMoneyDays(
+  payments: Payment[],
+  creditMoves: CreditMove[],
+  on: string,
+): string[] {
+  const days = new Set<string>();
+  const keep = (date: string) => {
+    if (date && date < on) days.add(date);
+  };
+  payments.forEach((payment) => keep(payment.date));
+  creditMoves.filter((move) => move.kind === 'refund').forEach((move) => keep(move.date));
+  return [...days].sort();
+}
+
 /**
  * The words a replace puts in front of its question when the records it drops
  * sit on days already behind us. Restoring a backup or resetting the demo shop
@@ -78,18 +93,32 @@ export function moneyHistoryDaysNote(
   creditMoves: CreditMove[] = [],
   on = today(),
 ): string {
-  const days = new Set<string>();
-  const keep = (date: string) => {
-    if (date && date < on) days.add(date);
-  };
-  payments.forEach((payment) => keep(payment.date));
-  creditMoves.filter((move) => move.kind === 'refund').forEach((move) => keep(move.date));
-  const list = [...days].sort();
+  const list = pastMoneyDays(payments, creditMoves, on);
   if (list.length === 0) return '';
   const names = dayList(list);
   return list.length === 1
     ? `The shop has money records dated ${names}. This changes the Cash-up total for that past day. `
     : `The shop has money records dated ${names}. This changes the Cash-up totals for those past days. `;
+}
+
+/**
+ * The words a restore puts in front of its question when the data on its way in
+ * holds money on days already behind us. The incoming file becomes the shop's
+ * records, so those past Cash-up totals change. Empty when none of the incoming
+ * records is dated before today.
+ */
+export function incomingMoneyDaysNote(
+  payments: Payment[],
+  creditMoves: CreditMove[] = [],
+  on = today(),
+  source = 'This backup',
+): string {
+  const list = pastMoneyDays(payments, creditMoves, on);
+  if (list.length === 0) return '';
+  const names = dayList(list);
+  return list.length === 1
+    ? `${source} has money records dated ${names}. Restoring it changes the Cash-up total for that past day. `
+    : `${source} has money records dated ${names}. Restoring it changes the Cash-up totals for those past days. `;
 }
 
 /**
