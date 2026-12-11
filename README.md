@@ -63,11 +63,13 @@ bun run android:apk    # web build, cap sync, Gradle assembleDebug
 
 Export `JAVA_HOME` and `ANDROID_HOME` first.
 
-The launcher icon is generated, never hand-edited: `assets/icon-background.png`
-is the flat plate, `assets/icon-foreground.png` is the barcode art with
-transparent margins, and `assets/icon-only.png` is the two combined for older
-launchers. Run `bun run android:icons` to rewrite the Android mipmaps from
-these three files.
+The launcher icon and the launch splash screen are generated, never
+hand-edited. `assets/icon-background.png` is the flat plate,
+`assets/icon-foreground.png` is the barcode art with transparent margins,
+`assets/icon-only.png` is the two combined for older launchers, and
+`assets/splash.png` is the plate with the art in the middle. Run
+`bun run android:assets` to rewrite the Android mipmaps and splash images from
+these four files.
 
 ## Run it
 
