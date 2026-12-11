@@ -471,6 +471,51 @@ function sheetRows(xml,shared,dateStyles,dateOff){
   }
   return rows.filter(r=>r.some(v=>String(v).trim()!==''));
 }
+/* another sheet's formula can point at this sheet: Clean!A1 or 'Clean data'!A1 */
+function pointsAtSheet(text,name){
+  const want=String(name||'');
+  if(!want) return false;
+  const re=/(?:'((?:[^']|'')+)'|([A-Za-z_\\][A-Za-z0-9_.]*))!/g;
+  let m;
+  while((m=re.exec(String(text||'')))){
+    const got=m[1]!==undefined?m[1].replace(/''/g,"'"):m[2];
+    if(got===want) return true;
+  }
+  return false;
+}
+/* a table is used as Table1[Amount]; Table10[Amount] is another table */
+function usesTable(text,name){
+  if(!name) return false;
+  const esc=String(name).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  return new RegExp('(^|[^A-Za-z0-9_.])'+esc+'\\s*\\[','i').test(String(text||''));
+}
+/* the formulas of a sheet, without its cell text */
+function formulaTexts(xml){
+  const out=[];
+  const re=/<f\b[^>]*?(?:\/>|>([\s\S]*?)<\/f>)/g;
+  let m;
+  while((m=re.exec(String(xml||'')))) if(m[1]) out.push(m[1]);
+  return out;
+}
+/* names of the tables that sit on one sheet */
+function tableNames(zipRef,path,rels){
+  const out=[];
+  if(!rels) return out;
+  try{
+    const doc=new DOMParser().parseFromString(rels,'application/xml');
+    const dir=path.slice(0,path.lastIndexOf('/')+1);
+    for(const r of doc.getElementsByTagName('Relationship')){
+      if(!/\/table$/.test(r.getAttribute('Type')||'')) continue;
+      const p=partPath(dir,r.getAttribute('Target')||'');
+      const tx=p?zipRef.text(p):'';
+      if(!tx) continue;
+      const t=new DOMParser().parseFromString(tx,'application/xml').getElementsByTagName('table')[0];
+      const nm=t?(t.getAttribute('name')||t.getAttribute('displayName')||''):'';
+      if(nm) out.push(nm);
+    }
+  }catch(e){}
+  return out;
+}
 function openXlsx(buf){
   const zip=readZip(buf);
   const shared=[];
@@ -513,6 +558,20 @@ function openXlsx(buf){
   if(!sheets.length&&zip.has('xl/worksheets/sheet1.xml')) sheets.push({name:'Sheet 1',path:'xl/worksheets/sheet1.xml'});
   if(!sheets.length) throw new Error('No sheets found');
   const extra={sheets:sheets.length,formulas:false,styles:!!zip.text('xl/styles.xml')};
+  /* the formulas of other sheets and the workbook names are read once, when the first sheet opens */
+  let linkText=null;
+  function links(){
+    if(linkText) return linkText;
+    const forms=sheets.map(s=>formulaTexts(zip.text(s.path)));
+    const defs=[];
+    if(wbXml){
+      try{
+        const wbd=new DOMParser().parseFromString(wbXml,'application/xml');
+        for(const dn of wbd.getElementsByTagName('definedName')) defs.push(dn.textContent||'');
+      }catch(e){}
+    }
+    return linkText={forms,defs};
+  }
   return {
     sheetNames:sheets.map(s=>s.name),
     paths:sheets.map(s=>s.path),
@@ -527,7 +586,14 @@ function openXlsx(buf){
       /* the link file of this sheet tells what sits on top of its cells */
       const cut=path.lastIndexOf('/')+1;
       const rels=zip.text(path.slice(0,cut)+'_rels/'+path.slice(cut)+'.rels')||'';
-      return {rows,
+      /* do other sheets or workbook names still point at this sheet? */
+      const lk=links();
+      const all=lk.forms.filter((_,k)=>k!==i).reduce((a,b)=>a.concat(b),[]).concat(lk.defs);
+      const name=sheets[i].name;
+      const tnames=tableNames(zip,path,rels);
+      const crossLinks=all.some(t=>pointsAtSheet(t,name));
+      const crossTable=tnames.some(tn=>all.some(t=>usesTable(t,tn)));
+      return {rows,crossLinks,crossTable,
         comments:/\/(comments|threadedComment)"/.test(rels),
         drawings:/<drawing\b/.test(xml),
         links:/<hyperlinks[\s>]/.test(xml),
@@ -1079,6 +1145,14 @@ function renderSaveInfo(){
       :'This file has one sheet.';
     t+=' The cleaned sheet keeps its place.';
     if(fb.formulas) t+=' Its formulas become the values you see.';
+    /* links on other sheets and workbook names can give new numbers or break */
+    if(fb.path){
+      if(fb.crossLinks) t+=' Formulas on other sheets still point at this sheet. Their results can change, because this sheet has fewer rows or columns.';
+      if(fb.crossTable) t+=' Other sheets use the Excel table from this sheet. That table is not copied, so those formulas show #REF!.';
+      const want=cleanSheetName($('#saveSheet')?$('#saveSheet').value:(state.sheetName||state.name));
+      if((fb.crossLinks||fb.crossTable)&&finalSheetName(fb,want)!==fb.origName)
+        t+=' If you change the sheet name, formulas and names on other sheets that point at this sheet will break.';
+    }
   }else{
     t='Only the cleaned table goes into the new file.';
     if(fb&&fb.formulas) t+=' Formulas are replaced by the values shown here.';
@@ -1346,6 +1420,13 @@ function cutRels(zipRef,relsPath,kind){
   /* an empty link file is no use, so drop it as well */
   return {relsPath,parts,next:/<Relationship\b/.test(next)?next:null};
 }
+/* the name the cleaned sheet gets in the file, after a clash with another sheet */
+function finalSheetName(fb,wantName){
+  const taken=new Set((fb.names||[]).filter(n=>n!==fb.origName).map(n=>String(n).toLowerCase()));
+  let finalName=wantName;
+  for(let k=2;taken.has(finalName.toLowerCase());k++) finalName=(wantName+' '+k).slice(0,31);
+  return finalName;
+}
 /* copy every part of the source file and swap only the sheet that was cleaned */
 function xlsxKeep(zipRef,fb,headers,body,total,types,wantName){
   const enc=new TextEncoder();
@@ -1359,9 +1440,7 @@ function xlsxKeep(zipRef,fb,headers,body,total,types,wantName){
   const base=styles?styles.base:null;
   const swap=new Map();
   if(styles) swap.set('xl/styles.xml',enc.encode(styles.xml));
-  const taken=new Set((fb.names||[]).filter(n=>n!==fb.origName).map(n=>String(n).toLowerCase()));
-  let finalName=wantName;
-  for(let k=2;taken.has(finalName.toLowerCase());k++) finalName=(wantName+' '+k).slice(0,31);
+  const finalName=finalSheetName(fb,wantName);
   if(fb.origName!==finalName){
     const rid=sheetRelId(zipRef,fb.path), wb=zipRef.text('xl/workbook.xml');
     if(rid&&wb){
@@ -1495,10 +1574,10 @@ function openSheet(i){
   const book=state.book;
   if(!book) return;
   try{
-    const {rows,comments,drawings,links,rules,formats,merges,tables}=book.read(i);
+    const {rows,comments,drawings,links,rules,formats,merges,tables,crossLinks,crossTable}=book.read(i);
     state.fromBook={sheets:book.sheetNames.length,formulas:!!(book.extra&&book.extra.formulas),
       path:book.paths&&book.paths[i],origName:book.sheetNames[i]||'',names:book.sheetNames.slice(),
-      comments,drawings,links,rules,formats,merges,tables};
+      comments,drawings,links,rules,formats,merges,tables,crossLinks,crossTable};
     state.sheetName=book.sheetNames[i]||'';
     state.addBase=null; state.addBook=null;
     $('#addSheetWrap').hidden=true;
@@ -1754,6 +1833,8 @@ $('#fFind').oninput=e=>{
   findTimer=setTimeout(()=>{state.picked.clear();render();},150);
 };
 $('#fDrop').onchange=e=>{state.f.drop=e.target.checked;state.picked.clear();render();};
+/* a new sheet name can break links on other sheets, so the note follows the box */
+$('#saveSheet').oninput=()=>renderSaveInfo();
 $('#xlsxBtn').onclick=()=>{
   const name=cleanFileName($('#saveName').value);
   state.name=name;
