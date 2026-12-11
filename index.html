@@ -546,9 +546,18 @@ function tableSpan(body,total){
     inside:stop<0&&body.some(r=>r.subtotal),
     room:!!total&&stop===body.length-1};
 }
+/* the kept table's total row can add the data up by itself. A header or table name with a special
+   character would need quoting inside the formula, so such a table keeps the value the app writes. */
+function liveSum(t,headers,sumAt,span){
+  if(!t||!t.totals||sumAt<0||!span.room) return '';
+  const h=String(headers[sumAt]??'');
+  if(!h||/[\[\]#'@\s]/.test(h)||/[\[\]#'@\s]/.test(String(t.name||''))) return '';
+  return 'SUBTOTAL(109,'+t.name+'['+h+'])';
+}
 /* rewrite the table part for the new range, with the header names that are written now.
-   `withTotal` makes the last row of the range the table's total row. */
-function keepTableXml(xml,ref,headers,withTotal){
+   `withTotal` makes the last row of the range the table's total row, and `sumAt` names the column
+   whose total row adds the data up. */
+function keepTableXml(xml,ref,headers,withTotal,sumAt){
   const src=String(xml||'');
   const open=/<table\b[^>]*>/.exec(src);
   const close=src.lastIndexOf('</table>');
@@ -564,7 +573,8 @@ function keepTableXml(xml,ref,headers,withTotal){
   body=body.replace(/<autoFilter\b[^>]*\/>/,'').replace(/<autoFilter\b[\s\S]*?<\/autoFilter>/,'')
     .replace(/<sortState\b[^>]*\/>/,'').replace(/<sortState\b[\s\S]*?<\/sortState>/,'')
     .replace(/<tableColumns\b[\s\S]*?<\/tableColumns>/,'');
-  const cols=headers.map((h,i)=>'<tableColumn id="'+(i+1)+'" name="'+xlsxEsc(String(h))+'"\/>').join('');
+  const cols=headers.map((h,i)=>'<tableColumn id="'+(i+1)+'" name="'+xlsxEsc(String(h))+'"'
+    +(i===sumAt?' totalsRowFunction="sum"':'')+'/>').join('');
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+tag
     +'<autoFilter ref="'+filt+'"/><tableColumns count="'+headers.length+'">'+cols+'</tableColumns>'+body+'</table>';
 }
@@ -1143,12 +1153,12 @@ function matrix(){
     row.total=true; row.count=n;
     total=row;
   }
-  return {headers:cols.map(c=>c.title),body,total,types:cols.map(c=>typeAt(c.orig))};
+  return {headers:cols.map(c=>c.title),body,total,types:cols.map(c=>typeAt(c.orig)),sumAt};
 }
 
 /* ---------- preview ---------- */
 function render(){
-  const {headers,body,total,types}=matrix();
+  const {headers,body,total,types,sumAt}=matrix();
   const cols=visible();
   let h='<thead><tr><th class="pick" aria-label="Choose rows"></th>'
     +headers.map((t,i)=>'<th'+(types[i].kind==='num'?' class="num"':'')+'>'+esc(t)+'</th>').join('')+'</tr></thead><tbody>';
@@ -1175,7 +1185,9 @@ function render(){
   renderPickStatus();
   const kept=body.filter(r=>!r.subtotal).length;
   const span=tableSpan(body,total);
-  saveFacts={written:body.length,hidden:state.rows.length-kept,inside:span.inside,room:span.room};
+  const keepT=state.fromBook?keepTable(state.fromBook.tableList,headers):null;
+  saveFacts={written:body.length,hidden:state.rows.length-kept,inside:span.inside,room:span.room,
+    live:keepT?liveSum(keepT,headers,sumAt,span):''};
   $('#rowCount').textContent=fmt0(kept)+' rows';
   const notes=[];
   if(state.rows.length!==kept) notes.push(fmt0(state.rows.length-kept)+' of '+fmt0(state.rows.length)+' rows are hidden by the filters.');
@@ -1218,7 +1230,10 @@ function renderSaveInfo(){
       :others>1?'The other '+others+' sheets are copied unchanged.'
       :'This file has one sheet.');
     lines.push('The cleaned sheet keeps its place.');
-    if(fb.formulas) lines.push('Its formulas become the values you see.');
+    /* the kept table's total row may still hold a formula, so the line only covers the other formulas */
+    if(fb.formulas) lines.push(saveFacts&&saveFacts.live
+      ?'Its other formulas become the values you see.'
+      :'Its formulas become the values you see.');
     /* formulas, workbook names and tables that point at this sheet can give new numbers or break */
     if(fb.crossLinks) lines.push('Formulas on other sheets point at this sheet.');
     if(fb.crossNames) lines.push('A workbook name still points at this sheet.');
@@ -1244,10 +1259,15 @@ function renderSaveInfo(){
       lines.push("The Excel table's total row is gone.");
       lines.push('A formula that uses that total can break.');
     }
-    /* a kept total row is the value written here, not a formula that Excel can run again */
+    /* a kept total row adds the data up when the table can hold the sum, and is a value when it cannot */
     if(keepT&&keepT.totals&&saveFacts&&saveFacts.room){
-      lines.push("The table's total row holds a fixed value.");
-      lines.push('It does not update when you change data.');
+      if(saveFacts.live){
+        lines.push("The table's total row adds the data up.");
+        lines.push('It updates when you change data.');
+      }else{
+        lines.push("The table's total row holds a fixed value.");
+        lines.push('It does not update when you change data.');
+      }
     }
     /* a new name breaks only the sheet links, not the table name */
     if(fb.crossLinks||fb.crossNames){
@@ -1381,7 +1401,7 @@ function xlsxEsc(s){
 }
 /* `base` is how many cell styles the file already has, so our styles sit after them.
    A null `base` means the file's styles could not take our styles: write plain cells then. */
-function sheetXml(headers,body,total,types,base,tableRid){
+function sheetXml(headers,body,total,types,base,tableRid,live){
   const styled=typeof base==='number';
   const sb=styled?base:0;
   const rows=[headers.slice(),...body.map(r=>{
@@ -1411,6 +1431,12 @@ function sheetXml(headers,body,total,types,base,tableRid){
     x+='<row r="'+(ri+1)+'">';
     r.forEach((v,ci)=>{
       const ref=colName(ci)+(ri+1);
+      /* the table's total row adds the data up, and holds the value it had so a reader sees a number */
+      if(live&&ri===rows.length-1&&ci===live.at&&typeof v==='number'){
+        const style=styled?' s="'+(sb+(intCol[ci]?5:4))+'"':'';
+        x+='<c r="'+ref+'"'+style+'><f>'+xlsxEsc(live.formula)+'</f><v>'+v+'</v></c>';
+        return;
+      }
       if(styled&&types[ci]&&types[ci].kind==='date'&&!sub&&!(total&&ri===rows.length-1)){
         const info=v===''||v==null?null:excelDate(v,types[ci].mode);
         if(info){
@@ -1546,7 +1572,7 @@ function finalSheetName(fb,wantName){
   return finalName;
 }
 /* copy every part of the source file and swap only the sheet that was cleaned */
-function xlsxKeep(zipRef,fb,headers,body,total,types,wantName){
+function xlsxKeep(zipRef,fb,headers,body,total,types,wantName,sumAt){
   const enc=new TextEncoder();
   let styles=null;
   try{
@@ -1568,12 +1594,14 @@ function xlsxKeep(zipRef,fb,headers,body,total,types,wantName){
   }
   /* the cleaned sheet keeps its table when the table still fits, so other sheets' table formulas go on working */
   const keep=keepTable(fb.tableList,headers);
-  let keepRid='';
+  let keepRid='', live=null;
   if(keep){
     const span=tableSpan(body,total);
     const withTotal=!!keep.totals&&span.room;
+    const formula=withTotal?liveSum(keep,headers,sumAt,span):'';
+    if(formula) live={at:sumAt,formula};
     const ref='A1:'+colName(headers.length-1)+(span.row+(withTotal?1:0));
-    const tx=keepTableXml(zipRef.text(keep.part),ref,headers,withTotal);
+    const tx=keepTableXml(zipRef.text(keep.part),ref,headers,withTotal,formula?sumAt:-1);
     if(tx){ swap.set(keep.part,enc.encode(tx)); keepRid=keep.rid; }
   }
   /* the workbook links to the formula chain; every dropped table takes its part and link with it */
@@ -1602,7 +1630,7 @@ function xlsxKeep(zipRef,fb,headers,body,total,types,wantName){
   const parts=[];
   for(const name of zipRef.names()){
     if(dropParts.has(name)) continue;
-    if(name===fb.path){ parts.push({name,data:enc.encode(sheetXml(headers,body,total,types,base,keepRid))}); continue; }
+    if(name===fb.path){ parts.push({name,data:enc.encode(sheetXml(headers,body,total,types,base,keepRid,live))}); continue; }
     if(swap.has(name)){ parts.push({name,data:swap.get(name)}); continue; }
     const en=zipRef.entry(name);
     if(en) parts.push({name,data:en.data,method:en.method,crc:en.crc,usize:en.usize});
@@ -1610,11 +1638,11 @@ function xlsxKeep(zipRef,fb,headers,body,total,types,wantName){
   return zip(parts);
 }
 function xlsxBlob(sheetName){
-  const {headers,body,total,types}=matrix();
+  const {headers,body,total,types,sumAt}=matrix();
   const enc=new TextEncoder();
   const fb=state.fromBook, zipRef=state.book&&state.book.zip;
   if(fb&&fb.path&&zipRef&&zipRef.has(fb.path))
-    return xlsxKeep(zipRef,fb,headers,body,total,types,cleanSheetName(sheetName||state.name));
+    return xlsxKeep(zipRef,fb,headers,body,total,types,cleanSheetName(sheetName||state.name),sumAt);
   const files=[
     {name:'[Content_Types].xml',xml:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       +'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
