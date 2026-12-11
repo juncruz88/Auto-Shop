@@ -1083,8 +1083,14 @@ function renderSaveInfo(){
     t='Only the cleaned table goes into the new file.';
     if(fb&&fb.formulas) t+=' Formulas are replaced by the values shown here.';
   }
-  const lost=['colours, borders and other formats'];
+  /* a hidden column is not written to the file, so say it before the save */
+  const off=state.cols.filter(c=>!c.on).length;
+  if(off) t+=' You unticked '+(off===1?'one column, so it is':off+' columns, so they are')
+    +' left out of the saved file, not just hidden.';
+  /* a CSV has no colours or formats to lose, so this list appears only for a workbook */
+  const lost=[];
   if(fb){
+    lost.push('colours, borders and other formats');
     if(fb.comments) lost.push('comments');
     if(fb.drawings) lost.push('pictures and drawings');
     if(fb.links) lost.push('hyperlinks');
@@ -1093,7 +1099,8 @@ function renderSaveInfo(){
     if(fb.merges) lost.push('merged cells');
     if(fb.tables) lost.push('Excel table');
   }
-  el.textContent=t+' Not copied from the cleaned sheet: '+lost.join('; ')+'.';
+  if(lost.length) t+=' Not copied from the cleaned sheet: '+lost.join('; ')+'.';
+  el.textContent=t;
 }
 
 /* ---------- saving ---------- */
@@ -1665,7 +1672,7 @@ $('#colList').addEventListener('change',e=>{
       const next=state.cols.find(c=>c.on&&kindAt(c.orig)==='date')||state.cols.find(c=>c.on);
       state.sortCol=next?next.orig:-1;
     }
-    renderCols(); renderControls(); render(); saveRecipe();
+    renderCols(); renderControls(); render(); renderSaveInfo(); saveRecipe();
   }else if(kind){
     pushUndo();
     state.cols[+kind.dataset.i].kind=kind.value||null;
