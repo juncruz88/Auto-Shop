@@ -84,7 +84,7 @@ export default function Inventory() {
           {labor.length === 0 ? (
             <Empty title="No services yet" text="Add your first service to the catalog." />
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap desktop-only">
               <table className="table compact">
                 <thead>
                   <tr>
@@ -114,6 +114,29 @@ export default function Inventory() {
               </table>
             </div>
           )}
+
+          <div className="mobile-cards wrap-lines">
+            {labor.map((item) => (
+              <article className="service-card" key={item.id}>
+                <div className="service-card-head">
+                  <span className="row-main">
+                    <span className="row-title">{item.name}</span>
+                  </span>
+                  <span className="amount">{money(item.price)}</span>
+                </div>
+                <div className="service-card-foot">
+                  <div className="service-card-actions">
+                    <Button variant="ghost" size="sm" onClick={() => setDraft({ ...item })}>
+                      Edit
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => remove(item)}>
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
         </section>
 
         <section className="card">

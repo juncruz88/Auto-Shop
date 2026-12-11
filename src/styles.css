@@ -1960,7 +1960,8 @@ textarea {
 
   .job-card,
   .customer-card,
-  .part-card {
+  .part-card,
+  .service-card {
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -2009,18 +2010,21 @@ textarea {
     border-top: 1px solid #f0f3f6;
   }
 
-  .part-card-head {
+  .part-card-head,
+  .service-card-head {
     display: flex;
     align-items: flex-start;
     gap: 10px;
   }
 
-  .part-card-head .row-main {
+  .part-card-head .row-main,
+  .service-card-head .row-main {
     flex: 1;
     min-width: 0;
   }
 
-  .part-card-foot {
+  .part-card-foot,
+  .service-card-foot {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -2029,7 +2033,8 @@ textarea {
     border-top: 1px solid #f0f3f6;
   }
 
-  .part-card-actions {
+  .part-card-actions,
+  .service-card-actions {
     display: flex;
     gap: 4px;
     margin-left: auto;
