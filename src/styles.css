@@ -1895,11 +1895,13 @@ textarea {
   font-weight: 600;
 }
 
-.local-backup .local-backup-storage.shared {
+/* The modifier keeps the "is-" prefix. A bare "app" class clashes with the
+   app shell rule (min-height: 100vh), which stretched the row on a phone. */
+.local-backup .local-backup-storage.is-shared {
   color: #15803d;
 }
 
-.local-backup .local-backup-storage.app {
+.local-backup .local-backup-storage.is-app {
   color: #b45309;
 }
 

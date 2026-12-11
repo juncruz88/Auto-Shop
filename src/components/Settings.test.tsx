@@ -137,6 +137,39 @@ describe('Settings tax rate', () => {
   });
 });
 
+describe('Settings local backup rows', () => {
+  it('marks an app-storage snapshot without the bare app class', async () => {
+    render(<Settings />);
+
+    const note = await waitFor(() => {
+      const el = document.querySelector('.local-backup-storage');
+      if (!el) throw new Error('no note yet');
+      return el;
+    });
+
+    // A bare "app" class also matches the app shell rule (min-height: 100vh),
+    // which stretched the row to a full screen on a phone.
+    expect(note.classList.contains('app')).toBe(false);
+    expect(note.classList.contains('is-app')).toBe(true);
+    expect(note.textContent).toContain('App storage only');
+  });
+
+  it('marks a shared-downloads snapshot without the bare shared class', async () => {
+    mocks.listLocalBackups.mockResolvedValue([{ ...mocks.backup, storage: 'shared' }]);
+    render(<Settings />);
+
+    const note = await waitFor(() => {
+      const el = document.querySelector('.local-backup-storage');
+      if (!el) throw new Error('no note yet');
+      return el;
+    });
+
+    expect(note.classList.contains('shared')).toBe(false);
+    expect(note.classList.contains('is-shared')).toBe(true);
+    expect(note.textContent).toContain('Shared Downloads');
+  });
+});
+
 describe('Settings safety gate', () => {
   it('does not dispatch when a local snapshot restore cannot save its safety snapshot', async () => {
     render(<Settings />);

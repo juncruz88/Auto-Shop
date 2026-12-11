@@ -494,7 +494,9 @@ export default function Settings() {
                   <span>
                     {plural(backup.jobs, 'work order')} · {plural(backup.customers, 'customer')}
                   </span>
-                  <span className={`local-backup-storage ${backup.storage}`}>
+                  <span
+                    className={`local-backup-storage ${backup.storage === 'shared' ? 'is-shared' : 'is-app'}`}
+                  >
                     {backup.storage === 'shared'
                       ? 'Shared Downloads · survives Clear storage'
                       : 'App storage only · removed by Clear storage'}
