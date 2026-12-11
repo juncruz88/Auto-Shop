@@ -62,7 +62,7 @@ th{position:sticky;top:0;z-index:1;background:#f9fafb;font-size:11.5px;text-tran
 tbody tr:nth-child(even) td{background:#fcfcfd}
 tr.total td{font-weight:700;background:var(--soft)!important;border-top:2px solid var(--accent);border-bottom:none}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
-.note{color:var(--mut);font-size:12px;margin:8px 0 0}
+.note{color:var(--mut);font-size:12px;margin:8px 0 0;white-space:pre-line}
 .pill{display:inline-block;background:var(--soft);color:var(--accent-2);border:1px solid #ccfbf1;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:600;margin-left:6px;vertical-align:1px}
 th.pick,td.pick{width:34px;padding:6px 4px 6px 8px}
 td.pick input{margin:0}
@@ -474,7 +474,6 @@ function sheetRows(xml,shared,dateStyles,dateOff){
 /* another sheet's formula can point at this sheet: Clean!A1 or 'Clean data'!A1 */
 function pointsAtSheet(text,name){
   const want=String(name||'');
-  if(!want) return false;
   const re=/(?:'((?:[^']|'')+)'|([A-Za-z_\\][A-Za-z0-9_.]*))!/g;
   let m;
   while((m=re.exec(String(text||'')))){
@@ -484,10 +483,10 @@ function pointsAtSheet(text,name){
   return false;
 }
 /* a table is used as Table1[Amount]; Table10[Amount] is another table */
-function usesTable(text,name){
-  if(!name) return false;
-  const esc=String(name).replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-  return new RegExp('(^|[^A-Za-z0-9_.])'+esc+'\\s*\\[','i').test(String(text||''));
+function tableMatcher(names){
+  const res=(names||[]).filter(Boolean).map(n=>new RegExp('(^|[^A-Za-z0-9_.])'
+    +String(n).replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*\\[','i'));
+  return text=>res.some(re=>re.test(String(text||'')));
 }
 /* the formulas of a sheet, without its cell text */
 function formulaTexts(xml){
@@ -500,7 +499,6 @@ function formulaTexts(xml){
 /* names of the tables that sit on one sheet */
 function tableNames(zipRef,path,rels){
   const out=[];
-  if(!rels) return out;
   try{
     const doc=new DOMParser().parseFromString(rels,'application/xml');
     const dir=path.slice(0,path.lastIndexOf('/')+1);
@@ -572,6 +570,21 @@ function openXlsx(buf){
     }
     return linkText={forms,defs};
   }
+  /* one pass over the formulas of other sheets and the workbook names */
+  function scanLinks(lk,skip,name,tables){
+    const out={crossLinks:false,crossNames:false,crossTable:false};
+    const isTable=tableMatcher(tables);
+    const look=text=>{
+      if(!out.crossTable&&isTable(text)) out.crossTable=true;
+      return pointsAtSheet(text,name);
+    };
+    for(let k=0;k<lk.forms.length;k++){
+      if(k===skip) continue;
+      for(const t of lk.forms[k]) if(look(t)) out.crossLinks=true;
+    }
+    for(const d of lk.defs) if(look(d)) out.crossNames=true;
+    return out;
+  }
   return {
     sheetNames:sheets.map(s=>s.name),
     paths:sheets.map(s=>s.path),
@@ -580,7 +593,6 @@ function openXlsx(buf){
     read(i){
       const path=sheets[i].path;
       const xml=zip.text(path);
-      if(/<f[ >\/]/.test(xml)) extra.formulas=true;
       const rows=sheetRows(xml,shared,dateStyles,dateOff);
       if(!rows.length) throw new Error('Sheet is empty');
       /* the link file of this sheet tells what sits on top of its cells */
@@ -588,12 +600,9 @@ function openXlsx(buf){
       const rels=zip.text(path.slice(0,cut)+'_rels/'+path.slice(cut)+'.rels')||'';
       /* do other sheets or workbook names still point at this sheet? */
       const lk=links();
-      const all=lk.forms.filter((_,k)=>k!==i).reduce((a,b)=>a.concat(b),[]).concat(lk.defs);
-      const name=sheets[i].name;
-      const tnames=tableNames(zip,path,rels);
-      const crossLinks=all.some(t=>pointsAtSheet(t,name));
-      const crossTable=tnames.some(tn=>all.some(t=>usesTable(t,tn)));
-      return {rows,crossLinks,crossTable,
+      if(lk.forms.some(f=>f.length)) extra.formulas=true;
+      const hit=scanLinks(lk,i,sheets[i].name,tableNames(zip,path,rels));
+      return {rows,...hit,
         comments:/\/(comments|threadedComment)"/.test(rels),
         drawings:/<drawing\b/.test(xml),
         links:/<hyperlinks[\s>]/.test(xml),
@@ -1131,36 +1140,49 @@ function fmtNum(n,raw){
   if(isNaN(n)) return raw;
   return n.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 }
-/* what the save keeps and what it leaves out */
+/* what the save keeps and what it leaves out, one idea per line for a narrow screen */
 function renderSaveInfo(){
   const el=$('#saveInfo');
   if(!el) return;
   const fb=state.fromBook;
   const keep=!!(fb&&fb.path&&state.book&&state.book.zip);
-  let t;
+  const lines=[];
   if(keep){
     const others=fb.sheets-1;
-    t=others===1?'The other sheet is copied to the new file unchanged.'
-      :others>1?'The other '+others+' sheets are copied to the new file unchanged.'
-      :'This file has one sheet.';
-    t+=' The cleaned sheet keeps its place.';
-    if(fb.formulas) t+=' Its formulas become the values you see.';
-    /* links on other sheets and workbook names can give new numbers or break */
-    if(fb.path){
-      if(fb.crossLinks) t+=' Formulas on other sheets still point at this sheet. Their results can change, because this sheet has fewer rows or columns.';
-      if(fb.crossTable) t+=' Other sheets use the Excel table from this sheet. That table is not copied, so those formulas show #REF!.';
+    lines.push(others===1?'The other sheet is copied unchanged.'
+      :others>1?'The other '+others+' sheets are copied unchanged.'
+      :'This file has one sheet.');
+    lines.push('The cleaned sheet keeps its place.');
+    if(fb.formulas) lines.push('Its formulas become the values you see.');
+    /* formulas, workbook names and tables that point at this sheet can give new numbers or break */
+    if(fb.crossLinks) lines.push('Formulas on other sheets point at this sheet.');
+    if(fb.crossNames) lines.push('A workbook name still points at this sheet.');
+    if(fb.crossLinks||fb.crossNames){
+      lines.push(fb.crossLinks?'Their results can change.':'Its result can change.');
+      lines.push('This sheet has fewer rows or columns.');
+    }
+    if(fb.crossTable){
+      lines.push("Other sheets use this sheet's Excel table.");
+      lines.push('That table is not copied.');
+      lines.push('Those formulas show #REF!.');
+    }
+    /* a new name breaks only the sheet links, not the table name */
+    if(fb.crossLinks||fb.crossNames){
       const want=cleanSheetName($('#saveSheet')?$('#saveSheet').value:(state.sheetName||state.name));
-      if((fb.crossLinks||fb.crossTable)&&finalSheetName(fb,want)!==fb.origName)
-        t+=' If you change the sheet name, formulas and names on other sheets that point at this sheet will break.';
+      if(finalSheetName(fb,want)!==fb.origName)
+        lines.push('A new sheet name breaks the '+(fb.crossLinks&&fb.crossNames?'formulas and names':fb.crossLinks?'formulas':'names')+'.');
     }
   }else{
-    t='Only the cleaned table goes into the new file.';
-    if(fb&&fb.formulas) t+=' Formulas are replaced by the values shown here.';
+    lines.push('Only the cleaned table goes into the new file.');
+    if(fb&&fb.formulas) lines.push('Formulas are replaced by the values shown here.');
   }
   /* a hidden column is not written to the file, so say it before the save */
   const off=state.cols.filter(c=>!c.on).length;
-  if(off) t+=' You unticked '+(off===1?'one column, so it is':off+' columns, so they are')
-    +' left out of the saved file, not just hidden.';
+  if(off){
+    lines.push('You unticked '+(off===1?'one column.':off+' columns.'));
+    lines.push((off===1?'It is':'They are')+' left out of the saved file.');
+    lines.push((off===1?'It is':'They are')+' not just hidden.');
+  }
   /* a CSV has no colours or formats to lose, so this list appears only for a workbook */
   const lost=[];
   if(fb){
@@ -1173,8 +1195,11 @@ function renderSaveInfo(){
     if(fb.merges) lost.push('merged cells');
     if(fb.tables) lost.push('Excel table');
   }
-  if(lost.length) t+=' Not copied from the cleaned sheet: '+lost.join('; ')+'.';
-  el.textContent=t;
+  if(lost.length){
+    lines.push('Not copied from the cleaned sheet:');
+    for(const l of lost) lines.push(l.charAt(0).toUpperCase()+l.slice(1));
+  }
+  el.textContent=lines.join('\n');
 }
 
 /* ---------- saving ---------- */
@@ -1574,10 +1599,10 @@ function openSheet(i){
   const book=state.book;
   if(!book) return;
   try{
-    const {rows,comments,drawings,links,rules,formats,merges,tables,crossLinks,crossTable}=book.read(i);
+    const {rows,comments,drawings,links,rules,formats,merges,tables,crossLinks,crossNames,crossTable}=book.read(i);
     state.fromBook={sheets:book.sheetNames.length,formulas:!!(book.extra&&book.extra.formulas),
       path:book.paths&&book.paths[i],origName:book.sheetNames[i]||'',names:book.sheetNames.slice(),
-      comments,drawings,links,rules,formats,merges,tables,crossLinks,crossTable};
+      comments,drawings,links,rules,formats,merges,tables,crossLinks,crossNames,crossTable};
     state.sheetName=book.sheetNames[i]||'';
     state.addBase=null; state.addBook=null;
     $('#addSheetWrap').hidden=true;
