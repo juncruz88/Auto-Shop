@@ -17,6 +17,11 @@
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
         <item name="android:windowBackground">@drawable/splash_background</item>
+        <!-- The app header colour (color-rail in styles.css). Without this item
+             the status bar keeps its default grey, which shows as a wrong strip
+             while the splash is still up. -->
+        <item name="android:statusBarColor">#FF15171A</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 
     <!-- Launch theme, used before the activity starts. Android 12+ draws its own
