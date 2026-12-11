@@ -355,6 +355,10 @@ main{padding:12px 14px 96px}
           <button class="smallbtn" id="openSettingsBtn" hidden>Open app settings</button>
           <ul class="autolist" id="autoList"></ul>
         </div>
+        <div id="appFiles" hidden>
+          <p class="muted" id="appCopies"></p>
+          <button class="smallbtn" id="restoreAppBtn" hidden>Restore newest app copy</button>
+        </div>
         <button class="btn" id="backupBtn">Save backup (.json)</button>
         <button class="btn" id="shareBackupBtn" hidden>Share backup</button>
         <button class="btn" id="restoreBtn">Restore from backup</button>
@@ -448,6 +452,7 @@ main{padding:12px 14px 96px}
   var saveFail = {};
   var scanBuf = "";
   var scanBufAt = 0;
+  var appCopyName = "";
 
   var scanStream = null;
   var scanTimer = null;
@@ -1204,6 +1209,7 @@ main{padding:12px 14px 96px}
     renderTx(list);
     renderLastBackup();
     loadAutoFiles();
+    loadPrivateCopies();
   }
 
   function renderChart() {
@@ -1368,6 +1374,7 @@ main{padding:12px 14px 96px}
     renderAutoBackup();
     renderBackupWarn();
     if (ok) loadAutoFiles();
+    loadPrivateCopies();
   }
 
   function fmtSize(n) {
@@ -1410,16 +1417,46 @@ main{padding:12px 14px 96px}
       rows.innerHTML = "";
       return;
     }
-    newest.innerHTML = "Newest automatic copy in Downloads:<br><b>" + esc(list[0].name) + "</b><br>" +
-      fmtDateTime(list[0].time) + " \u00B7 " + fmtSize(list[0].size);
+    newest.innerHTML = "Newest automatic copy in Downloads:" + fileLine(list[0]);
     rows.innerHTML = list.slice(1, 5).map(function (f) {
       return "<li><b>" + esc(f.name) + "</b><span>" + fmtDateTime(f.time) + " \u00B7 " + fmtSize(f.size) + "</span></li>";
     }).join("");
   }
 
+  // Name, time and size of one backup file.
+  function fileLine(f) {
+    return "<br><b>" + esc(f.name) + "</b><br>" + fmtDateTime(f.time) + " \u00B7 " + fmtSize(f.size);
+  }
+
+  // Copies inside the app survive a cleanup of Downloads.
+  function loadPrivateCopies() {
+    var box = el("appFiles");
+    if (!window.AndroidFile || typeof window.AndroidFile.listPrivateBackups !== "function") { box.hidden = true; return; }
+    var list = null;
+    try { list = JSON.parse(window.AndroidFile.listPrivateBackups()); } catch (e) { list = null; }
+    box.hidden = false;
+    if (!(list instanceof Array) || !list.length) {
+      appCopyName = "";
+      el("appCopies").textContent = "No copy inside the app yet. The app makes one each day.";
+      el("restoreAppBtn").hidden = true;
+      return;
+    }
+    appCopyName = list[0].name;
+    el("appCopies").innerHTML = "Newest copy inside the app:" + fileLine(list[0]) +
+      " \u00B7 " + list.length + " kept";
+    el("restoreAppBtn").hidden = false;
+  }
+
+  function restoreAppCopy() {
+    var text = "";
+    try { text = window.AndroidFile.readPrivateBackup() || ""; } catch (e) { text = ""; }
+    if (!text) { toast("No copy inside the app yet"); return; }
+    restoreCopy(text, appCopyName || "copy inside the app");
+  }
+
   // The app calls this after the storage permission answer.
   window.refreshAutoFiles = function () {
-    if (currentTab === "report") loadAutoFiles();
+    if (currentTab === "report") { loadAutoFiles(); loadPrivateCopies(); }
   };
 
   // The small button opens this app's page in Settings.
@@ -1490,46 +1527,49 @@ main{padding:12px 14px 96px}
     if (!file) return;
     var reader = new FileReader();
     reader.onerror = function () { toast("Couldn't read that file"); };
-    reader.onload = function () {
-      var data;
-      try {
-        data = JSON.parse(String(reader.result));
-      } catch (e) {
-        toast("That file isn't valid JSON");
-        return;
-      }
-      if (!data || typeof data !== "object" || !Array.isArray(data.products) || !Array.isArray(data.sales)) {
-        toast("That isn't a Tindahan POS backup");
-        return;
-      }
-      var nP = data.products.length;
-      var nS = data.sales.length;
-      var facts = fileFacts(data);
-      if (!confirm("Restore this backup?\n\nFile: " + (file.name || "backup file") +
-          "\nMade: " + facts.made + "\nHolds: " + count(nP, "product") + " \u00B7 " + count(nS, "sale") +
-          "\nLast sale in file: " + facts.last +
-          "\n\nThis replaces what is on this device now (" + count(products.length, "product") + " \u00B7 " + count(sales.length, "sale") + ").")) return;
-
-      // Copy the data on this device first, so a wrong file can be undone.
-      var safety = download("tindahan-before-restore-" + stamp() + ".json", backupText(),
-        "application/json;charset=utf-8");
-      if (!safety && !confirm("Could not save a copy of the data on this device.\n\nRestore anyway? This loses it.")) return;
-
-      products = normalizeProducts(data.products);
-      sales = normalizeSales(data.sales);
-      cart = cart.filter(function (l) { return !!findProduct(l.id); });
-      clearUndoSnapshot();
-      meta.lastRestore = new Date().toISOString();
-      if (data.exportedAt) meta.lastBackup = data.exportedAt;
-
-      var saved = persistAll();
-      closeSheet();
-      renderAll();
-      toast(saved
-        ? "Restored " + count(nP, "product") + " \u00B7 " + count(nS, "sale") + (safety ? " \u00B7 Old data saved" : "")
-        : "Restored, but not saved \u2014 storage is full");
-    };
+    reader.onload = function () { restoreCopy(String(reader.result), file.name || "backup file"); };
     reader.readAsText(file);
+  }
+
+  // One restore path for a picked file and for a copy inside the app.
+  function restoreCopy(text, label) {
+    var data;
+    try {
+      data = JSON.parse(text);
+    } catch (e) {
+      toast("That file isn't valid JSON");
+      return;
+    }
+    if (!data || typeof data !== "object" || !Array.isArray(data.products) || !Array.isArray(data.sales)) {
+      toast("That isn't a Tindahan POS backup");
+      return;
+    }
+    var nP = data.products.length;
+    var nS = data.sales.length;
+    var facts = fileFacts(data);
+    if (!confirm("Restore this backup?\n\nFile: " + label +
+        "\nMade: " + facts.made + "\nHolds: " + count(nP, "product") + " \u00B7 " + count(nS, "sale") +
+        "\nLast sale in file: " + facts.last +
+        "\n\nThis replaces what is on this device now (" + count(products.length, "product") + " \u00B7 " + count(sales.length, "sale") + ").")) return;
+
+    // Copy the data on this device first, so a wrong file can be undone.
+    var safety = download("tindahan-before-restore-" + stamp() + ".json", backupText(),
+      "application/json;charset=utf-8");
+    if (!safety && !confirm("Could not save a copy of the data on this device.\n\nRestore anyway? This loses it.")) return;
+
+    products = normalizeProducts(data.products);
+    sales = normalizeSales(data.sales);
+    cart = cart.filter(function (l) { return !!findProduct(l.id); });
+    clearUndoSnapshot();
+    meta.lastRestore = new Date().toISOString();
+    if (data.exportedAt) meta.lastBackup = data.exportedAt;
+
+    var saved = persistAll();
+    closeSheet();
+    renderAll();
+    toast(saved
+      ? "Restored " + count(nP, "product") + " \u00B7 " + count(nS, "sale") + (safety ? " \u00B7 Old data saved" : "")
+      : "Restored, but not saved \u2014 storage is full");
   }
 
   function csvCell(v) {
@@ -2090,6 +2130,7 @@ main{padding:12px 14px 96px}
     el("shareBackupBtn").hidden = !(window.AndroidFile && window.AndroidFile.shareBackup);
     el("shareBackupBtn").addEventListener("click", shareBackup);
     el("restoreBtn").addEventListener("click", function () { el("restoreInput").click(); });
+    el("restoreAppBtn").addEventListener("click", restoreAppCopy);
     el("restoreInput").addEventListener("change", function (e) {
       var f = e.target.files && e.target.files[0];
       handleRestoreFile(f);

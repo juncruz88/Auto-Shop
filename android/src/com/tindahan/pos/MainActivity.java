@@ -25,7 +25,9 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.FilenameFilter;
 import java.io.OutputStream;
@@ -142,6 +144,30 @@ public class MainActivity extends Activity {
             return save(name, mime, text, true);
         }
 
+        // Copies kept inside the app. A cleanup of Downloads cannot touch them.
+        @JavascriptInterface
+        public String listPrivateBackups() {
+            return listOf(privateFiles());
+        }
+
+        // Text of the newest copy inside the app, so the page can restore it.
+        @JavascriptInterface
+        public String readPrivateBackup() {
+            File[] files = privateFiles();
+            if (files == null || files.length == 0) return "";
+            try {
+                FileInputStream in = new FileInputStream(files[0]);
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                in.close();
+                return out.toString("UTF-8");
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
         // Reads the Downloads folder, so the page shows copies that really exist.
         // On Android 9 and older it asks for storage permission once, then says
         // "blocked" until the user allows it, instead of a false empty list.
@@ -225,6 +251,9 @@ public class MainActivity extends Activity {
             return false;
         }
 
+        // The copy inside the app goes first, so a Downloads cleanup or a blocked
+        // permission still leaves one on the phone.
+        if (auto) savePrivate(safe, bytes);
         boolean ok = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
                 ? saveModern(safe, type, bytes)
                 : saveLegacy(safe, type, bytes);
@@ -331,12 +360,50 @@ public class MainActivity extends Activity {
         File[] files = dir.listFiles(autoFilter());
         if (files == null) return READ_BLOCKED;
         Arrays.sort(files, newestFirst());
+        return listOf(files);
+    }
+
+    // JSON list of the newest copies from a sorted File[], at most KEEP_AUTO rows.
+    private String listOf(File[] files) {
+        if (files == null) return "[]";
         StringBuilder sb = new StringBuilder("[");
         for (int i = 0; i < files.length && i < KEEP_AUTO; i++) {
             if (i > 0) sb.append(',');
             sb.append(entry(files[i].getName(), files[i].length(), files[i].lastModified()));
         }
         return sb.append(']').toString();
+    }
+
+    // Newest copies inside the app first, or null when the folder is not there.
+    private File[] privateFiles() {
+        File dir = privateDir();
+        if (dir == null) return null;
+        File[] files = dir.listFiles(autoFilter());
+        if (files != null) Arrays.sort(files, newestFirst());
+        return files;
+    }
+
+    // The app's own backup folder, made when missing, or null.
+    private File privateDir() {
+        File dir = new File(getFilesDir(), "backups");
+        if (!dir.exists() && !dir.mkdirs()) return null;
+        return dir;
+    }
+
+    // Keeps the newest KEEP_AUTO copies inside the app's own folder.
+    private void savePrivate(String name, byte[] bytes) {
+        File dir = privateDir();
+        if (dir == null) return;
+        try {
+            FileOutputStream out = new FileOutputStream(new File(dir, name));
+            out.write(bytes);
+            out.close();
+        } catch (Exception e) {
+            return; // The Downloads copy is still written.
+        }
+        File[] files = privateFiles();
+        if (files == null) return;
+        for (int i = KEEP_AUTO; i < files.length; i++) files[i].delete();
     }
 
     private String entry(String name, long size, long time) {
