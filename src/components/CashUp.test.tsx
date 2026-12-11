@@ -130,6 +130,43 @@ describe('CashUp', () => {
     );
   });
 
+  it('names the counted cash and the difference before a reopen', async () => {
+    mocks.state.dayCloses = [
+      { ...close(today()), countedCash: 3200, expectedCash: 3120, variance: 80 },
+    ];
+    render(<CashUp />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen day' }));
+    const dialog = await screen.findByRole('dialog');
+
+    expect(
+      within(dialog).getByText(
+        'This day was closed with ₱3200.00 counted, ₱80.00 over the expected cash.',
+        { selector: 'p.muted' },
+      ),
+    ).toBeTruthy();
+    expect(dialog.getAttribute('aria-describedby')).toBe('reopen-counted');
+    expect(
+      within(dialog).getByText(/₱3200.00 counted/, { selector: '#reopen-counted' }),
+    ).toBeTruthy();
+  });
+
+  it('lists a restore line for the day without an amount', () => {
+    mocks.state.moneyLog = [
+      logEntry({
+        id: 'log-restore',
+        kind: 'data-restored',
+        amount: 0,
+        detail: 'Backup restored; the total went from ₱0.00 to ₱120.00',
+      }),
+    ];
+
+    render(<CashUp />);
+
+    expect(screen.getByText('Backup restored; the total went from ₱0.00 to ₱120.00')).toBeTruthy();
+    expect(screen.queryByText('-₱0.00')).toBeNull();
+  });
+
   it('lists the money changes for the chosen day only', () => {
     mocks.state.moneyLog = [
       logEntry({}),

@@ -13,12 +13,17 @@ import {
   type ExternalBackupStatus,
   type LocalBackupSummary,
 } from '../lib/localBackups';
-import { incomingMoneyDaysNote, moneyHistoryDaysNote } from '../lib/payments';
+import {
+  closedDaysDroppedNote,
+  incomingMoneyDaysNote,
+  moneyHistoryDaysNote,
+  pastMoneyDays,
+} from '../lib/payments';
 import { runWithSafetySnapshot } from '../lib/safetyGate';
 import { useBackupHealth } from '../lib/useBackupHealth';
 import { PIN_LENGTH, hasPin, requestLock } from '../lib/pin';
 import PinModal, { type PinMode } from './PinModal';
-import { Button, Field, PageHeader, TypedConfirm } from './ui';
+import { Button, Field, MoneyNote, PageHeader, TypedConfirm } from './ui';
 import type { AppState } from '../types';
 
 const MAX_BACKUP_BYTES = 10 * 1024 * 1024;
@@ -47,7 +52,7 @@ function formatSavedAt(value: string): string {
 }
 
 export default function Settings() {
-  const { state, dispatch } = useShop();
+  const { state, dispatch, money } = useShop();
   const offDevice = useBackupHealth();
   const [shopName, setShopName] = useState(state.settings.shopName);
   const [currency, setCurrency] = useState(state.settings.currency);
@@ -61,6 +66,9 @@ export default function Settings() {
   const [pinSet, setPinSet] = useState(() => hasPin());
   const [pinMode, setPinMode] = useState<PinMode | null>(null);
   const [localBackups, setLocalBackups] = useState<LocalBackupSummary[]>([]);
+  // The snapshot being read, so the list can say so and refuse a second read.
+  const [readingLocal, setReadingLocal] = useState<string | null>(null);
+  const readingRef = useRef<string | null>(null);
   const [snapshotting, setSnapshotting] = useState(false);
   const [external, setExternal] = useState<ExternalBackupStatus>(() =>
     getExternalBackupStatus(),
@@ -81,29 +89,65 @@ export default function Settings() {
     shopName.trim() !== state.settings.shopName ||
     currency !== state.settings.currency ||
     nextTaxRate !== state.taxRate;
-  // A replace drops the money records, so each past Cash-up day it rewrites is
-  // named in the question, from the one shared rule.
-  const pastMoneyNote = moneyHistoryDaysNote(
-    state.payments ?? [],
-    state.creditMoves ?? [],
-  ).trim();
+  // A replace drops the money records and the counts, so each past Cash-up day
+  // and each closed day it rewrites is named in the question. The words come
+  // from the one shared rule in `src/lib/payments.ts`.
+  const shopPastDays = pastMoneyDays(state.payments ?? [], state.creditMoves ?? []);
+  const droppedClosedDays = closedDaysDroppedNote(state.dayCloses ?? []).trim();
+  const pastMoneyNote = [
+    moneyHistoryDaysNote(state.payments ?? [], state.creditMoves ?? [], undefined, {
+      money,
+      closes: state.dayCloses ?? [],
+    }).trim(),
+    droppedClosedDays,
+  ]
+    .filter(Boolean)
+    .join(' ');
+  // Past days the open shop holds and the incoming data does not, so a restore
+  // can say which of this shop's totals disappear with it.
+  function missingShopDays(incoming: AppState): string[] {
+    const incomingDays = new Set(
+      pastMoneyDays(incoming.payments ?? [], incoming.creditMoves ?? []).map((day) => day.date),
+    );
+    return shopPastDays.filter((day) => !incomingDays.has(day.date)).map((day) => day.date);
+  }
   // A restore brings its own money records in, so the days it names are the
   // past days in the incoming file or snapshot, not the days in the open shop.
   const fileMoneyNote = pending
-    ? incomingMoneyDaysNote(
-        pending.state.payments ?? [],
-        pending.state.creditMoves ?? [],
-        undefined,
-        'This backup',
-      ).trim()
+    ? [
+        incomingMoneyDaysNote(
+          pending.state.payments ?? [],
+          pending.state.creditMoves ?? [],
+          undefined,
+          'This backup',
+          {
+            money,
+            closes: pending.state.dayCloses ?? [],
+            missingDays: missingShopDays(pending.state),
+          },
+        ).trim(),
+        droppedClosedDays,
+      ]
+        .filter(Boolean)
+        .join(' ')
     : '';
   const snapshotMoneyNote = pendingLocalState
-    ? incomingMoneyDaysNote(
-        pendingLocalState.payments ?? [],
-        pendingLocalState.creditMoves ?? [],
-        undefined,
-        'This snapshot',
-      ).trim()
+    ? [
+        incomingMoneyDaysNote(
+          pendingLocalState.payments ?? [],
+          pendingLocalState.creditMoves ?? [],
+          undefined,
+          'This snapshot',
+          {
+            money,
+            closes: pendingLocalState.dayCloses ?? [],
+            missingDays: missingShopDays(pendingLocalState),
+          },
+        ).trim(),
+        droppedClosedDays,
+      ]
+        .filter(Boolean)
+        .join(' ')
     : '';
 
   useEffect(() => {
@@ -243,6 +287,10 @@ export default function Settings() {
    * holds are named from the first moment and never change under the user.
    */
   async function openLocalBackup(backup: LocalBackupSummary) {
+    // One read at a time: a second press while the first is in flight is ignored.
+    if (readingRef.current) return;
+    readingRef.current = backup.id;
+    setReadingLocal(backup.id);
     setError('');
     setPendingLocalState(null);
     try {
@@ -255,6 +303,9 @@ export default function Settings() {
       setPendingLocal(backup);
     } catch {
       setError('That local backup could not be read.');
+    } finally {
+      readingRef.current = null;
+      setReadingLocal(null);
     }
   }
 
@@ -453,8 +504,9 @@ export default function Settings() {
                   variant="secondary"
                   size="sm"
                   onClick={() => void openLocalBackup(backup)}
+                  disabled={readingLocal !== null}
                 >
-                  Restore
+                  {readingLocal === backup.id ? 'Reading…' : 'Restore'}
                 </Button>
               </li>
             ))}
@@ -582,6 +634,7 @@ export default function Settings() {
           subtitle="The current shop data will be replaced."
           phrase="REPLACE"
           confirmLabel="Replace data"
+          descriptionId="file-money-note"
           onClose={() => setPending(null)}
           onConfirm={async () => {
             const result = await runWithSafetySnapshot(
@@ -626,11 +679,7 @@ export default function Settings() {
               </ul>
             </div>
           ) : null}
-          {fileMoneyNote ? (
-            <div className="backup-notes" role="status">
-              {fileMoneyNote}
-            </div>
-          ) : null}
+          <MoneyNote id="file-money-note">{fileMoneyNote}</MoneyNote>
           <p className="muted">Its shop name, currency and tax rate are applied too.</p>
         </TypedConfirm>
       ) : null}
@@ -653,9 +702,11 @@ export default function Settings() {
           subtitle="The current shop data will be replaced."
           phrase="REPLACE"
           confirmLabel="Replace data"
+          descriptionId="snapshot-money-note"
           onClose={() => {
             setPendingLocal(null);
             setPendingLocalState(null);
+            setReadingLocal(null);
           }}
           onConfirm={() => restoreLocalBackup(pendingLocal)}
         >
@@ -672,11 +723,7 @@ export default function Settings() {
               </strong>
             </div>
           </div>
-          {snapshotMoneyNote ? (
-            <div className="backup-notes" role="status">
-              {snapshotMoneyNote}
-            </div>
-          ) : null}
+          <MoneyNote id="snapshot-money-note">{snapshotMoneyNote}</MoneyNote>
           <p className="muted">A safety snapshot of the current shop is saved first.</p>
         </TypedConfirm>
       ) : null}
@@ -687,6 +734,7 @@ export default function Settings() {
           subtitle="Customers, vehicles, work orders, inventory and appointments are replaced."
           phrase="RESET"
           confirmLabel="Reset data"
+          descriptionId="reset-money-note"
           onClose={() => setPendingReset(false)}
           onConfirm={async () => {
             setError('');
@@ -700,11 +748,7 @@ export default function Settings() {
             return null;
           }}
         >
-          {pastMoneyNote ? (
-            <div className="backup-notes" role="status">
-              {pastMoneyNote}
-            </div>
-          ) : null}
+          <MoneyNote id="reset-money-note">{pastMoneyNote}</MoneyNote>
           <p className="muted">
             The shop name, currency and tax rate are kept. A safety snapshot is saved first.
           </p>

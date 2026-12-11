@@ -8,6 +8,7 @@ import {
   creditMovesForJob,
   jobPaymentTotals,
   pastDayDeleteNote,
+  pastDaySaveNote,
   paymentDeleteShortfall,
   paymentsForJob,
 } from '../lib/payments';
@@ -45,10 +46,15 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
     if (!valid || closedDay) return;
     const paidOn = date || today();
     // A receipt dated in the past rewrites a day the shop has already counted,
-    // so it must not happen without a word.
+    // so it must not happen without a word. The words come from the one rule in
+    // `payments.ts`, which also names a count already taken on that day.
     if (paidOn < today()) {
+      const note = pastDaySaveNote('receipt', paidOn, today(), {
+        money,
+        closes: state.dayCloses,
+      });
       const confirmed = window.confirm(
-        `This receipt is dated ${prettyDate(paidOn)}. Saving changes the Cash-up total for that past day. Save ${money(Math.round(parsed * 100) / 100)} anyway?`,
+        `${note}Record this ${money(Math.round(parsed * 100) / 100)} payment anyway?`,
       );
       if (!confirmed) return;
     }

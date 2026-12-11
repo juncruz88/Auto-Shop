@@ -7,6 +7,7 @@ import {
   PAYMENT_METHODS,
   fundingMethod,
   jobPaymentTotals,
+  pastDaySaveNote,
   refundNeedsReference,
 } from '../lib/payments';
 import { creditMoveBlock, creditMoveMessage } from '../lib/cashUp';
@@ -104,11 +105,14 @@ export default function CreditModal({
       return;
     }
     // A refund dated in the past rewrites a day the shop has already counted,
-    // so it must not happen without a word.
+    // so it must not happen without a word. The words come from the one rule in
+    // `payments.ts`, which also names a count already taken on that day.
     if (mode === 'refund' && move.date < today()) {
-      const confirmed = window.confirm(
-        `This refund is dated ${prettyDate(move.date)}. Saving changes the Cash-up total for that past day. Refund ${money(move.amount)} anyway?`,
-      );
+      const note = pastDaySaveNote('refund', move.date, today(), {
+        money,
+        closes: state.dayCloses,
+      });
+      const confirmed = window.confirm(`${note}Refund ${money(move.amount)} on ${prettyDate(move.date)} anyway?`);
       if (!confirmed) return;
     }
     dispatch({ type: 'credit/move', move });

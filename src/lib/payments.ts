@@ -1,4 +1,4 @@
-import type { CreditMove, ID, Job, Payment, PaymentMethod } from '../types';
+import type { CreditMove, DayClose, ID, Job, Payment, PaymentMethod } from '../types';
 import { jobTotals, prettyDate, today } from './format';
 
 export const PAYMENT_METHODS: { id: PaymentMethod; label: string }[] = [
@@ -17,6 +17,25 @@ export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
 
 export type PaymentStatus = 'unpaid' | 'partial' | 'paid';
 
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/** Money on one past day: what came in, what went out, and its count. */
+export interface DayMoney {
+  date: string;
+  taken: number;
+  refunded: number;
+  /** Set when the day is closed on this device, as it was counted. */
+  countedCash?: number;
+}
+
+/** Extra facts a warning can add to the days it names. */
+export interface MoneyNoteOptions {
+  /** Formats an amount for the note. Leave it out to name the days alone. */
+  money?: (value: number) => string;
+  /** Counts already taken, so a named day can say it was counted. */
+  closes?: DayClose[];
+}
+
 /**
  * The words a delete puts in front of its question when the row sits on a day
  * that is already behind us. Deleting a receipt or a refund on that day
@@ -27,16 +46,70 @@ export function pastDayDeleteNote(
   row: 'receipt' | 'refund',
   date: string,
   on = today(),
+  options: MoneyNoteOptions = {},
 ): string {
   if (!date || date >= on) return '';
-  return `This ${row} is dated ${prettyDate(date)}. Deleting it changes the Cash-up total for that past day. `;
+  return `This ${row} is dated ${prettyDate(date)}. Deleting it changes the Cash-up total for that past day. ${closedDaySentence(date, options)}`;
+}
+
+/**
+ * The words a save puts in front of its question when the new receipt or
+ * refund sits on a day that is already behind us. Adding money to a past day
+ * raises or lowers a Cash-up total the shop has already counted. Empty when
+ * the row is dated today or later.
+ */
+export function pastDaySaveNote(
+  row: 'receipt' | 'refund',
+  date: string,
+  on = today(),
+  options: MoneyNoteOptions = {},
+): string {
+  if (!date || date >= on) return '';
+  return `This ${row} is dated ${prettyDate(date)}. Saving it changes the Cash-up total for that past day. ${closedDaySentence(date, options)}`;
 }
 
 /** Sun, Dec 6 → "Sun, Dec 6"; two days → "Sun, Dec 6 and Mon, Dec 7". */
-function dayList(days: string[]): string {
-  const named = days.map(prettyDate);
+function dayList(days: string[], describe?: (date: string) => string): string {
+  const named = days.map((date) => describe?.(date) ?? prettyDate(date));
   if (named.length <= 1) return named[0] ?? '';
   return `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}`;
+}
+
+/** Up to three days by name, then a count, so a long list stays readable. */
+function dayListShort(days: string[]): string {
+  if (days.length <= 3) return dayList(days);
+  return `${days.slice(0, 2).map(prettyDate).join(', ')} and ${days.length - 2} more days`;
+}
+
+/** Says the named day was already counted, when the count is still on record. */
+function closedDaySentence(date: string, { money, closes }: MoneyNoteOptions): string {
+  const close = closes?.find((item) => item.date === date && !item.reopenedAt);
+  if (!close) return '';
+  return money
+    ? `That day was closed with ${money(close.countedCash)} counted. `
+    : 'That day is already closed. ';
+}
+
+/** One day in a warning: its name, then what the day holds in brackets. */
+function describeDay(day: DayMoney, money?: (value: number) => string): string {
+  const parts: string[] = [];
+  if (money && day.taken > 0) parts.push(`${money(day.taken)} taken`);
+  if (money && day.refunded > 0) parts.push(`${money(day.refunded)} refunded`);
+  if (day.countedCash !== undefined) {
+    parts.push(money ? `closed with ${money(day.countedCash)} counted` : 'already closed');
+  }
+  return parts.length === 0 ? prettyDate(day.date) : `${prettyDate(day.date)} (${parts.join(', ')})`;
+}
+
+/** The days of a warning, each with its amounts where a formatter is given. */
+function dayListMoney(days: DayMoney[], money?: (value: number) => string): string {
+  return dayList(
+    days.map((day) => day.date),
+    (date) => {
+      const day = days.find((entry) => entry.date === date);
+      return day ? describeDay(day, money) : prettyDate(date);
+    },
+  );
 }
 
 /**
@@ -50,6 +123,7 @@ export function jobDeletePastDaysNote(
   payments: Payment[],
   creditMoves: CreditMove[] = [],
   on = today(),
+  options: MoneyNoteOptions = {},
 ): string {
   const days = new Set<string>();
   const keep = (date: string) => {
@@ -62,24 +136,93 @@ export function jobDeletePastDaysNote(
   const list = [...days].sort();
   if (list.length === 0) return '';
   const names = dayList(list);
-  return list.length === 1
-    ? `This work order has records dated ${names}. Deleting it changes the Cash-up total for that past day. `
-    : `This work order has records dated ${names}. Deleting it changes the Cash-up totals for those past days. `;
+  const closed = closedDaysSentence(list, options);
+  return (
+    list.length === 1
+      ? `This work order has records dated ${names}. Deleting it changes the Cash-up total for that past day. `
+      : `This work order has records dated ${names}. Deleting it changes the Cash-up totals for those past days. `
+  ) + closed;
+}
+
+/** One sentence per closed day in the list, using the count on record. */
+function closedDaysSentence(days: string[], { money, closes }: MoneyNoteOptions): string {
+  if (!closes || closes.length === 0) return '';
+  return days
+    .map((date) => {
+      const close = closes.find((item) => item.date === date && !item.reopenedAt);
+      if (!close) return '';
+      return money
+        ? `${prettyDate(date)} was closed with ${money(close.countedCash)} counted. `
+        : `${prettyDate(date)} is already closed. `;
+    })
+    .join('');
+}
+
+/**
+ * The words a replace adds about covered days. A restore or a reset drops the
+ * counts taken on this device, and those counts are the shop's own record, so
+ * the question says how many are lost and which ones.
+ */
+export function closedDaysDroppedNote(closes: DayClose[]): string {
+  const days = [...new Set(closes.map((close) => close.date))].sort();
+  if (days.length === 0) return '';
+  return days.length === 1
+    ? `This also drops the closed day ${dayList(days)} and its counted cash. `
+    : `This also drops ${days.length} closed days and their counted cash: ${dayListShort(days)}. `;
 }
 
 /** Every past day that holds a receipt or a refund, oldest first. */
-function pastMoneyDays(
+export function pastMoneyDays(
   payments: Payment[],
-  creditMoves: CreditMove[],
-  on: string,
-): string[] {
-  const days = new Set<string>();
-  const keep = (date: string) => {
-    if (date && date < on) days.add(date);
+  creditMoves: CreditMove[] = [],
+  on = today(),
+  closes: DayClose[] = [],
+): DayMoney[] {
+  const days = new Map<string, DayMoney>();
+  const day = (date: string) => {
+    const found = days.get(date);
+    if (found) return found;
+    const close = closes.find((item) => item.date === date && !item.reopenedAt);
+    const entry: DayMoney = {
+      date,
+      taken: 0,
+      refunded: 0,
+      ...(close ? { countedCash: close.countedCash } : {}),
+    };
+    days.set(date, entry);
+    return entry;
   };
-  payments.forEach((payment) => keep(payment.date));
-  creditMoves.filter((move) => move.kind === 'refund').forEach((move) => keep(move.date));
-  return [...days].sort();
+  payments.forEach((payment) => {
+    if (payment.date && payment.date < on) day(payment.date).taken += payment.amount;
+  });
+  creditMoves
+    .filter((move) => move.kind === 'refund')
+    .forEach((move) => {
+      if (move.date && move.date < on) day(move.date).refunded += move.amount;
+    });
+  return [...days.values()]
+    .map((entry) => ({ ...entry, taken: round2(entry.taken), refunded: round2(entry.refunded) }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** One day's whole total: what came in, less what went out. */
+export function dayMoneyTotal(day?: DayMoney): number {
+  return round2((day?.taken ?? 0) - (day?.refunded ?? 0));
+}
+
+/**
+ * The line a restore writes for one past day. The day's own total is what
+ * Cash-up shows for it, so the log says the total before the restore and the
+ * total after. A day on one side of the restore holds no money and reads 0.
+ */
+export function restoredDayDetail(
+  before: DayMoney | undefined,
+  after: DayMoney | undefined,
+  money: (value: number) => string,
+): string {
+  return `Backup restored; the total went from ${money(dayMoneyTotal(before))} to ${money(
+    dayMoneyTotal(after),
+  )}`;
 }
 
 /**
@@ -92,10 +235,11 @@ export function moneyHistoryDaysNote(
   payments: Payment[],
   creditMoves: CreditMove[] = [],
   on = today(),
+  options: MoneyNoteOptions = {},
 ): string {
-  const list = pastMoneyDays(payments, creditMoves, on);
+  const list = pastMoneyDays(payments, creditMoves, on, options.closes ?? []);
   if (list.length === 0) return '';
-  const names = dayList(list);
+  const names = dayListMoney(list, options.money);
   return list.length === 1
     ? `The shop has money records dated ${names}. This changes the Cash-up total for that past day. `
     : `The shop has money records dated ${names}. This changes the Cash-up totals for those past days. `;
@@ -112,13 +256,27 @@ export function incomingMoneyDaysNote(
   creditMoves: CreditMove[] = [],
   on = today(),
   source = 'This backup',
+  options: MoneyNoteOptions & {
+    /** Past days the open shop holds and the incoming data does not. */
+    missingDays?: string[];
+  } = {},
 ): string {
-  const list = pastMoneyDays(payments, creditMoves, on);
-  if (list.length === 0) return '';
-  const names = dayList(list);
-  return list.length === 1
-    ? `${source} has money records dated ${names}. Restoring it changes the Cash-up total for that past day. `
-    : `${source} has money records dated ${names}. Restoring it changes the Cash-up totals for those past days. `;
+  const list = pastMoneyDays(payments, creditMoves, on, options.closes ?? []);
+  const missing = [...(options.missingDays ?? [])].sort();
+  let note = '';
+  if (list.length > 0) {
+    const names = dayListMoney(list, options.money);
+    note +=
+      list.length === 1
+        ? `${source} has money records dated ${names}. Restoring it changes the Cash-up total for that past day. `
+        : `${source} has money records dated ${names}. Restoring it changes the Cash-up totals for those past days. `;
+  }
+  if (missing.length > 0) {
+    note += `The shop has totals for ${dayListShort(missing)} that this data does not have. ${
+      missing.length === 1 ? 'That total is' : 'Those totals are'
+    } removed too. `;
+  }
+  return note;
 }
 
 /**
@@ -133,8 +291,6 @@ export function migratedMoneyNotice(days: string[]): string {
     ? `Older paid work orders became cash receipts dated ${names}. Check the Cash-up total for that past day.`
     : `Older paid work orders became cash receipts dated ${names}. Check the Cash-up totals for those past days.`;
 }
-
-const round2 = (value: number) => Math.round(value * 100) / 100;
 
 /** Payments recorded against one job, newest first. */
 export function paymentsForJob(payments: Payment[], jobId: ID): Payment[] {

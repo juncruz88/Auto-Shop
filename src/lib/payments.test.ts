@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CreditMove, Job, Payment } from '../types';
+import type { CreditMove, DayClose, Job, Payment } from '../types';
 import {
   collectionDays,
   collectionsBetween,
@@ -14,9 +14,14 @@ import {
   migratedMoneyNotice,
   moneyHistoryDaysNote,
   incomingMoneyDaysNote,
+  closedDaysDroppedNote,
+  dayMoneyTotal,
   pastDayDeleteNote,
+  pastDaySaveNote,
+  pastMoneyDays,
   paymentDeleteShortfall,
   refundNeedsReference,
+  restoredDayDetail,
 } from './payments';
 
 const job = (id: string, price: number, number = 1000): Job => ({
@@ -155,6 +160,184 @@ describe('jobDeletePastDaysNote', () => {
     expect(
       jobDeletePastDaysNote('a', [payment('p1', 'a', 100, '2026-12-11')], [], '2026-12-10'),
     ).toBe('');
+  });
+});
+
+const dayClose = (date: string, countedCash: number, extra: Partial<DayClose> = {}): DayClose => ({
+  id: `dc-${date}`,
+  date,
+  countedCash,
+  expectedCash: countedCash,
+  expectedGcash: 0,
+  expectedMaya: 0,
+  expectedBank: 0,
+  expectedTotal: countedCash,
+  variance: 0,
+  note: '',
+  closedAt: `${date}T21:00:00.000Z`,
+  ...extra,
+});
+
+const money = (value: number) => `₱${value.toFixed(2)}`;
+
+describe('pastDaySaveNote', () => {
+  it('names the past day before money is added to it', () => {
+    expect(pastDaySaveNote('receipt', '2026-12-07', '2026-12-10')).toBe(
+      'This receipt is dated Mon, Dec 7. Saving it changes the Cash-up total for that past day. ',
+    );
+    expect(pastDaySaveNote('refund', '2026-12-07', '2026-12-10')).toBe(
+      'This refund is dated Mon, Dec 7. Saving it changes the Cash-up total for that past day. ',
+    );
+  });
+
+  it('adds the counted cash when the past day has a count on record', () => {
+    expect(
+      pastDaySaveNote('receipt', '2026-12-07', '2026-12-10', {
+        money,
+        closes: [dayClose('2026-12-07', 3200)],
+      }),
+    ).toBe(
+      'This receipt is dated Mon, Dec 7. Saving it changes the Cash-up total for that past day. That day was closed with ₱3200.00 counted. ',
+    );
+  });
+
+  it('says nothing for today or a later day', () => {
+    expect(pastDaySaveNote('receipt', '2026-12-10', '2026-12-10')).toBe('');
+    expect(pastDaySaveNote('refund', '2026-12-11', '2026-12-10')).toBe('');
+    expect(pastDaySaveNote('refund', '', '2026-12-10')).toBe('');
+  });
+});
+
+describe('closedDaysDroppedNote', () => {
+  it('names the single closed day a replace drops', () => {
+    expect(closedDaysDroppedNote([dayClose('2026-12-06', 3200)])).toBe(
+      'This also drops the closed day Sun, Dec 6 and its counted cash. ',
+    );
+  });
+
+  it('counts the closed days and names the first three', () => {
+    expect(
+      closedDaysDroppedNote([
+        dayClose('2026-12-06', 100),
+        dayClose('2026-12-07', 200),
+        dayClose('2026-12-08', 300),
+        dayClose('2026-12-09', 400),
+        dayClose('2026-12-07', 500, { reopenedAt: '2026-12-07T22:00:00.000Z' }),
+      ]),
+    ).toBe(
+      'This also drops 4 closed days and their counted cash: Sun, Dec 6, Mon, Dec 7 and 2 more days. ',
+    );
+  });
+
+  it('says nothing when no day was closed', () => {
+    expect(closedDaysDroppedNote([])).toBe('');
+  });
+});
+
+describe('pastMoneyDays', () => {
+  it('adds up what came in and what went out for each past day', () => {
+    const payments = [
+      payment('p1', 'a', 100.5, '2026-12-07'),
+      payment('p2', 'b', 50.25, '2026-12-07'),
+      payment('p3', 'a', 20, '2026-12-10'),
+    ];
+    const refunds = [
+      move('m1', 'a', 5, { kind: 'refund', date: '2026-12-07' }),
+      move('m2', 'b', 7, { toJobId: 'a', date: '2026-12-08' }),
+    ];
+
+    expect(pastMoneyDays(payments, refunds, '2026-12-10')).toEqual([
+      { date: '2026-12-07', taken: 150.75, refunded: 5 },
+    ]);
+  });
+
+  it('marks a past day that is closed and ignores a reopened count', () => {
+    const payments = [payment('p1', 'a', 10, '2026-12-07')];
+
+    expect(
+      pastMoneyDays(payments, [], '2026-12-10', [dayClose('2026-12-07', 3200)]),
+    ).toEqual([{ date: '2026-12-07', taken: 10, refunded: 0, countedCash: 3200 }]);
+    expect(
+      pastMoneyDays(payments, [], '2026-12-10', [
+        dayClose('2026-12-07', 3200, { reopenedAt: '2026-12-07T22:00:00.000Z' }),
+      ]),
+    ).toEqual([{ date: '2026-12-07', taken: 10, refunded: 0 }]);
+  });
+});
+
+describe('the day total a restore writes', () => {
+  const money = (value: number) => `₱${value.toFixed(2)}`;
+
+  it('takes the refunds off what came in', () => {
+    expect(dayMoneyTotal({ date: '2026-12-07', taken: 150.75, refunded: 5 })).toBe(145.75);
+    expect(dayMoneyTotal({ date: '2026-12-07', taken: 0.3, refunded: 0.1 })).toBe(0.2);
+  });
+
+  it('reads a day that holds no money as zero', () => {
+    expect(dayMoneyTotal()).toBe(0);
+  });
+
+  it('says the total before the restore and the total after', () => {
+    expect(
+      restoredDayDetail(
+        { date: '2026-12-07', taken: 100, refunded: 0 },
+        { date: '2026-12-07', taken: 110, refunded: 5 },
+        money,
+      ),
+    ).toBe('Backup restored; the total went from ₱100.00 to ₱105.00');
+  });
+
+  it('reads a day the restore removes or adds as zero on that side', () => {
+    const day = { date: '2026-12-07', taken: 40, refunded: 0 };
+
+    expect(restoredDayDetail(day, undefined, money)).toBe(
+      'Backup restored; the total went from ₱40.00 to ₱0.00',
+    );
+    expect(restoredDayDetail(undefined, day, money)).toBe(
+      'Backup restored; the total went from ₱0.00 to ₱40.00',
+    );
+  });
+});
+
+describe('moneyHistoryDaysNote with amounts and counts', () => {
+  it('names each past day with its money and its count', () => {
+    const payments = [payment('p1', 'a', 540, '2026-12-06')];
+    const refunds = [move('m1', 'a', 90, { kind: 'refund', date: '2026-12-06' })];
+
+    expect(
+      moneyHistoryDaysNote(payments, refunds, '2026-12-10', {
+        money,
+        closes: [dayClose('2026-12-06', 3200)],
+      }),
+    ).toBe(
+      'The shop has money records dated Sun, Dec 6 (₱540.00 taken, ₱90.00 refunded, closed with ₱3200.00 counted). This changes the Cash-up total for that past day. ',
+    );
+  });
+});
+
+describe('incomingMoneyDaysNote extras', () => {
+  it('adds the shop days the incoming data does not have', () => {
+    expect(
+      incomingMoneyDaysNote(
+        [payment('p1', 'a', 100, '2026-11-20')],
+        [],
+        '2026-12-10',
+        'This backup',
+        { missingDays: ['2026-12-08', '2026-12-09'] },
+      ),
+    ).toBe(
+      'This backup has money records dated Fri, Nov 20. Restoring it changes the Cash-up total for that past day. The shop has totals for Tue, Dec 8 and Wed, Dec 9 that this data does not have. Those totals are removed too. ',
+    );
+  });
+
+  it('names the missing shop day alone when the incoming data holds no past money', () => {
+    expect(
+      incomingMoneyDaysNote([], [], '2026-12-10', 'This snapshot', {
+        missingDays: ['2026-12-08'],
+      }),
+    ).toBe(
+      'The shop has totals for Tue, Dec 8 that this data does not have. That total is removed too. ',
+    );
   });
 });
 

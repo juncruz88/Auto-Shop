@@ -162,7 +162,9 @@ export interface MoneyLogEntry {
     | 'move-undone'
     | 'job-deleted'
     | 'day-closed'
-    | 'day-reopened';
+    | 'day-reopened'
+    | 'data-restored'
+    | 'data-reset';
   /** Trading day the change belongs to, `YYYY-MM-DD`. */
   date: string;
   amount: number;

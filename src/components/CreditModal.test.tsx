@@ -117,6 +117,21 @@ describe('a refund dated in the past', () => {
     expect(mocks.onClose).not.toHaveBeenCalled();
   });
 
+  it('refuses a refund on a closed past day before any question', () => {
+    const past = addDays(-3);
+    mocks.state.dayCloses = [{ ...close(past), countedCash: 3200 }];
+
+    render(<CreditModal job={mocks.job} mode="refund" onClose={mocks.onClose} />);
+    fireEvent.change(amountField(), { target: { value: '20' } });
+    fireEvent.change(refundDate(), { target: { value: past } });
+    fireEvent.click(refundButton());
+
+    // The count on that day stays as it was taken, so no question is needed.
+    expect(confirm).not.toHaveBeenCalled();
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('Cash-up is already closed');
+  });
+
   it('saves the refund once the warning is confirmed', () => {
     confirm.mockReturnValue(true);
 

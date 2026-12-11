@@ -114,6 +114,7 @@ export function Modal({
   children,
   footer,
   size = 'md',
+  descriptionId,
 }: {
   title: string;
   subtitle?: string;
@@ -121,6 +122,8 @@ export function Modal({
   children: ReactNode;
   footer?: ReactNode;
   size?: 'sm' | 'md' | 'lg';
+  /** Element that holds the words read with the title when the modal opens. */
+  descriptionId?: string;
 }) {
   const scope = useRef(Symbol('modal'));
 
@@ -151,7 +154,13 @@ export function Modal({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className={`modal modal-${size}`} role="dialog" aria-modal="true" aria-label={title}>
+      <div
+        className={`modal modal-${size}`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        aria-describedby={descriptionId}
+      >
         <header className="modal-head">
           <div>
             <h2>{title}</h2>
@@ -169,6 +178,28 @@ export function Modal({
 }
 
 /**
+ * The past-day money warning, in the one shape every screen uses. The words
+ * come from `src/lib/payments.ts`; screens only pass them in.
+ */
+export function MoneyNote({
+  children,
+  id,
+}: {
+  children?: ReactNode;
+  /** Lets a dialog read the warning with its title. */
+  id?: string;
+}) {
+  if (!children) return null;
+  // A note used as a dialog's description is read with the title already, so it
+  // is not a live region too, or a screen reader would say it twice.
+  return (
+    <div className="backup-notes" id={id} role={id ? undefined : 'status'}>
+      {children}
+    </div>
+  );
+}
+
+/**
  * A modal for actions that replace or erase the shop. The confirm button stays
  * disabled until the word is typed exactly, so a stray tap cannot fire it.
  */
@@ -180,6 +211,7 @@ export function TypedConfirm({
   onConfirm,
   onClose,
   children,
+  descriptionId,
 }: {
   title: string;
   subtitle?: string;
@@ -189,6 +221,11 @@ export function TypedConfirm({
   onConfirm: () => Promise<string | null> | string | null;
   onClose: () => void;
   children?: ReactNode;
+  /**
+   * Id of the warning already shown in the dialog, so a screen reader reads it
+   * with the title and it is never said twice.
+   */
+  descriptionId?: string;
 }) {
   const [typed, setTyped] = useState('');
   const [failure, setFailure] = useState('');
@@ -216,6 +253,7 @@ export function TypedConfirm({
       subtitle={subtitle}
       onClose={onClose}
       size="sm"
+      descriptionId={descriptionId}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>

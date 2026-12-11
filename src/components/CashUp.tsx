@@ -14,12 +14,20 @@ import {
   offDeviceHealth,
   readLastOffDeviceSave,
 } from '../lib/backupHealth';
-import type { MoneyLogEntry } from '../types';
+import type { DayClose, MoneyLogEntry } from '../types';
 import { Badge, Button, Empty, Field, PageHeader, Stat, TypedConfirm } from './ui';
 
 function closedAtLabel(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+/** What the count on record says, in the words the reopen dialog reads out. */
+function countedSentence(closed: DayClose, money: (value: number) => string): string {
+  const counted = `This day was closed with ${money(closed.countedCash)} counted`;
+  if (closed.variance === 0) return `${counted}, matching the expected cash.`;
+  if (closed.variance > 0) return `${counted}, ${money(closed.variance)} over the expected cash.`;
+  return `${counted}, ${money(-closed.variance)} short of the expected cash.`;
 }
 
 function logTime(value: string): string {
@@ -34,7 +42,13 @@ function logTime(value: string): string {
  * takes it out, and a delete or an undo shows it the other way.
  */
 function logAmount(entry: MoneyLogEntry, money: (value: number) => string): string | null {
-  if (entry.kind === 'day-reopened') return null;
+  if (
+    entry.kind === 'day-reopened' ||
+    entry.kind === 'data-restored' ||
+    entry.kind === 'data-reset'
+  ) {
+    return null;
+  }
   if (entry.kind === 'day-closed') return `Counted ${money(entry.amount)}`;
   if (entry.kind === 'receipt') return `+${money(entry.amount)}`;
   return `-${money(entry.amount)}`;
@@ -416,6 +430,7 @@ export default function CashUp() {
           subtitle={`${prettyDate(closed.date)} will accept receipts and refunds again.`}
           phrase="REOPEN"
           confirmLabel="Reopen day"
+          descriptionId="reopen-counted"
           onClose={() => setReopening(false)}
           onConfirm={() => {
             const reason = reopenReason.trim();
@@ -428,6 +443,9 @@ export default function CashUp() {
             return null;
           }}
         >
+          <p className="muted" id="reopen-counted">
+            {countedSentence(closed, money)}
+          </p>
           <p className="muted">
             The counted cash and variance stay on record as they were taken. Lock the day again
             once you have recounted.

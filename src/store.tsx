@@ -27,13 +27,15 @@ import type {
   Vehicle,
 } from './types';
 import { seedState } from './seed';
-import { formatMoney, uid } from './lib/format';
+import { formatMoney, today, uid } from './lib/format';
 import {
   PAYMENT_METHOD_LABEL,
   editCreditHandback,
   jobHeldMoney,
   migratedMoneyNotice,
+  pastMoneyDays,
   paymentDeleteShortfall,
+  restoredDayDetail,
 } from './lib/payments';
 import {
   creditMoveBlock,
@@ -97,6 +99,52 @@ const MONEY_LOG_LIMIT = 400;
 function withLog(state: AppState, entry: Omit<MoneyLogEntry, 'id' | 'at'>): MoneyLogEntry[] {
   const line: MoneyLogEntry = { id: uid(), at: new Date().toISOString(), ...entry };
   return [line, ...(state.moneyLog ?? [])].slice(0, MONEY_LOG_LIMIT);
+}
+
+/**
+ * A restore replaces every record, so a past day whose money changes would
+ * leave no trace. Each such day gets one line at the front of the log, and it
+ * says the total the day had before the restore and the total it has after.
+ * The log that came with the backup follows those lines. At most the 8 newest
+ * such days are written, so a very different backup cannot bury the older
+ * history.
+ */
+function logReplacement(before: AppState, incoming: AppState): AppState {
+  const was = new Map(
+    pastMoneyDays(before.payments, before.creditMoves).map((day) => [day.date, day]),
+  );
+  const now = new Map(
+    pastMoneyDays(incoming.payments, incoming.creditMoves).map((day) => [day.date, day]),
+  );
+  const changed = [...new Set([...was.keys(), ...now.keys()])]
+    .filter((date) => {
+      const old = was.get(date);
+      const next = now.get(date);
+      return (
+        (old?.taken ?? 0) !== (next?.taken ?? 0) ||
+        (old?.refunded ?? 0) !== (next?.refunded ?? 0)
+      );
+    })
+    .sort()
+    .slice(-8);
+
+  // The restored data brings its own currency, and both totals read in it.
+  const money = (value: number) => formatMoney(value, incoming.settings.currency);
+
+  let next = incoming;
+  // Added oldest first, so the newest changed day sits at the front.
+  changed.forEach((date) => {
+    next = {
+      ...next,
+      moneyLog: withLog(next, {
+        kind: 'data-restored',
+        date,
+        amount: 0,
+        detail: restoredDayDetail(was.get(date), now.get(date), money),
+      }),
+    };
+  });
+  return next;
 }
 
 /** Keeps inventory in sync with the parts used on a work order. */
@@ -424,11 +472,21 @@ export function reducer(state: AppState, action: Action): AppState {
     }
 
     case 'data/import':
-      return action.state;
+      return logReplacement(state, action.state);
 
-    case 'reset':
+    case 'reset': {
       // The shop's own details and tax rate survive a demo reset.
-      return { ...seedState(), settings: state.settings, taxRate: state.taxRate };
+      const next = { ...seedState(), settings: state.settings, taxRate: state.taxRate };
+      return {
+        ...next,
+        moneyLog: withLog(next, {
+          kind: 'data-reset',
+          date: today(),
+          amount: 0,
+          detail: 'Demo data reset; the money records were removed',
+        }),
+      };
+    }
 
     default:
       return state;

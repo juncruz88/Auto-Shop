@@ -65,6 +65,20 @@ const receipt = (amount: number, date = today()): Payment => ({
   createdAt: `${date}T09:00:00.000Z`,
 });
 
+const closeOf = (date: string): DayClose => ({
+  id: `close-${date}`,
+  date,
+  countedCash: 3200,
+  expectedCash: 3200,
+  expectedGcash: 0,
+  expectedMaya: 0,
+  expectedBank: 0,
+  expectedTotal: 3200,
+  variance: 0,
+  note: '',
+  closedAt: `${date}T20:00:00.000Z`,
+});
+
 const dateField = () => screen.getByLabelText('Payment date');
 const recordButton = () => screen.getByRole('button', { name: 'Record payment' });
 
@@ -99,6 +113,20 @@ describe('PaymentModal receipt date', () => {
     expect(question).toContain('₱100.00');
     expect(mocks.dispatch).not.toHaveBeenCalled();
     expect(mocks.onClose).not.toHaveBeenCalled();
+  });
+
+  it('refuses a receipt on a closed past day before any question', () => {
+    const past = addDays(-5);
+    mocks.state.dayCloses = [closeOf(past)];
+
+    render(<PaymentModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+    fireEvent.change(dateField(), { target: { value: past } });
+    fireEvent.click(recordButton());
+
+    // The count on that day stays as it was taken, so no question is needed.
+    expect(confirm).not.toHaveBeenCalled();
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('is closed in Cash-up');
   });
 
   it('records the past receipt once the warning is confirmed', () => {

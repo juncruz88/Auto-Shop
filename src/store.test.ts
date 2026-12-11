@@ -3,6 +3,7 @@ import { reducer } from './store';
 import type { AppState, CreditMove, DayClose, Job, Payment } from './types';
 import { jobHeldMoney, jobPaymentTotals } from './lib/payments';
 import { dayCloseOn, isDayClosed } from './lib/cashUp';
+import { formatMoney, today } from './lib/format';
 
 const job = (id: string, number: number, price: number): Job => ({
   id,
@@ -119,6 +120,95 @@ describe('money log', () => {
       amount: 20,
       detail: 'Refund undone',
     });
+  });
+});
+
+describe('restore and reset log', () => {
+  it('writes one line for each past day a restore changes, newest first', () => {
+    const before = shopState(
+      [payment('p1', 'a', 100, '2026-01-02'), payment('p2', 'a', 120, '2026-01-05')],
+      [],
+    );
+    const incoming = {
+      ...shopState(
+        [payment('p3', 'a', 110, '2026-01-02'), payment('p4', 'a', 90, '2026-01-05')],
+        [],
+      ),
+      moneyLog: [
+        {
+          id: 'old',
+          at: '2026-01-04T09:00:00.000Z',
+          kind: 'receipt' as const,
+          date: '2026-01-02',
+          amount: 110,
+          detail: 'Cash receipt',
+        },
+      ],
+    };
+
+    const next = reducer(before, { type: 'data/import', state: incoming });
+    const lines = (next.moneyLog ?? []).filter((entry) => entry.kind === 'data-restored');
+
+    expect(lines.map((entry) => entry.date)).toEqual(['2026-01-05', '2026-01-02']);
+    expect(lines[0]).toMatchObject({
+      amount: 0,
+      detail: `Backup restored; the total went from ${formatMoney(120, 'PHP')} to ${formatMoney(
+        90,
+        'PHP',
+      )}`,
+    });
+    expect(lines[1].detail).toBe(
+      `Backup restored; the total went from ${formatMoney(100, 'PHP')} to ${formatMoney(110, 'PHP')}`,
+    );
+    // The log that came with the backup stays behind the new lines.
+    expect(next.moneyLog?.map((entry) => entry.kind)).toEqual([
+      'data-restored',
+      'data-restored',
+      'receipt',
+    ]);
+  });
+
+  it('reads the day total without its refunds, and a removed day as zero', () => {
+    const before = shopState(
+      [payment('p1', 'a', 200, '2026-01-02')],
+      [move('m1', 'a', 50, { kind: 'refund', date: '2026-01-02' })],
+    );
+
+    const next = reducer(before, { type: 'data/import', state: shopState([], []) });
+
+    expect(next.moneyLog?.[0]).toMatchObject({
+      kind: 'data-restored',
+      date: '2026-01-02',
+      amount: 0,
+      detail: `Backup restored; the total went from ${formatMoney(150, 'PHP')} to ${formatMoney(
+        0,
+        'PHP',
+      )}`,
+    });
+  });
+
+  it('writes no line when a restore leaves every past day as it was', () => {
+    const payments = [payment('p1', 'a', 100, '2026-01-02')];
+    const next = reducer(shopState(payments, []), {
+      type: 'data/import',
+      state: shopState([payment('p9', 'a', 100, '2026-01-02')], []),
+    });
+
+    expect(next.moneyLog ?? []).toHaveLength(0);
+  });
+
+  it('records a demo reset on today', () => {
+    const before = shopState([payment('p1', 'a', 100, '2026-01-02')], []);
+
+    const next = reducer(before, { type: 'reset' });
+
+    expect(next.moneyLog?.[0]).toMatchObject({
+      kind: 'data-reset',
+      date: today(),
+      amount: 0,
+      detail: 'Demo data reset; the money records were removed',
+    });
+    expect(next.settings).toEqual(before.settings);
   });
 });
 
