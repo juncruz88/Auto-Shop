@@ -139,7 +139,7 @@ export default function Schedule() {
           <div className="card-head">
             <h2>Recent history</h2>
           </div>
-          <ul className="rows wrap-lines">
+          <ul className="rows wrap-lines stack-rows">
             {history.map((appt) => (
               <li key={appt.id} className="row">
                 <div className="row-main">

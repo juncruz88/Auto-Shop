@@ -1985,19 +1985,21 @@ textarea {
     row-gap: 4px;
   }
 
-  /* Same idea for the overview job list: on a phone the badge and amount go
-     under the title, so the job text keeps the full width. */
-  .job-rows .row {
+  /* Lists with a badge, a button and an amount on the side (overview jobs,
+     schedule history). On a phone the side items go under the title, so the
+     text keeps the full width and wraps to fewer lines. */
+  .stack-rows .row {
     flex-wrap: wrap;
     row-gap: 6px;
   }
 
-  .job-rows .row-main {
+  .stack-rows .row-main {
     flex: 1 1 100%;
   }
 
-  .job-rows .row-side {
+  .stack-rows .row-side {
     width: 100%;
+    flex-wrap: wrap;
     justify-content: flex-start;
   }
 
