@@ -242,6 +242,34 @@ export function dateLabel(ts: number) {
   return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
+/** The local month a sale belongs to, e.g. 2026-11. It also names the month's sales file. */
+export function monthOf(at: number) {
+  const date = new Date(at)
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}`
+}
+
+export type SalesMonth = { key: string; label: string; count: number; units: number; revenue: number }
+
+/** Sales grouped by local month, newest first, for the sales files in Settings. */
+export function salesByMonth(sales: Sale[]): SalesMonth[] {
+  const months = new Map<string, SalesMonth>()
+  for (const sale of sales) {
+    const key = monthOf(sale.at)
+    const entry = months.get(key) ?? {
+      key,
+      label: new Date(sale.at).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }),
+      count: 0,
+      units: 0,
+      revenue: 0,
+    }
+    entry.count += 1
+    entry.units += sale.lines.reduce((sum, line) => sum + line.qty, 0)
+    entry.revenue = round2(entry.revenue + sale.total)
+    months.set(key, entry)
+  }
+  return [...months.values()].sort((a, b) => (a.key < b.key ? 1 : -1))
+}
+
 /** Normalised barcode: trim, drop spaces and a leading/trailing junk from wedge scanners. */
 export function cleanCode(raw: string) {
   return raw.trim().replace(/\s+/g, '')

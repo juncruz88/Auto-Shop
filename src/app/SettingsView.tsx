@@ -1,11 +1,11 @@
-import { Check, Database, Download, RotateCcw, Store, Trash2, Upload } from 'lucide-react'
-import { useEffect, useRef, useState, type ChangeEvent } from 'react'
+import { Check, Database, Download, FileDown, FileUp, ReceiptText, RotateCcw, Store, Trash2, Upload } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 
 import { Button } from '../components/Button'
 import { Field, TextInput } from '../components/Field'
 import { downloadFile } from '../lib/download'
-import { CURRENCIES, dateLabel, MAX_ITEMS } from '../lib/format'
-import { readBackup, useStore, writeBackup, type Backup } from '../lib/store'
+import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, salesByMonth, type SalesMonth } from '../lib/format'
+import { readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
 import type { Notify } from '../lib/toast'
 import { PageHeading } from './SellView'
 
@@ -14,7 +14,10 @@ export function SettingsView({ notify }: { notify: Notify }) {
   const [name, setName] = useState(state.settings.storeName)
   const [confirmReset, setConfirmReset] = useState(false)
   const [pending, setPending] = useState<Backup | null>(null)
+  const [confirmMonth, setConfirmMonth] = useState<string | null>(null)
   const restoreInput = useRef<HTMLInputElement>(null)
+  const salesInput = useRef<HTMLInputElement>(null)
+  const months = useMemo(() => salesByMonth(state.sales), [state.sales])
 
   useEffect(() => {
     setName(state.settings.storeName)
@@ -60,6 +63,39 @@ export function SettingsView({ notify }: { notify: Notify }) {
       `Backup restored — ${pending.state.items.length.toLocaleString()} items and ${pending.state.sales.length.toLocaleString()} sales`,
     )
     setPending(null)
+  }
+
+  /** A month leaves the phone only after two taps, the same as the other dangers. */
+  const keepMonthFile = (month: SalesMonth) => {
+    if (confirmMonth !== month.key) {
+      setConfirmMonth(month.key)
+      window.setTimeout(() => setConfirmMonth((key) => (key === month.key ? null : key)), 5000)
+      return
+    }
+    setConfirmMonth(null)
+    const sales = state.sales.filter((sale) => monthOf(sale.at) === month.key)
+    downloadFile(`tally-sales-${month.key}.json`, writeSalesArchive(month.key, sales), 'application/json')
+    actions.archiveSales(month.key)
+    notify(
+      `${month.label} saved as a file and taken off this phone — ${sales.length} sales. It leaves the reports until you load it back.`,
+    )
+  }
+
+  const pickSalesFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    try {
+      const result = readSalesArchive(await file.text())
+      if (!result.ok) {
+        notify(result.error, undefined, 'error')
+        return
+      }
+      const added = actions.mergeSales(result.value)
+      notify(added ? `${added} sales loaded back into the reports.` : 'Those sales are already on this phone.')
+    } catch {
+      notify('That file could not be read. Pick the .json sales file again.', undefined, 'error')
+    }
   }
 
   return (
@@ -231,6 +267,46 @@ export function SettingsView({ notify }: { notify: Notify }) {
               </div>
             )}
           </div>
+        </section>
+
+        <section className="card p-4 sm:p-5">
+          <h2 className="flex items-center gap-2 text-[14px] font-semibold">
+            <ReceiptText size={16} /> Sales by month
+          </h2>
+          <p className="mt-1 text-[12.5px] leading-snug text-muted">
+            Each month keeps its own file on this phone, so a sale only rewrites its own month. Keep a month as a file and take it
+            off the phone when space runs low.
+          </p>
+
+          {months.length === 0 ? (
+            <p className="mt-3 rounded-[10px] bg-shell px-3 py-2 text-[12px] text-muted">No sales on this phone yet.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-line overflow-hidden rounded-[12px] ring-1 ring-line">
+              {months.map((month) => (
+                <li key={month.key} className="flex items-center gap-3 px-3 py-2.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[13px] font-medium">{month.label}</p>
+                    <p className="text-[11.5px] text-muted tabular-nums">
+                      {month.count} sales · {month.units} items · {money(month.revenue)}
+                    </p>
+                  </div>
+                  <Button size="sm" variant={confirmMonth === month.key ? 'danger' : 'ghost'} onClick={() => keepMonthFile(month)}>
+                    <FileDown size={14} /> {confirmMonth === month.key ? 'Save and remove?' : 'Keep as file'}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="ghost" onClick={() => salesInput.current?.click()}>
+              <FileUp size={14} /> Load a sales file
+            </Button>
+            <input ref={salesInput} type="file" accept="application/json,.json" className="hidden" onChange={pickSalesFile} />
+          </div>
+          <p className="mt-2 text-[11.5px] leading-snug text-muted">
+            A sales file holds sales only, so loading one never replaces your items or settings.
+          </p>
         </section>
       </div>
     </div>

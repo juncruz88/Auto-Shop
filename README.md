@@ -17,8 +17,9 @@ day, month and year back in reports.
   the day's individual sales, each of which can be restored to put its units
   back in stock. Every period can be stepped forward and back.
 - **Settings** — rename the store, pick the currency, set the default
-  low-stock alert, download a full backup, restore one on another phone,
-  remove the sample data or reset items and sales.
+  low-stock alert, keep a month of sales as a file or load one back, download a
+  full backup, restore one on another phone, remove the sample data or reset
+  items and sales.
 
 ## Backup & restore
 
@@ -39,15 +40,23 @@ too. Rows without a name, with a non-numeric price or stock, or whose barcode
 is already in the inventory are skipped and reported before anything is
 saved. The sheet also offers a template CSV to start from.
 
-Everything is stored in `localStorage` under `tally:v1`, so there is no account
-and no server: the shop's data lives in the browser on the device that rang it
-up. Camera access needs https (or `localhost`).
+Everything is stored in `localStorage`, so there is no account and no server:
+the shop's data lives in the browser on the device that rang it up. Camera
+access needs https (or `localhost`).
 
-Tally keeps one spare copy, `tally:v1:prev`, holding the state from before the
-newest save. If the newest save cannot be read, the app opens that copy and says
-so in a bar above the page. If a save cannot be written at all, the bar turns
-red and offers a backup download, so a full or blocked phone storage never hides
-the loss. The spare copy doubles the space the shop uses.
+The shop keeps two kinds of file. `tally:v1` holds the settings and the item
+list, so it stays the size of the catalogue however long the shop trades. Each
+month of sales has its own file, `tally:sales:2026-11`, so a sale writes its own
+month and never rewrites the whole history. Every file keeps the text from
+before its newest save as `…:prev`. If a save cannot be read, the app opens that
+copy and says so in a bar above the page. If a save cannot be written at all,
+the bar turns red and offers a backup download, so a full or blocked phone
+storage never hides the loss.
+
+Settings → **Sales by month** lists each month with its sales and revenue.
+**Keep as file** downloads that month as a JSON file and takes it off the phone,
+which frees space; **Load a sales file** puts it back into the reports. A month
+file holds sales only, so loading one never replaces the items or settings.
 
 ## Android app (APK)
 
@@ -128,9 +137,11 @@ them into the Android project without invoking Gradle.
 ## Where things live
 
 - `src/lib/types.ts` — item, sale, settings and cart shapes.
-- `src/lib/store.tsx` — the `localStorage` store, validation (unique barcodes,
-  2,000-item cap), checkout, undo, demo-data removal and the JSON
-  `writeBackup`/`readBackup` pair.
+- `src/lib/storage.ts` — the files on the phone: one shop file, one file per
+  month of sales, the spare copy behind each, the JSON backup pair and the
+  month-file archive.
+- `src/lib/store.tsx` — the React store built on those files: validation (unique
+  barcodes, 2,000-item cap), checkout, undo, archive, demo-data removal.
 - `src/lib/format.ts` — money formatting, period maths (`day`/`month`/`year`)
   and `summarize()`, which every report figure comes from.
 - `src/lib/csv.ts` — CSV parsing and column matching for the item import.

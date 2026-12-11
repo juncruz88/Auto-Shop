@@ -1,233 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
-import { demoStore } from './demo'
-import { cleanCode, MAX_ITEMS, money, round2 } from './format'
+import { cleanCode, MAX_ITEMS, money, monthOf, round2 } from './format'
+import { createSaver, loadState, uid } from './storage'
 import type { ActionResult, CartLine, Item, ItemInput, Sale, Settings, StoreState } from './types'
 
-const KEY = 'tally:v1'
-/** The copy taken before the newest save, so a damaged save has a way back. */
-const PREV_KEY = 'tally:v1:prev'
-
-const BLOCKED_MESSAGE =
-  'Tally cannot reach this phone’s storage, so nothing new is being saved. Keep this page open and check the browser storage settings.'
-const FULL_MESSAGE =
-  'Tally could not save: the phone storage is full. Sales still count on this screen, but they will be lost when Tally closes. Download a backup now.'
-const DAMAGED_MESSAGE =
-  'The newest save was damaged, so Tally opened the copy from before it. Changes from the last few minutes may be missing.'
-const NO_COPY_MESSAGE =
-  'Tally found a damaged save and no good copy behind it. Restore your last backup file in Settings to get the shop back.'
-
-const uid = (prefix: string) =>
-  globalThis.crypto?.randomUUID ? `${prefix}-${globalThis.crypto.randomUUID()}` : `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-
-const num = (value: unknown, fallback = 0) => {
-  const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN
-  return Number.isFinite(n) ? n : fallback
-}
-const text = (value: unknown, fallback = '') => (typeof value === 'string' ? value : fallback)
-const whole = (value: unknown, fallback = 0) => Math.max(0, Math.floor(num(value, fallback)))
-
-function toItem(raw: unknown): Item | null {
-  if (!raw || typeof raw !== 'object') return null
-  const r = raw as Record<string, unknown>
-  const id = text(r.id)
-  const name = text(r.name).trim()
-  if (!id || !name) return null
-  return {
-    id,
-    name,
-    barcode: cleanCode(text(r.barcode)),
-    category: text(r.category).trim(),
-    price: Math.max(0, num(r.price)),
-    cost: Math.max(0, num(r.cost)),
-    stock: whole(r.stock),
-    lowAt: whole(r.lowAt, 5),
-    createdAt: num(r.createdAt, Date.now()),
-    updatedAt: num(r.updatedAt, Date.now()),
-    ...(r.demo === true ? { demo: true as const } : {}),
-  }
-}
-
-function toSale(raw: unknown): Sale | null {
-  if (!raw || typeof raw !== 'object') return null
-  const r = raw as Record<string, unknown>
-  const id = text(r.id)
-  const at = num(r.at)
-  if (!id || !at || !Array.isArray(r.lines)) return null
-  const lines = r.lines
-    .map((line) => {
-      if (!line || typeof line !== 'object') return null
-      const l = line as Record<string, unknown>
-      const qty = Math.max(1, Math.floor(num(l.qty, 1)))
-      const name = text(l.name).trim()
-      if (!name) return null
-      return {
-        itemId: text(l.itemId),
-        name,
-        barcode: cleanCode(text(l.barcode)),
-        price: Math.max(0, num(l.price)),
-        cost: Math.max(0, num(l.cost)),
-        qty,
-      }
-    })
-    .filter((l): l is Sale['lines'][number] => l !== null)
-  if (!lines.length) return null
-  const total = round2(num(r.total, lines.reduce((sum, l) => sum + l.price * l.qty, 0)))
-  const received = r.received === undefined ? NaN : num(r.received, NaN)
-  return {
-    id,
-    at,
-    lines,
-    total,
-    ...(Number.isFinite(received) ? { received: round2(received), change: round2(Math.max(0, received - total)) } : {}),
-    ...(r.demo === true ? { demo: true as const } : {}),
-  }
-}
-
-function normalize(raw: Record<string, unknown>): StoreState {
-  const settingsRaw = (raw.settings ?? {}) as Record<string, unknown>
-  const items = Array.isArray(raw.items)
-    ? raw.items.map(toItem).filter((i): i is Item => i !== null).slice(0, MAX_ITEMS)
-    : []
-  const sales = Array.isArray(raw.sales) ? raw.sales.map(toSale).filter((s): s is Sale => s !== null) : []
-  return {
-    settings: {
-      storeName: text(settingsRaw.storeName, 'My store').trim() || 'My store',
-      currency: text(settingsRaw.currency, 'PHP'),
-      lowStockAt: whole(settingsRaw.lowStockAt, 5),
-    },
-    items,
-    sales,
-    seededDemo: raw.seededDemo === true,
-    settingsVersion: num(raw.settingsVersion, 0),
-  }
-}
-
-const CURRENT_SETTINGS_VERSION = 2
-
-const emptyState = (): StoreState => ({
-  settings: { storeName: 'My store', currency: 'PHP', lowStockAt: 5 },
-  items: [],
-  sales: [],
-})
-
-/** Saves made before the shop moved to pesos pick up the new default once. */
-function migrate(state: StoreState): StoreState {
-  if ((state.settingsVersion ?? 0) >= CURRENT_SETTINGS_VERSION) return state
-  // An untouched sample catalogue is regenerated at peso prices; anything
-  // the shop has added itself is kept and only the currency changes.
-  if (state.seededDemo && state.items.length > 0 && state.items.every((item) => item.demo)) {
-    const fresh = demoStore()
-    fresh.settings.storeName = state.settings.storeName
-    fresh.settings.lowStockAt = state.settings.lowStockAt
-    return fresh
-  }
-  state.settings.currency = 'PHP'
-  state.settingsVersion = CURRENT_SETTINGS_VERSION
-  return state
-}
-
-/** Reads one stored string. Null when it is not a whole, readable shop. */
-function readStored(raw: string): StoreState | null {
-  try {
-    const parsed = JSON.parse(raw) as unknown
-    if (!parsed || typeof parsed !== 'object') return null
-    const record = parsed as Record<string, unknown>
-    // Both lists must be there, or this is not a Tally save.
-    if (!Array.isArray(record.items) || !Array.isArray(record.sales)) return null
-    return migrate(normalize(record))
-  } catch {
-    return null
-  }
-}
-
-/** What came back from the phone, and anything the shop should know about it. */
-export type Loaded = {
-  state: StoreState
-  /** A plain message to show above the app, or null when all is well. */
-  notice: string | null
-  /** True when the newest save was unreadable and an older copy was opened. */
-  damagedSave: boolean
-}
-
-export function loadState(): Loaded {
-  let raw: string | null = null
-  let prevRaw: string | null = null
-  try {
-    raw = localStorage.getItem(KEY)
-    prevRaw = raw ? localStorage.getItem(PREV_KEY) : null
-  } catch {
-    return { state: emptyState(), notice: BLOCKED_MESSAGE, damagedSave: false }
-  }
-  if (!raw) {
-    // First run on this phone: start with the sample shop.
-    return { state: demoStore(), notice: null, damagedSave: false }
-  }
-  const newest = readStored(raw)
-  if (newest) return { state: newest, notice: null, damagedSave: false }
-  // The newest save will not parse. Open the copy from before it.
-  const earlier = prevRaw ? readStored(prevRaw) : null
-  if (earlier) return { state: earlier, notice: DAMAGED_MESSAGE, damagedSave: true }
-  return { state: emptyState(), notice: NO_COPY_MESSAGE, damagedSave: true }
-}
-
-/**
- * Writes the whole shop to the phone and keeps the state from before this save
- * as a spare copy. Returns a message when the newest save did not land.
- */
-function saveState(state: StoreState, keepPrevious: boolean): string | null {
-  let raw: string
-  try {
-    raw = JSON.stringify(state)
-  } catch {
-    return BLOCKED_MESSAGE
-  }
-  let old: string | null = null
-  try {
-    old = localStorage.getItem(KEY)
-  } catch {
-    return BLOCKED_MESSAGE
-  }
-  try {
-    localStorage.setItem(KEY, raw)
-  } catch {
-    return FULL_MESSAGE
-  }
-  // Keep one good copy from before this save, so a damaged save has a way back.
-  if (keepPrevious && old && old !== raw) {
-    try {
-      localStorage.setItem(PREV_KEY, old)
-    } catch {
-      // A full phone may refuse the spare copy. The newest save is safe, so this is not a failure.
-    }
-  }
-  return null
-}
-
-/** A downloaded file holding everything the shop has. */
-export type Backup = { state: StoreState; exportedAt: number | null }
-
-export function writeBackup(state: StoreState): string {
-  return JSON.stringify({ exportedAt: new Date().toISOString(), ...state, settingsVersion: CURRENT_SETTINGS_VERSION })
-}
-
-/** Anything that is not a backup comes back as one plain error. */
-export function readBackup(text: string): ActionResult<Backup> {
-  let raw: Record<string, unknown> | null = null
-  try {
-    raw = JSON.parse(text) as Record<string, unknown>
-  } catch {
-    // The shape check below rejects it.
-  }
-  if (!raw || !Array.isArray(raw.items) || !Array.isArray(raw.sales)) {
-    return { ok: false, error: 'That file is not a Tally backup.' }
-  }
-  const state = normalize(raw)
-  // A backup is already at today's defaults, so no older migration may run over it later.
-  state.settingsVersion = CURRENT_SETTINGS_VERSION
-  const exportedAt = Date.parse(String(raw.exportedAt ?? ''))
-  return { ok: true, value: { state, exportedAt: Number.isFinite(exportedAt) ? exportedAt : null } }
-}
+export { readBackup, readSalesArchive, writeBackup, writeSalesArchive, type Backup } from './storage'
 
 export type Actions = {
   addItem: (input: ItemInput) => ActionResult<Item>
@@ -241,6 +18,10 @@ export type Actions = {
   /** Records the sale and takes the units out of stock. Null when the cart is empty. */
   checkout: (cart: CartLine[], received?: number) => Sale | null
   undoSale: (id: string) => void
+  /** Takes one month off the phone. Returns how many sales left. */
+  archiveSales: (month: string) => number
+  /** Puts sales from a month file back. Returns how many were new. */
+  mergeSales: (sales: Sale[]) => number
   setSettings: (patch: Partial<Settings>) => void
   removeDemo: () => void
   resetAll: () => void
@@ -261,6 +42,8 @@ type StoreContextValue = {
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null)
+
+const whole = (value: number, fallback = 0) => Math.max(0, Math.floor(Number.isFinite(value) ? value : fallback))
 
 function cleanInput(input: ItemInput): ItemInput {
   return {
@@ -283,12 +66,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [recovery, setRecovery] = useState<string | null>(loaded.damagedSave ? loaded.notice : null)
   // The first save after a damaged load must not copy the broken text over the good spare.
   const damagedRef = useRef(loaded.damagedSave)
+  const [save] = useState(createSaver)
 
   useEffect(() => {
-    const problem = saveState(state, !damagedRef.current)
+    const problem = save(state, !damagedRef.current)
     damagedRef.current = false
     setSaveProblem(problem)
-  }, [state])
+  }, [state, save])
 
   const dismissRecovery = useCallback(() => setRecovery(null), [])
 
@@ -424,6 +208,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
+  const archiveSales = useCallback((month: string) => {
+    const archived = stateRef.current.sales.filter((sale) => monthOf(sale.at) === month)
+    if (!archived.length) return 0
+    setState((prev) => ({ ...prev, sales: prev.sales.filter((sale) => monthOf(sale.at) !== month) }))
+    return archived.length
+  }, [])
+
+  const mergeSales = useCallback((sales: Sale[]) => {
+    const known = new Set(stateRef.current.sales.map((sale) => sale.id))
+    const fresh = sales.filter((sale) => !known.has(sale.id))
+    if (!fresh.length) return 0
+    setState((prev) => ({ ...prev, sales: [...fresh, ...prev.sales].sort((a, b) => b.at - a.at) }))
+    return fresh.length
+  }, [])
+
   const setSettings = useCallback((patch: Partial<Settings>) => {
     setState((prev) => {
       const next: Settings = { ...prev.settings, ...patch }
@@ -465,12 +264,29 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       adjustStock,
       checkout,
       undoSale,
+      archiveSales,
+      mergeSales,
       setSettings,
       removeDemo,
       resetAll,
       replaceAll,
     }),
-    [addItem, updateItem, deleteItem, restoreItem, importItems, adjustStock, checkout, undoSale, setSettings, removeDemo, resetAll, replaceAll],
+    [
+      addItem,
+      updateItem,
+      deleteItem,
+      restoreItem,
+      importItems,
+      adjustStock,
+      checkout,
+      undoSale,
+      archiveSales,
+      mergeSales,
+      setSettings,
+      removeDemo,
+      resetAll,
+      replaceAll,
+    ],
   )
 
   const value = useMemo<StoreContextValue>(
