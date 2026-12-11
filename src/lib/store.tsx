@@ -5,6 +5,17 @@ import { cleanCode, MAX_ITEMS, money, round2 } from './format'
 import type { ActionResult, CartLine, Item, ItemInput, Sale, Settings, StoreState } from './types'
 
 const KEY = 'tally:v1'
+/** The copy taken before the newest save, so a damaged save has a way back. */
+const PREV_KEY = 'tally:v1:prev'
+
+const BLOCKED_MESSAGE =
+  'Tally cannot reach this phone’s storage, so nothing new is being saved. Keep this page open and check the browser storage settings.'
+const FULL_MESSAGE =
+  'Tally could not save: the phone storage is full. Sales still count on this screen, but they will be lost when Tally closes. Download a backup now.'
+const DAMAGED_MESSAGE =
+  'The newest save was damaged, so Tally opened the copy from before it. Changes from the last few minutes may be missing.'
+const NO_COPY_MESSAGE =
+  'Tally found a damaged save and no good copy behind it. Restore your last backup file in Settings to get the shop back.'
 
 const uid = (prefix: string) =>
   globalThis.crypto?.randomUUID ? `${prefix}-${globalThis.crypto.randomUUID()}` : `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -94,29 +105,103 @@ function normalize(raw: Record<string, unknown>): StoreState {
 
 const CURRENT_SETTINGS_VERSION = 2
 
-export function loadState(): StoreState {
-  try {
-    const raw = localStorage.getItem(KEY)
-    if (!raw) return demoStore()
-    const parsed = JSON.parse(raw) as Record<string, unknown>
-    const state = normalize(parsed)
-    // Saves made before the shop moved to pesos pick up the new default once.
-    if ((state.settingsVersion ?? 0) < CURRENT_SETTINGS_VERSION) {
-      // An untouched sample catalogue is regenerated at peso prices; anything
-      // the shop has added itself is kept and only the currency changes.
-      if (state.seededDemo && state.items.length > 0 && state.items.every((item) => item.demo)) {
-        const fresh = demoStore()
-        fresh.settings.storeName = state.settings.storeName
-        fresh.settings.lowStockAt = state.settings.lowStockAt
-        return fresh
-      }
-      state.settings.currency = 'PHP'
-      state.settingsVersion = CURRENT_SETTINGS_VERSION
-    }
-    return state
-  } catch {
-    return { settings: { storeName: 'My store', currency: 'PHP', lowStockAt: 5 }, items: [], sales: [] }
+const emptyState = (): StoreState => ({
+  settings: { storeName: 'My store', currency: 'PHP', lowStockAt: 5 },
+  items: [],
+  sales: [],
+})
+
+/** Saves made before the shop moved to pesos pick up the new default once. */
+function migrate(state: StoreState): StoreState {
+  if ((state.settingsVersion ?? 0) >= CURRENT_SETTINGS_VERSION) return state
+  // An untouched sample catalogue is regenerated at peso prices; anything
+  // the shop has added itself is kept and only the currency changes.
+  if (state.seededDemo && state.items.length > 0 && state.items.every((item) => item.demo)) {
+    const fresh = demoStore()
+    fresh.settings.storeName = state.settings.storeName
+    fresh.settings.lowStockAt = state.settings.lowStockAt
+    return fresh
   }
+  state.settings.currency = 'PHP'
+  state.settingsVersion = CURRENT_SETTINGS_VERSION
+  return state
+}
+
+/** Reads one stored string. Null when it is not a whole, readable shop. */
+function readStored(raw: string): StoreState | null {
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object') return null
+    const record = parsed as Record<string, unknown>
+    // Both lists must be there, or this is not a Tally save.
+    if (!Array.isArray(record.items) || !Array.isArray(record.sales)) return null
+    return migrate(normalize(record))
+  } catch {
+    return null
+  }
+}
+
+/** What came back from the phone, and anything the shop should know about it. */
+export type Loaded = {
+  state: StoreState
+  /** A plain message to show above the app, or null when all is well. */
+  notice: string | null
+  /** True when the newest save was unreadable and an older copy was opened. */
+  damagedSave: boolean
+}
+
+export function loadState(): Loaded {
+  let raw: string | null = null
+  let prevRaw: string | null = null
+  try {
+    raw = localStorage.getItem(KEY)
+    prevRaw = raw ? localStorage.getItem(PREV_KEY) : null
+  } catch {
+    return { state: emptyState(), notice: BLOCKED_MESSAGE, damagedSave: false }
+  }
+  if (!raw) {
+    // First run on this phone: start with the sample shop.
+    return { state: demoStore(), notice: null, damagedSave: false }
+  }
+  const newest = readStored(raw)
+  if (newest) return { state: newest, notice: null, damagedSave: false }
+  // The newest save will not parse. Open the copy from before it.
+  const earlier = prevRaw ? readStored(prevRaw) : null
+  if (earlier) return { state: earlier, notice: DAMAGED_MESSAGE, damagedSave: true }
+  return { state: emptyState(), notice: NO_COPY_MESSAGE, damagedSave: true }
+}
+
+/**
+ * Writes the whole shop to the phone and keeps the state from before this save
+ * as a spare copy. Returns a message when the newest save did not land.
+ */
+function saveState(state: StoreState, keepPrevious: boolean): string | null {
+  let raw: string
+  try {
+    raw = JSON.stringify(state)
+  } catch {
+    return BLOCKED_MESSAGE
+  }
+  let old: string | null = null
+  try {
+    old = localStorage.getItem(KEY)
+  } catch {
+    return BLOCKED_MESSAGE
+  }
+  try {
+    localStorage.setItem(KEY, raw)
+  } catch {
+    return FULL_MESSAGE
+  }
+  // Keep one good copy from before this save, so a damaged save has a way back.
+  if (keepPrevious && old && old !== raw) {
+    try {
+      localStorage.setItem(PREV_KEY, old)
+    } catch {
+      // A full phone may refuse the spare copy. The newest save is safe, so this is not a failure.
+    }
+  }
+  return null
 }
 
 /** A downloaded file holding everything the shop has. */
@@ -168,6 +253,11 @@ type StoreContextValue = {
   actions: Actions
   /** Formats a number in the shop's currency. */
   money: (value: number) => string
+  /** Set when the newest state did not reach the phone's storage. */
+  saveProblem: string | null
+  /** Set when the newest save was damaged and the older copy was opened. */
+  recovery: string | null
+  dismissRecovery: () => void
 }
 
 const StoreContext = createContext<StoreContextValue | null>(null)
@@ -185,17 +275,22 @@ function cleanInput(input: ItemInput): ItemInput {
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<StoreState>(loadState)
+  const [loaded] = useState(loadState)
+  const [state, setState] = useState<StoreState>(loaded.state)
   const stateRef = useRef(state)
   stateRef.current = state
+  const [saveProblem, setSaveProblem] = useState<string | null>(null)
+  const [recovery, setRecovery] = useState<string | null>(loaded.damagedSave ? loaded.notice : null)
+  // The first save after a damaged load must not copy the broken text over the good spare.
+  const damagedRef = useRef(loaded.damagedSave)
 
   useEffect(() => {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(state))
-    } catch {
-      // Storage full or blocked: the session keeps working in memory.
-    }
+    const problem = saveState(state, !damagedRef.current)
+    damagedRef.current = false
+    setSaveProblem(problem)
   }, [state])
+
+  const dismissRecovery = useCallback(() => setRecovery(null), [])
 
   const addItem = useCallback((input: ItemInput): ActionResult<Item> => {
     const current = stateRef.current
@@ -383,8 +478,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       state,
       actions,
       money: (v: number) => money(v, state.settings.currency),
+      saveProblem,
+      recovery,
+      dismissRecovery,
     }),
-    [state, actions],
+    [state, actions, saveProblem, recovery, dismissRecovery],
   )
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>

@@ -43,6 +43,12 @@ Everything is stored in `localStorage` under `tally:v1`, so there is no account
 and no server: the shop's data lives in the browser on the device that rang it
 up. Camera access needs https (or `localhost`).
 
+Tally keeps one spare copy, `tally:v1:prev`, holding the state from before the
+newest save. If the newest save cannot be read, the app opens that copy and says
+so in a bar above the page. If a save cannot be written at all, the bar turns
+red and offers a backup download, so a full or blocked phone storage never hides
+the loss. The spare copy doubles the space the shop uses.
+
 ## Android app (APK)
 
 `tally.apk` in the project root is a sideloadable build of the same app inside a
@@ -51,17 +57,26 @@ backup/restore flow all work, with data kept on the phone.
 
 - Copy it to the phone, tap it, and allow "install unknown apps" for the app
   doing the opening when Android asks.
-- It is signed with the Android debug key, so it installs for personal use but
-  is not a Play Store upload.
+- It is signed with a key kept in the project (`android/tally-signing.jks`), so
+  a new build installs over the old one and keeps its data. The next APK updates
+  the app already on the phone; no uninstall, no lost shop.
+- Keep this repository private: the key and its password are inside it. This key
+  is for personal sideloading only, never for a Play Store upload.
 - Rebuilding needs JDK 21 and the Android SDK (platform 35, build-tools 35):
 
 ```sh
 bun install
-bun run android:apk    # web build, cap sync, Gradle assembleDebug
+bun run android:apk    # raise the version, web build, cap sync, Gradle assembleDebug
 # → android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Export `JAVA_HOME` and `ANDROID_HOME` first.
+
+`bun run android:apk` runs `scripts/android-version.mjs` first. That script
+raises `versionCode` by one and the patch of `versionName` with it, so every
+build is newer than the last and Android accepts it as an update. Gradle reads
+`android/version.properties` and signs with `android/tally-signing.jks`, whose
+path and password sit in `android/keystore.properties`.
 
 The launcher icon and the launch splash screen are generated, never
 hand-edited. `assets/icon-background.png` is the flat plate,

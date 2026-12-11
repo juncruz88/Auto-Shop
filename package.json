@@ -8,7 +8,8 @@
     "build": "vite build && node scripts/postbuild.mjs",
     "android:sync": "bun run build && cap sync android",
     "android:assets": "node scripts/android-assets.mjs && capacitor-assets generate --android",
-    "android:apk": "bun run android:sync && cd android && ./gradlew assembleDebug",
+    "android:version": "node scripts/android-version.mjs",
+    "android:apk": "bun run android:version && bun run android:sync && cd android && ./gradlew assembleDebug",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
   },

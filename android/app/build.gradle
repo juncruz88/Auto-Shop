@@ -1,14 +1,45 @@
 apply plugin: 'com.android.application'
 
+// The version numbers and the signing key live in files next to this module,
+// so every build takes the next version code and signs with the same key.
+// Without that key, Android treats a new APK as a different app and forces an
+// uninstall, which erases the shop's data.
+def versionFile = rootProject.file('version.properties')
+def versionProps = new Properties()
+if (versionFile.exists()) {
+    versionFile.withReader('UTF-8') { reader -> versionProps.load(reader) }
+}
+def appVersionCode = (versionProps.getProperty('versionCode', '1')).trim().toInteger()
+def appVersionName = (versionProps.getProperty('versionName', '1.0.0')).trim()
+println "Tally APK: ${appVersionName} (${appVersionCode})"
+
+def keyFile = rootProject.file('keystore.properties')
+def keyProps = new Properties()
+if (keyFile.exists()) {
+    keyFile.withReader('UTF-8') { reader -> keyProps.load(reader) }
+}
+
 android {
     namespace "com.tally.store"
     compileSdk rootProject.ext.compileSdkVersion
+
+    signingConfigs {
+        shop {
+            if (keyFile.exists()) {
+                storeFile rootProject.file(keyProps['storeFile'])
+                storePassword keyProps['storePassword']
+                keyAlias keyProps['keyAlias']
+                keyPassword keyProps['keyPassword']
+            }
+        }
+    }
+
     defaultConfig {
         applicationId "com.tally.store"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode appVersionCode
+        versionName appVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -17,7 +48,12 @@ android {
         }
     }
     buildTypes {
+        debug {
+            // The same key as the shipped APK, so a new build installs over the old one.
+            if (keyFile.exists()) signingConfig signingConfigs.shop
+        }
         release {
+            if (keyFile.exists()) signingConfig signingConfigs.shop
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

@@ -7,6 +7,7 @@ import { ItemSheet } from './app/ItemSheet'
 import { ReportsView } from './app/ReportsView'
 import { SellView } from './app/SellView'
 import { SettingsView } from './app/SettingsView'
+import { SaveBanner } from './components/SaveBanner'
 import { Toast, type ToastData } from './components/Toast'
 import { MAX_ITEMS, periodFor, round2, stockLevel, summarize } from './lib/format'
 import { useStore } from './lib/store'
@@ -205,6 +206,8 @@ export function App() {
             {money(today.revenue)} today
           </span>
         </header>
+
+        <SaveBanner />
 
         <main ref={scroller} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
           <div className="mx-auto w-full max-w-[1080px] px-4 pt-4 pb-6 md:px-8 md:pt-7 md:pb-10">
