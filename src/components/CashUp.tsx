@@ -359,7 +359,7 @@ export default function CashUp() {
             text="Each receipt, refund, credit move and day close is listed here as it happens."
           />
         ) : (
-          <ul className="rows">
+          <ul className="rows money-log">
             {logEntries.map((entry) => {
               const amount = logAmount(entry, money);
               return (
