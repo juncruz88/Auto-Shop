@@ -17,9 +17,9 @@ day, month and year back in reports.
   the day's individual sales, each of which can be restored to put its units
   back in stock. Every period can be stepped forward and back.
 - **Settings** — rename the store, pick the currency, set the default
-  low-stock alert, keep a month of sales as a file or load one back, download a
-  full backup, restore one on another phone, remove the sample data or reset
-  items and sales.
+  low-stock alert, keep a month of sales as a file, take it off the phone once
+  the file is there or load one back, download a full backup, restore one on
+  another phone, remove the sample data or reset items and sales.
 
 ## Backup & restore
 
@@ -54,8 +54,10 @@ the bar turns red and offers a backup download, so a full or blocked phone
 storage never hides the loss.
 
 Settings → **Sales by month** lists each month with its sales and revenue.
-**Keep as file** downloads that month as a JSON file and takes it off the phone,
-which frees space; **Load a sales file** puts it back into the reports. A month
+**Keep as file** downloads that month as a JSON file. The month then stays on
+the phone until you look for the file in your Downloads and tap **File is there
+— remove … sales**, which frees the space; a download that never lands loses
+nothing. **Load a sales file** puts the sales back into the reports. A month
 file holds sales only, so loading one never replaces the items or settings.
 
 ## Android app (APK)

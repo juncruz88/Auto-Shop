@@ -9,12 +9,15 @@ import { readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive,
 import type { Notify } from '../lib/toast'
 import { PageHeading } from './SellView'
 
+/** A month whose file was just downloaded, still on the phone until the file is seen. */
+type KeptFile = { key: string; label: string; count: number; name: string }
+
 export function SettingsView({ notify }: { notify: Notify }) {
   const { state, actions, money } = useStore()
   const [name, setName] = useState(state.settings.storeName)
   const [confirmReset, setConfirmReset] = useState(false)
   const [pending, setPending] = useState<Backup | null>(null)
-  const [confirmMonth, setConfirmMonth] = useState<string | null>(null)
+  const [kept, setKept] = useState<KeptFile | null>(null)
   const restoreInput = useRef<HTMLInputElement>(null)
   const salesInput = useRef<HTMLInputElement>(null)
   const months = useMemo(() => salesByMonth(state.sales), [state.sales])
@@ -65,20 +68,27 @@ export function SettingsView({ notify }: { notify: Notify }) {
     setPending(null)
   }
 
-  /** A month leaves the phone only after two taps, the same as the other dangers. */
+  /**
+   * Downloads the month and nothing more. A phone can drop a download without a
+   * word, so the month stays on the phone until the user has seen the file, and
+   * only a second tap takes it off. That way a blocked download loses nothing.
+   */
   const keepMonthFile = (month: SalesMonth) => {
-    if (confirmMonth !== month.key) {
-      setConfirmMonth(month.key)
-      window.setTimeout(() => setConfirmMonth((key) => (key === month.key ? null : key)), 5000)
+    const sales = state.sales.filter((sale) => monthOf(sale.at) === month.key)
+    const name = `tally-sales-${month.key}.json`
+    if (!downloadFile(name, writeSalesArchive(month.key, sales), 'application/json')) {
+      notify('The browser would not start the download, so the month stays on this phone.', undefined, 'error')
       return
     }
-    setConfirmMonth(null)
-    const sales = state.sales.filter((sale) => monthOf(sale.at) === month.key)
-    downloadFile(`tally-sales-${month.key}.json`, writeSalesArchive(month.key, sales), 'application/json')
-    actions.archiveSales(month.key)
-    notify(
-      `${month.label} saved as a file and taken off this phone — ${sales.length} sales. It leaves the reports until you load it back.`,
-    )
+    setKept({ key: month.key, label: month.label, count: sales.length, name })
+    notify(`${name} is downloading. Find the file, then take the month off the phone.`)
+  }
+
+  const removeKeptMonth = () => {
+    if (!kept) return
+    const gone = actions.archiveSales(kept.key)
+    notify(`${kept.label} is off this phone — ${gone} sales. Load ${kept.name} to see them in the reports again.`)
+    setKept(null)
   }
 
   const pickSalesFile = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -290,12 +300,30 @@ export function SettingsView({ notify }: { notify: Notify }) {
                       {month.count} sales · {month.units} items · {money(month.revenue)}
                     </p>
                   </div>
-                  <Button size="sm" variant={confirmMonth === month.key ? 'danger' : 'ghost'} onClick={() => keepMonthFile(month)}>
-                    <FileDown size={14} /> {confirmMonth === month.key ? 'Save and remove?' : 'Keep as file'}
+                  <Button size="sm" variant="ghost" onClick={() => keepMonthFile(month)}>
+                    <FileDown size={14} /> Keep as file
                   </Button>
                 </li>
               ))}
             </ul>
+          )}
+
+          {kept && (
+            <div className="mt-3 rounded-[12px] bg-shell px-3 py-3 ring-1 ring-line">
+              <p className="break-all text-[12.5px] font-semibold">Find {kept.name} on this phone</p>
+              <p className="mt-0.5 text-[11.5px] leading-snug text-muted">
+                Open the Files or Downloads app and look for the file. {kept.label} stays in Tally until you find it, so a download
+                that did not work loses nothing.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button size="sm" variant="danger" onClick={removeKeptMonth}>
+                  <FileDown size={14} /> File is there — remove {kept.count} sales
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setKept(null)}>
+                  Keep the month
+                </Button>
+              </div>
+            </div>
           )}
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
