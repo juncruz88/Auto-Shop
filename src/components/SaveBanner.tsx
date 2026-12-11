@@ -18,11 +18,7 @@ export function SaveBanner() {
   const backup = async () => {
     const stamp = new Date().toISOString().slice(0, 10)
     const saved = await saveTextFile(`tally-backup-${stamp}.json`, writeBackup(state), 'application/json')
-    setNote(
-      saved.ok
-        ? `Backup saved${saved.where ? ` in the ${saved.where}` : ''}. Keep it somewhere safe.`
-        : `The backup was not saved. ${saved.error}`,
-    )
+    setNote(saved.ok ? `Backup saved${saved.where ? ` in the ${saved.where}` : ''}.` : `Not saved. ${saved.error}`)
   }
 
   return (

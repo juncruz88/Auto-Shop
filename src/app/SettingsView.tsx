@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 
 import { Button } from '../components/Button'
 import { Field, TextInput } from '../components/Field'
-import { saveTextFile } from '../lib/save-file'
+import { isNativeApp, saveTextFile } from '../lib/save-file'
 import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, salesByMonth, type SalesMonth } from '../lib/format'
 import { readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
 import type { Notify } from '../lib/toast'
@@ -45,7 +45,7 @@ export function SettingsView({ notify }: { notify: Notify }) {
     const saved = await saveTextFile(`tally-backup-${stamp}.json`, writeBackup(state), 'application/json')
     setSavingBackup(false)
     if (!saved.ok) {
-      notify(`The backup was not saved. ${saved.error}`, undefined, 'error')
+      notify(`Not saved. ${saved.error}`, undefined, 'error')
       return
     }
     notify(
@@ -91,21 +91,21 @@ export function SettingsView({ notify }: { notify: Notify }) {
     const saved = await saveTextFile(name, writeSalesArchive(month.key, sales), 'application/json')
     setSaving(null)
     if (!saved.ok) {
-      notify(`The file was not saved, so ${month.label} stays on this phone. ${saved.error}`, undefined, 'error')
+      notify(`Not saved, so ${month.label} stays on this phone. ${saved.error}`, undefined, 'error')
       return
     }
     setKept({ key: month.key, label: month.label, count: sales.length, name, where: saved.where })
     notify(
       saved.where
-        ? `${name} is saved in the ${saved.where}. Check it, then take the month off the phone.`
-        : `${name} is downloading. Find the file, then take the month off the phone.`,
+        ? `${name} is in the ${saved.where}. Check the file, then take the month off.`
+        : `${name} is downloading. Find the file, then take the month off.`,
     )
   }
 
   const removeKeptMonth = () => {
     if (!kept) return
     const gone = actions.archiveSales(kept.key)
-    notify(`${kept.label} is off this phone — ${gone} sales. Load ${kept.name} to see them in the reports again.`)
+    notify(`${kept.label} is off this phone — ${gone} sales. Load ${kept.name} to see them again.`)
     setKept(null)
   }
 
@@ -213,13 +213,13 @@ export function SettingsView({ notify }: { notify: Notify }) {
             </div>
             <div>
               <dt className="text-muted">Storage</dt>
-              <dd className="font-semibold">This browser</dd>
+              <dd className="font-semibold">{isNativeApp() ? 'This phone' : 'This browser'}</dd>
             </div>
           </dl>
 
           <p className="mt-3 rounded-[10px] bg-shell px-3 py-2 text-[11.5px] leading-snug text-muted">
-            Everything is saved in this browser on this device. Clearing site data, or using a different phone, starts from an empty
-            shop. No account is needed.
+            Everything is saved on this device only. Clearing its data, or using a different phone, starts from an empty shop. No account
+            is needed.
           </p>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -338,8 +338,8 @@ export function SettingsView({ notify }: { notify: Notify }) {
               </p>
               <p className="mt-0.5 text-[11.5px] leading-snug text-muted">
                 {kept.where
-                  ? `The file is in the ${kept.where}. Open the Files app and check it. ${kept.label} stays in Tally until you take it off, so nothing is lost if the file cannot be found.`
-                  : `Open the Files or Downloads app and look for the file. ${kept.label} stays in Tally until you find it, so a download that did not work loses nothing.`}
+                  ? `Open the Files app and check the file in the ${kept.where}. ${kept.label} stays until you take it off.`
+                  : `Look for the file in Files or Downloads. ${kept.label} stays until you find it.`}
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button size="sm" variant="danger" onClick={removeKeptMonth}>

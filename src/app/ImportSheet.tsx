@@ -43,7 +43,7 @@ export function ImportSheet({ open, onClose, notify }: Props) {
   const downloadTemplate = async () => {
     const saved = await saveTextFile('tally-items.csv', ITEM_CSV_TEMPLATE, 'text/csv')
     if (!saved.ok) {
-      notify(`The template was not saved. ${saved.error}`, undefined, 'error')
+      notify(`Not saved. ${saved.error}`, undefined, 'error')
       return
     }
     notify(`Template saved${saved.where ? ` in the ${saved.where}` : ''} — tally-items.csv`)
