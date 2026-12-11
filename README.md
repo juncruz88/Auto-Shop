@@ -73,8 +73,11 @@ it writes the barcode art once, at a fixed size, and copies the plate colour
 into the Android launch theme. `drawable/splash_background.xml` draws the
 colour with the art centred on it, so a tall screen never stretches the art,
 and `drawable-xxxhdpi/splash_icon.png` puts the same art at the same size in
-the circle that Android 12 uses for its system splash. Edit the icon assets,
-run it once, and the icon, both splashes and the system splash colour follow.
+the circle that Android 12 uses for its system splash. Android 11 and older
+show that same drawable as the window background, before the activity and
+while it starts, so they show the same art at the same size too. The WebView
+has no background, so the art stays up until the page paints. Edit the icon
+assets, run it once, and the icon, both splashes and the splash colour follow.
 
 ## Run it
 
