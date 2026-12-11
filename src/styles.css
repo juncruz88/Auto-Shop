@@ -1978,6 +1978,13 @@ textarea {
     gap: 8px;
   }
 
+  /* A job can carry a number, a long status badge, a paid flag and an amount.
+     The row wraps so the amount stays inside the card. */
+  .job-card-top {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
   .job-card-top .amount {
     margin-left: auto;
   }
@@ -2048,6 +2055,13 @@ textarea {
   .table td {
     padding-left: 8px;
     padding-right: 8px;
+  }
+
+  /* Four money columns need the room: 4 px padding lets them fit a phone card. */
+  .table.compact th,
+  .table.compact td {
+    padding-left: 4px;
+    padding-right: 4px;
   }
 
   .card {
