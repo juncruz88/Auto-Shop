@@ -11,11 +11,10 @@ def appVersionCode = (versionProps.getProperty('versionCode', '1')).trim().toInt
 def appVersionName = (versionProps.getProperty('versionName', '1.0.0')).trim()
 println "Tally APK: ${appVersionName} (${appVersionCode})"
 
-// The signing key and its password are not in the repository: they come from the
-// project secrets, and `bun run android:key` writes them into android/ just
-// before the build. Without that key Android treats a new APK as a different app
-// and forces an uninstall, which erases the shop's data. So a packaging build
-// stops with an error instead of making an APK that would wipe the phone.
+// The signing key and its password are not in the repository. `bun run android:key`
+// writes them from the project secrets just before the build. Without that key
+// Android forces an uninstall, which erases the shop's data, so a packaging build
+// stops with an error instead of making an APK with another signature.
 def keyFile = rootProject.file('keystore.properties')
 def keyProps = new Properties()
 if (keyFile.exists()) {
@@ -53,12 +52,10 @@ android {
         }
     }
     buildTypes {
-        debug {
-            // The same key as the shipped APK, so a new build installs over the old one.
-            if (hasSigningKey) signingConfig signingConfigs.shop
-        }
+        // The same key as the shipped APK, so a new build installs over the old one.
+        debug { signingConfig signingConfigs.shop }
         release {
-            if (hasSigningKey) signingConfig signingConfigs.shop
+            signingConfig signingConfigs.shop
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
@@ -70,8 +67,7 @@ gradle.taskGraph.whenReady { graph ->
     if (packaging && !hasSigningKey) {
         throw new GradleException(
             'Tally will not build an APK without its signing key. Run `bun run android:apk`, ' +
-            'which writes the key from the project secrets (TALLY_KEYSTORE_BASE64, ' +
-            'TALLY_STORE_PASSWORD, and optionally TALLY_KEY_ALIAS and TALLY_KEY_PASSWORD).')
+            'which writes the key from the project secrets. See "Android app (APK)" in README.md.')
     }
 }
 
