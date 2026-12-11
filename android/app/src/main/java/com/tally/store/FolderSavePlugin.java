@@ -30,6 +30,8 @@ import java.nio.charset.StandardCharsets;
 public class FolderSavePlugin extends Plugin {
 
     private static final String PREFS = "tally_folder";
+    private static final String PART = ".part";
+    private static final String OLD = ".old";
 
     @PluginMethod
     public void save(PluginCall call) {
@@ -79,20 +81,45 @@ public class FolderSavePlugin extends Plugin {
         call.resolve(new JSObject());
     }
 
-    /** Writes the call's file into the folder, in place of a file with the same name. */
+    /**
+     * Writes the call's file into the folder. The text lands in a ".part" file
+     * first, and the old copy keeps its name until that file is complete and its
+     * size has been read back, so a save that fails loses nothing.
+     */
     private boolean write(Uri tree, PluginCall call) {
         ContentResolver resolver = getContext().getContentResolver();
         String name = call.getString("name");
+        String type = call.getString("type", "application/octet-stream");
+        byte[] bytes = call.getString("data").getBytes(StandardCharsets.UTF_8);
         try {
             Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
-            removeOld(resolver, tree, parent, name);
-            String type = call.getString("type", "application/octet-stream");
-            Uri file = DocumentsContract.createDocument(resolver, parent, type, name);
-            if (file == null) {
+            // Clear what an earlier failed save may have left behind.
+            remove(resolver, tree, parent, name + PART);
+            remove(resolver, tree, parent, name + OLD);
+            Uri fresh = DocumentsContract.createDocument(resolver, parent, type, name + PART);
+            if (fresh == null) {
                 return false;
             }
-            try (OutputStream out = resolver.openOutputStream(file)) {
-                out.write(call.getString("data").getBytes(StandardCharsets.UTF_8));
+            try (OutputStream out = resolver.openOutputStream(fresh)) {
+                out.write(bytes);
+            }
+            if (storedSize(resolver, fresh) == 0) {
+                DocumentsContract.deleteDocument(resolver, fresh);
+                return false;
+            }
+            Uri old = find(resolver, tree, parent, name);
+            // Step the old file aside, so the new file can take its name.
+            if (old != null && DocumentsContract.renameDocument(resolver, old, name + OLD) == null) {
+                return false;
+            }
+            if (DocumentsContract.renameDocument(resolver, fresh, name) == null) {
+                if (old != null) {
+                    DocumentsContract.renameDocument(resolver, old, name);
+                }
+                return false;
+            }
+            if (old != null) {
+                DocumentsContract.deleteDocument(resolver, old);
             }
             return true;
         } catch (Exception error) {
@@ -100,17 +127,42 @@ public class FolderSavePlugin extends Plugin {
         }
     }
 
-    private void removeOld(ContentResolver resolver, Uri tree, Uri parent, String name) {
+    /** The stored size, or -1 when the folder does not report one. */
+    private long storedSize(ContentResolver resolver, Uri file) {
+        try (Cursor cursor = resolver.query(file, new String[] { DocumentsContract.Document.COLUMN_SIZE }, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) {
+                return cursor.getLong(0);
+            }
+        } catch (Exception ignored) {
+            // A folder that does not report sizes still takes the file.
+        }
+        return -1;
+    }
+
+    private Uri find(ContentResolver resolver, Uri tree, Uri parent, String name) {
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(parent));
         String[] columns = { DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME };
         try (Cursor cursor = resolver.query(children, columns, null, null, null)) {
             while (cursor != null && cursor.moveToNext()) {
                 if (name.equals(cursor.getString(1))) {
-                    DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(0)));
+                    return DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(0));
                 }
             }
         } catch (Exception ignored) {
             // A folder that cannot be listed still takes a new file.
+        }
+        return null;
+    }
+
+    private void remove(ContentResolver resolver, Uri tree, Uri parent, String name) {
+        Uri file = find(resolver, tree, parent, name);
+        if (file == null) {
+            return;
+        }
+        try {
+            DocumentsContract.deleteDocument(resolver, file);
+        } catch (Exception ignored) {
+            // A leftover that cannot be removed is renamed past by the save below.
         }
     }
 

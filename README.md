@@ -27,8 +27,10 @@ Settings → **Download backup** writes one JSON file with every item, sale and
 setting. Inside the Android app the file goes to the phone's Documents folder and
 Tally says where it went; in a browser it is a download. When the phone blocks
 that folder, Tally opens the phone's own folder picker and writes into the
-folder the user chooses, then remembers it for the next file. A save that still
-cannot be written says so instead of failing without a word.
+folder the user chooses, then remembers it for the next file. There the new
+file is written beside the old one, its size is read back, and only then does
+it take the old file's name, so a save that fails loses nothing. A save that
+still cannot be written says so instead of failing without a word.
 **Restore from backup** reads it back, shows what the file holds and replaces
 this device's data only after you confirm. Restoring keeps the store name and
 currency from the file, so both phones read the same way.
