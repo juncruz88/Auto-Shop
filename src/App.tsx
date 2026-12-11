@@ -1,0 +1,275 @@
+import { ChartColumn, Package, ScanBarcode, Settings as SettingsIcon } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+
+import { ChargeSheet } from './app/ChargeSheet'
+import { InventoryView } from './app/InventoryView'
+import { ItemSheet } from './app/ItemSheet'
+import { ReportsView } from './app/ReportsView'
+import { SellView } from './app/SellView'
+import { SettingsView } from './app/SettingsView'
+import { Toast, type ToastData } from './components/Toast'
+import { MAX_ITEMS, periodFor, round2, stockLevel, summarize } from './lib/format'
+import { useStore } from './lib/store'
+import type { CartLine, Item } from './lib/types'
+
+const TABS = [
+  { id: 'sell', label: 'Sell', icon: ScanBarcode },
+  { id: 'inventory', label: 'Inventory', icon: Package },
+  { id: 'reports', label: 'Reports', icon: ChartColumn },
+  { id: 'settings', label: 'Settings', icon: SettingsIcon },
+] as const
+
+type Tab = (typeof TABS)[number]['id']
+
+type Editing = { id?: string; barcode?: string } | null
+
+export function App() {
+  const { state, actions, money } = useStore()
+  const [tab, setTab] = useState<Tab>('sell')
+  const [cart, setCart] = useState<CartLine[]>([])
+  const [toast, setToast] = useState<ToastData | null>(null)
+  const [editing, setEditing] = useState<Editing>(null)
+  const [chargeOpen, setChargeOpen] = useState(false)
+  const scroller = useRef<HTMLElement>(null)
+
+  const notify = useCallback((message: ToastData['message'], action?: ToastData['action'], tone?: ToastData['tone']) => {
+    setToast({ key: Date.now(), message, action, tone })
+  }, [])
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(null), 6000)
+    return () => window.clearTimeout(timer)
+  }, [toast])
+
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: 0 })
+  }, [tab])
+
+  const today = useMemo(() => summarize(state.sales, periodFor('day', new Date())), [state.sales])
+  const lowCount = useMemo(
+    () => state.items.filter((item) => stockLevel(item.stock, item.lowAt) !== 'ok').length,
+    [state.items],
+  )
+  const cartUnits = cart.reduce((sum, line) => sum + line.qty, 0)
+  const cartTotal = round2(
+    cart.reduce((sum, line) => sum + (state.items.find((item) => item.id === line.itemId)?.price ?? 0) * line.qty, 0),
+  )
+
+  const addToCart = useCallback(
+    (item: Item) => {
+      const inCart = cart.find((line) => line.itemId === item.id)?.qty ?? 0
+      if (item.stock <= 0) {
+        notify(
+          <>
+            <b>{item.name}</b> is out of stock.
+          </>,
+          undefined,
+          'error',
+        )
+        return
+      }
+      if (inCart >= item.stock) {
+        notify(`Only ${item.stock} of ${item.name} in stock.`, undefined, 'error')
+        return
+      }
+      setCart((prev) => {
+        const found = prev.find((line) => line.itemId === item.id)
+        return found
+          ? prev.map((line) => (line.itemId === item.id ? { ...line, qty: line.qty + 1 } : line))
+          : [...prev, { itemId: item.id, qty: 1 }]
+      })
+    },
+    [cart, notify],
+  )
+
+  const setQty = useCallback(
+    (itemId: string, qty: number) => {
+      const item = state.items.find((i) => i.id === itemId)
+      if (!item) return
+      if (qty > item.stock) {
+        notify(`Only ${item.stock} of ${item.name} in stock.`, undefined, 'error')
+        return
+      }
+      setCart((prev) =>
+        qty <= 0
+          ? prev.filter((line) => line.itemId !== itemId)
+          : prev.map((line) => (line.itemId === itemId ? { ...line, qty } : line)),
+      )
+    },
+    [state.items, notify],
+  )
+
+  const charge = useCallback(
+    (received?: number) => {
+      const sale = actions.checkout(cart, received)
+      if (!sale) return
+      setCart([])
+      setChargeOpen(false)
+      const units = sale.lines.reduce((sum, line) => sum + line.qty, 0)
+      notify(
+        <>
+          Sale recorded · <b>{money(sale.total)}</b> for {units} {units === 1 ? 'item' : 'items'}
+          {sale.change ? (
+            <>
+              {' '}
+              · change <b>{money(sale.change)}</b>
+            </>
+          ) : null}
+        </>,
+        {
+          label: 'Undo',
+          run: () => {
+            actions.undoSale(sale.id)
+            notify('Sale undone — stock put back.')
+          },
+        },
+      )
+    },
+    [actions, cart, money, notify],
+  )
+
+  const newItem = useCallback((barcode?: string) => setEditing({ barcode }), [])
+  const editItem = useCallback((item: Item) => setEditing({ id: item.id }), [])
+
+  const editingItem = editing?.id ? (state.items.find((item) => item.id === editing.id) ?? null) : null
+
+  return (
+    <div className="flex h-dvh overflow-hidden bg-shell text-ink">
+      {/* Desktop rail */}
+      <aside className="hidden w-[236px] shrink-0 flex-col bg-rail px-3 py-4 md:flex">
+        <div className="flex items-center gap-2.5 px-2 pb-5">
+          <span className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-lime text-rail">
+            <ScanBarcode size={18} strokeWidth={2.3} />
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-[13.5px] leading-tight font-semibold text-white">{state.settings.storeName}</p>
+            <p className="text-[10.5px] text-white/55">Tally · store ops</p>
+          </div>
+        </div>
+
+        <nav className="space-y-0.5">
+          {TABS.map((entry) => {
+            const active = tab === entry.id
+            const badge = entry.id === 'sell' ? cartUnits : entry.id === 'inventory' ? lowCount : 0
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                onClick={() => setTab(entry.id)}
+                aria-current={active ? 'page' : undefined}
+                className={`flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-[13px] font-medium transition-colors ${
+                  active ? 'bg-white/10 text-white' : 'text-white/70 hover:bg-white/5 hover:text-white'
+                }`}
+              >
+                <entry.icon size={17} strokeWidth={2} className={active ? 'text-lime' : ''} />
+                <span>{entry.label}</span>
+                {badge > 0 && (
+                  <span
+                    className={`ml-auto min-w-[20px] rounded-full px-1.5 text-center text-[10.5px] font-semibold tabular-nums ${
+                      entry.id === 'sell' ? 'bg-lime text-rail' : 'bg-white/10 text-white/70'
+                    }`}
+                  >
+                    {badge}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </nav>
+
+        <div className="mt-auto space-y-2 px-1">
+          <div className="rounded-[12px] bg-white/5 p-3">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-white/55">Today</p>
+            <p className="mt-0.5 text-[18px] leading-tight font-semibold tabular-nums text-white">{money(today.revenue)}</p>
+            <p className="text-[10.5px] text-white/55">
+              {today.count} sales · {today.units} items
+            </p>
+          </div>
+          <p className="px-1 text-[10.5px] text-white/45">
+            {state.items.length.toLocaleString()} of {MAX_ITEMS.toLocaleString()} items used
+          </p>
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        {/* Phone header */}
+        <header className="flex items-center justify-between gap-3 bg-rail px-4 pt-[max(0.6rem,env(safe-area-inset-top))] pb-2.5 md:hidden">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="grid size-7 shrink-0 place-items-center rounded-[8px] bg-lime text-rail">
+              <ScanBarcode size={15} strokeWidth={2.4} />
+            </span>
+            <span className="truncate text-[13px] font-semibold text-white">{state.settings.storeName}</span>
+          </div>
+          <span className="shrink-0 text-[11px] text-white/62 tabular-nums">
+            {money(today.revenue)} today
+          </span>
+        </header>
+
+        <main ref={scroller} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+          <div className="mx-auto w-full max-w-[1080px] px-4 pt-4 pb-6 md:px-8 md:pt-7 md:pb-10">
+            {tab === 'sell' && (
+              <SellView
+                cart={cart}
+                onAdd={addToCart}
+                onQty={setQty}
+                onClear={() => setCart([])}
+                onCharge={() => setChargeOpen(true)}
+                onNewItem={newItem}
+                notify={notify}
+              />
+            )}
+            {tab === 'inventory' && <InventoryView onEdit={editItem} onNew={() => newItem()} notify={notify} />}
+            {tab === 'reports' && <ReportsView notify={notify} />}
+            {tab === 'settings' && <SettingsView notify={notify} />}
+          </div>
+        </main>
+
+        {/* Phone tab bar */}
+        <nav className="grid grid-cols-4 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] md:hidden">
+          {TABS.map((entry) => {
+            const active = tab === entry.id
+            const badge = entry.id === 'sell' ? cartUnits : entry.id === 'inventory' ? lowCount : 0
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                onClick={() => setTab(entry.id)}
+                aria-current={active ? 'page' : undefined}
+                className={`relative flex flex-col items-center gap-0.5 py-2 text-[10.5px] font-medium transition-colors ${
+                  active ? 'text-accent' : 'text-muted'
+                }`}
+              >
+                <entry.icon size={19} strokeWidth={active ? 2.3 : 1.9} />
+                {entry.label}
+                {badge > 0 && (
+                  <span className="absolute top-1 right-[22%] min-w-[15px] rounded-full bg-accent px-1 text-[9.5px] leading-[15px] font-semibold text-white tabular-nums">
+                    {badge}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </nav>
+      </div>
+
+      <ChargeSheet
+        open={chargeOpen}
+        total={cartTotal}
+        units={cartUnits}
+        onClose={() => setChargeOpen(false)}
+        onConfirm={charge}
+      />
+
+      <ItemSheet
+        open={editing !== null}
+        item={editingItem}
+        initialBarcode={editing?.barcode}
+        onClose={() => setEditing(null)}
+        notify={notify}
+      />
+
+      <Toast toast={toast} onDismiss={() => setToast(null)} />
+    </div>
+  )
+}

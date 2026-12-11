@@ -1,0 +1,74 @@
+/** Everything the app stores. Kept plain so it round-trips through JSON. */
+
+export type Item = {
+  id: string
+  name: string
+  /** EAN/UPC/QR payload. Empty string when the item has no code. */
+  barcode: string
+  category: string
+  /** Selling price per unit. */
+  price: number
+  /** What the shop paid per unit; 0 when unknown. */
+  cost: number
+  stock: number
+  /** Warn when stock falls to this number or below. */
+  lowAt: number
+  createdAt: number
+  updatedAt: number
+  /** Seeded sample data, so it can be removed in one tap. */
+  demo?: boolean
+}
+
+export type SaleLine = {
+  itemId: string
+  name: string
+  barcode: string
+  price: number
+  cost: number
+  qty: number
+}
+
+export type Sale = {
+  id: string
+  at: number
+  lines: SaleLine[]
+  total: number
+  /** Cash handed over, when the cashier counted it. */
+  received?: number
+  /** `received - total`, never below zero. */
+  change?: number
+  demo?: boolean
+}
+
+export type Settings = {
+  storeName: string
+  /** ISO 4217 code used for every price in the app. */
+  currency: string
+  /** Default low-stock threshold for new items. */
+  lowStockAt: number
+}
+
+export type StoreState = {
+  settings: Settings
+  items: Item[]
+  sales: Sale[]
+  /** True while sample data from the first run is still in the store. */
+  seededDemo?: boolean
+  /** Bumped when a stored default changes, so older saves can be migrated once. */
+  settingsVersion?: number
+}
+
+/** A line in the open basket, before the sale is recorded. */
+export type CartLine = { itemId: string; qty: number }
+
+export type ItemInput = {
+  name: string
+  barcode: string
+  category: string
+  price: number
+  cost: number
+  stock: number
+  lowAt: number
+}
+
+export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: string }

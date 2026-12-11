@@ -1,0 +1,100 @@
+# Tally — store operations
+
+A till for a small shop that runs on a phone. Scan a product's barcode or QR
+code with the camera to ring it up, keep the stock list honest, and read the
+day, month and year back in reports.
+
+- **Sell** — camera scanning (EAN, UPC, Code 128/39/93, ITF, Codabar, QR) with a
+  manual code field as a fallback, search by name, basket with quantities, and
+  a payment step that takes the cash handed over and works out the change
+  before the sale is filed and the units leave stock.
+- **Inventory** — up to **2,000 items**, each with name, category, barcode,
+  selling price, cost price, stock and a low-stock threshold. Search, filter
+  by low/out of stock, nudge stock with ±, edit or delete in a sheet, or load
+  a whole catalogue from a CSV file (see below).
+- **Reports** — daily, monthly and yearly views with revenue, sales, units,
+  average sale, profit, a revenue-per-hour/day/month chart, best sellers and
+  the day's individual sales, each of which can be restored to put its units
+  back in stock. Every period can be stepped forward and back.
+- **Settings** — rename the store, pick the currency, set the default
+  low-stock alert, download a full backup, restore one on another phone,
+  remove the sample data or reset items and sales.
+
+## Backup & restore
+
+Settings → **Download backup** writes one JSON file with every item, sale and
+setting. **Restore from backup** reads it back, shows what the file holds and
+replaces this device's data only after you confirm. Restoring keeps the store
+name and currency from the file, so both phones read the same way.
+
+## Importing a CSV
+
+Inventory → **Import CSV** takes a spreadsheet export or pasted rows. The first
+row names the columns; order does not matter and unknown columns are ignored.
+Recognised names include `name` (required), `barcode`, `price`, `cost`,
+`stock`, `category` and `low_stock`, plus common spellings such as *item*,
+*sku*, *srp*, *buying price* or *qty*. Prices may carry a currency sign and
+thousands separators (`₱1,299.00`); quoted fields, `;` and tab separators work
+too. Rows without a name, with a non-numeric price or stock, or whose barcode
+is already in the inventory are skipped and reported before anything is
+saved. The sheet also offers a template CSV to start from.
+
+Everything is stored in `localStorage` under `tally:v1`, so there is no account
+and no server: the shop's data lives in the browser on the device that rang it
+up. Camera access needs https (or `localhost`).
+
+## Android app (APK)
+
+`tally.apk` in the project root is a sideloadable build of the same app inside a
+Capacitor shell: camera scanning, the full inventory and reports, and the
+backup/restore flow all work, with data kept on the phone.
+
+- Copy it to the phone, tap it, and allow "install unknown apps" for the app
+  doing the opening when Android asks.
+- It is signed with the Android debug key, so it installs for personal use but
+  is not a Play Store upload.
+- Rebuilding needs JDK 21 and the Android SDK (platform 35, build-tools 35):
+
+```sh
+bun install
+bun run android:apk    # web build, cap sync, Gradle assembleDebug
+# → android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+Export `JAVA_HOME` and `ANDROID_HOME` first.
+
+The launcher icon is generated, never hand-edited: `assets/icon-background.png`
+is the flat plate, `assets/icon-foreground.png` is the barcode art with
+transparent margins, and `assets/icon-only.png` is the two combined for older
+launchers. Run `bun run android:icons` to rewrite the Android mipmaps from
+these three files.
+
+## Run it
+
+```sh
+bun install
+bun run dev        # http://localhost:3000
+bun run typecheck
+bun run build      # dist/client (assets) + dist/tally/index.js (Worker)
+```
+
+For the phone build, `bun run android:sync` rebuilds the web assets and copies
+them into the Android project without invoking Gradle.
+
+## Where things live
+
+- `src/lib/types.ts` — item, sale, settings and cart shapes.
+- `src/lib/store.tsx` — the `localStorage` store, validation (unique barcodes,
+  2,000-item cap), checkout, undo, demo-data removal and the JSON
+  `writeBackup`/`readBackup` pair.
+- `src/lib/format.ts` — money formatting, period maths (`day`/`month`/`year`)
+  and `summarize()`, which every report figure comes from.
+- `src/lib/csv.ts` — CSV parsing and column matching for the item import.
+- `src/lib/demo.ts` — the sample catalogue and a deterministic year of sales.
+- `src/app/Scanner.tsx` — the camera overlay (native BarcodeDetector where
+  available, ZXing otherwise).
+- `src/app/*View.tsx` — the four screens; `src/app/ItemSheet.tsx` adds and
+  edits items, `src/app/ImportSheet.tsx` loads a CSV, and
+  `src/app/ChargeSheet.tsx` takes the cash and shows the change.
+- `src/worker/index.ts` — the Worker in front of the static app (health check
+  only; sales never leave the device).

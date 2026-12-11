@@ -1,0 +1,279 @@
+import { ChevronLeft, ChevronRight, Clock, ReceiptText, RotateCcw, TrendingUp } from 'lucide-react'
+import { useMemo, useState } from 'react'
+
+import { BarChart } from '../components/BarChart'
+import { Button } from '../components/Button'
+import { IconButton } from '../components/IconButton'
+import { SegmentedControl } from '../components/SegmentedControl'
+import {
+  currentBucketIndex,
+  isCurrentPeriod,
+  buckets,
+  percentChange,
+  periodFor,
+  previousPeriod,
+  shiftPeriod,
+  summarize,
+  timeLabel,
+  type Mode,
+} from '../lib/format'
+import { useStore } from '../lib/store'
+import type { Notify } from '../lib/toast'
+import type { Sale } from '../lib/types'
+import { PageHeading } from './SellView'
+
+const MODES = [
+  { id: 'day' as const, label: 'Daily' },
+  { id: 'month' as const, label: 'Monthly' },
+  { id: 'year' as const, label: 'Yearly' },
+]
+
+const CHART_TITLE: Record<Mode, string> = {
+  day: 'Revenue by hour',
+  month: 'Revenue by day',
+  year: 'Revenue by month',
+}
+
+const COMPARED_WITH: Record<Mode, string> = {
+  day: 'previous day',
+  month: 'previous month',
+  year: 'previous year',
+}
+
+export function ReportsView({ notify }: { notify: Notify }) {
+  const { state, actions, money } = useStore()
+  const [mode, setMode] = useState<Mode>('day')
+  const [anchor, setAnchor] = useState<Date>(() => new Date())
+  const [confirmRestore, setConfirmRestore] = useState<string | null>(null)
+
+  const period = useMemo(() => periodFor(mode, anchor), [mode, anchor])
+  const summary = useMemo(() => summarize(state.sales, period), [state.sales, period])
+  const previous = useMemo(() => summarize(state.sales, previousPeriod(period)), [state.sales, period])
+  const delta = percentChange(summary.revenue, previous.revenue)
+  const atNow = isCurrentPeriod(period)
+  const highlight = currentBucketIndex(period)
+  const bins = useMemo(() => buckets(period), [period])
+  const maxTop = summary.top[0]?.revenue ?? 0
+  const margin = summary.revenue > 0 ? Math.round((summary.profit / summary.revenue) * 100) : 0
+
+  /** Restoring a sale puts its units back on the shelf, so it takes two taps. */
+  const restore = (sale: Sale) => {
+    if (confirmRestore !== sale.id) {
+      setConfirmRestore(sale.id)
+      window.setTimeout(() => setConfirmRestore((id) => (id === sale.id ? null : id)), 4000)
+      return
+    }
+    setConfirmRestore(null)
+    actions.undoSale(sale.id)
+    const units = sale.lines.reduce((sum, line) => sum + line.qty, 0)
+    notify(`Sale restored — ${units} ${units === 1 ? 'item' : 'items'} back in stock`)
+  }
+
+  return (
+    <div className="rise">
+      <PageHeading title="Reports" subtitle="Every sale on this device, by day, month and year." />
+
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <SegmentedControl
+          label="Report period"
+          value={mode}
+          options={MODES}
+          onChange={(next) => {
+            setMode(next)
+            setAnchor(new Date())
+          }}
+        />
+        <div className="flex items-center gap-1">
+          <IconButton label="Previous period" onClick={() => setAnchor((d) => shiftPeriod(mode, d, -1))}>
+            <ChevronLeft size={18} />
+          </IconButton>
+          <span className="min-w-[150px] text-center text-[13.5px] font-semibold sm:min-w-[190px]">{period.label}</span>
+          <IconButton label="Next period" disabled={atNow} onClick={() => setAnchor((d) => shiftPeriod(mode, d, 1))}>
+            <ChevronRight size={18} />
+          </IconButton>
+          <Button size="sm" variant="secondary" className="ml-1" onClick={() => setAnchor(new Date())} disabled={atNow}>
+            {mode === 'day' ? 'Today' : mode === 'month' ? 'This month' : 'This year'}
+          </Button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
+        <Kpi label="Revenue" value={money(summary.revenue)} delta={delta} compared={COMPARED_WITH[mode]} strong />
+        <Kpi label="Sales" value={String(summary.count)} hint={`avg ${money(summary.avg)}`} />
+        <Kpi
+          label="Items sold"
+          value={String(summary.units)}
+          hint={`${summary.count ? Math.round((summary.units / summary.count) * 10) / 10 : 0} per sale`}
+        />
+        <Kpi
+          label="Profit"
+          value={summary.cost > 0 ? money(summary.profit) : '—'}
+          hint={summary.cost > 0 ? `${margin}% margin` : 'add cost prices'}
+        />
+      </div>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:items-start">
+        <div className="space-y-4">
+          <section className="card p-4">
+            <header className="mb-3 flex items-baseline justify-between gap-2">
+              <h2 className="text-[13px] font-semibold text-ink-2">{CHART_TITLE[mode]}</h2>
+              <span className="text-[11.5px] text-muted">
+                peak {money(Math.max(0, ...summary.series))}
+              </span>
+            </header>
+            <BarChart
+              values={summary.series}
+              labels={bins.map((bin) => bin.label)}
+              format={money}
+              highlight={highlight}
+            />
+            {summary.count === 0 && (
+              <p className="mt-3 rounded-[10px] bg-shell px-3 py-2 text-[12px] text-muted">
+                No sales recorded for {mode === 'day' ? 'this day' : mode === 'month' ? 'this month' : 'this year'} yet.
+              </p>
+            )}
+          </section>
+
+          {mode === 'day' && (
+            <section className="card overflow-hidden">
+              <header className="flex items-center justify-between border-b border-line px-4 py-3">
+                <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink-2">
+                  <ReceiptText size={15} /> Sales on this day
+                </h2>
+                <span className="text-[11.5px] text-muted tabular-nums">{summary.count} total</span>
+              </header>
+              {summary.sales.length === 0 ? (
+                <p className="px-4 py-8 text-center text-[12.5px] text-muted">Nothing rang up on {period.short}.</p>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {summary.sales.slice(0, 12).map((sale) => (
+                    <li key={sale.id} className="flex items-center gap-3 px-4 py-2.5">
+                      <span className="inline-flex w-[54px] shrink-0 items-center gap-1 text-[11.5px] text-muted tabular-nums">
+                        <Clock size={11} /> {timeLabel(sale.at)}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-2">
+                        {sale.lines.map((line) => `${line.qty}× ${line.name}`).join(', ')}
+                      </span>
+                      <span className="shrink-0 text-[13px] font-semibold tabular-nums">{money(sale.total)}</span>
+                      <button
+                        type="button"
+                        onClick={() => restore(sale)}
+                        className={`inline-flex shrink-0 items-center gap-1 rounded-[8px] px-2 py-1 text-[11.5px] font-medium transition-colors ${
+                          confirmRestore === sale.id
+                            ? 'bg-danger-tint text-danger'
+                            : 'text-muted hover:bg-shell-2 hover:text-ink-2'
+                        }`}
+                      >
+                        <RotateCcw size={12} />
+                        {confirmRestore === sale.id ? 'Restore?' : 'Restore'}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {summary.sales.length > 12 && (
+                <p className="border-t border-line px-4 py-2 text-[11.5px] text-muted">
+                  Showing 12 of {summary.sales.length} sales.
+                </p>
+              )}
+            </section>
+          )}
+        </div>
+
+        <div className="space-y-4">
+          <section className="card overflow-hidden">
+            <header className="flex items-center justify-between border-b border-line px-4 py-3">
+              <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink-2">
+                <TrendingUp size={15} /> Best sellers
+              </h2>
+              <span className="text-[11.5px] text-muted">by revenue</span>
+            </header>
+            {summary.top.length === 0 ? (
+              <p className="px-4 py-8 text-center text-[12.5px] text-muted">No items sold in this period.</p>
+            ) : (
+              <ol className="divide-y divide-line">
+                {summary.top.map((entry, index) => (
+                  <li key={entry.name} className="relative px-4 py-2.5">
+                    <span
+                      className="absolute inset-y-1 left-0 rounded-r-[4px] bg-accent-tint"
+                      style={{ width: `${maxTop > 0 ? Math.max(6, (entry.revenue / maxTop) * 100) : 0}%` }}
+                    />
+                    <div className="relative flex items-baseline gap-2">
+                      <span className="w-4 shrink-0 text-[11px] text-faint tabular-nums">{index + 1}</span>
+                      <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{entry.name}</span>
+                      <span className="shrink-0 text-[12.5px] font-semibold tabular-nums">{money(entry.revenue)}</span>
+                    </div>
+                    <p className="relative mt-0.5 pl-6 text-[11px] text-muted tabular-nums">{entry.qty} sold</p>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+
+          <section className="card p-4">
+            <h2 className="text-[13px] font-semibold text-ink-2">Period totals</h2>
+            <dl className="mt-2 space-y-1.5 text-[12.5px]">
+              <Row label="Revenue" value={money(summary.revenue)} />
+              <Row label="Cost of goods" value={summary.cost > 0 ? money(summary.cost) : '—'} />
+              <Row label="Profit" value={summary.cost > 0 ? money(summary.profit) : '—'} />
+              <Row label="Average sale" value={money(summary.avg)} />
+              <Row label={COMPARED_WITH[mode]} value={money(previous.revenue)} />
+            </dl>
+            <p className="mt-3 border-t border-line pt-2.5 text-[11px] leading-snug text-muted">
+              Figures cover {period.mode === 'day' ? 'this day' : period.mode === 'month' ? 'this month' : 'this year'} only, from
+              sales saved on this device.
+            </p>
+          </section>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Kpi({
+  label,
+  value,
+  hint,
+  delta,
+  compared,
+  strong,
+}: {
+  label: string
+  value: string
+  hint?: string
+  delta?: number | null
+  compared?: string
+  strong?: boolean
+}) {
+  return (
+    <div className={`card px-3 py-3 sm:px-4 ${strong ? 'bg-rail text-white outline-rail' : ''}`}>
+      <p className={`text-[10.5px] font-semibold uppercase tracking-[0.08em] ${strong ? 'text-white/62' : 'text-muted'}`}>{label}</p>
+      <p className={`mt-1 truncate text-[18px] leading-tight font-semibold tabular-nums sm:text-[21px] ${strong ? 'text-lime' : ''}`}>
+        {value}
+      </p>
+      {typeof delta === 'number' && compared ? (
+        <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px]">
+          <span
+            className={`inline-flex items-center rounded-full px-1.5 py-0.5 font-semibold tabular-nums ${
+              delta >= 0 ? 'bg-lime/15 text-lime' : 'bg-danger/20 text-[#ffb3ad]'
+            }`}
+          >
+            {delta >= 0 ? '↑' : '↓'} {Math.abs(delta)}%
+          </span>
+          <span className={strong ? 'text-white/60' : 'text-muted'}>vs {compared}</span>
+        </p>
+      ) : (
+        <p className={`mt-0.5 truncate text-[11px] ${strong ? 'text-white/60' : 'text-muted'}`}>{hint ?? 'no earlier data'}</p>
+      )}
+    </div>
+  )
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="text-muted">{label}</dt>
+      <dd className="font-semibold tabular-nums">{value}</dd>
+    </div>
+  )
+}

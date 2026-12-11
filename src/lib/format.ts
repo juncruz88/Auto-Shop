@@ -1,0 +1,250 @@
+import type { Sale } from './types'
+
+/** Hard ceiling for the catalogue, mirrored in the store and the inventory UI. */
+export const MAX_ITEMS = 2000
+
+export const CURRENCIES: ReadonlyArray<readonly [string, string]> = [
+  ['PHP', 'Philippine peso'],
+  ['USD', 'US dollar'],
+  ['EUR', 'Euro'],
+  ['GBP', 'Pound sterling'],
+  ['CAD', 'Canadian dollar'],
+  ['AUD', 'Australian dollar'],
+  ['NZD', 'New Zealand dollar'],
+  ['NGN', 'Nigerian naira'],
+  ['KES', 'Kenyan shilling'],
+  ['GHS', 'Ghanaian cedi'],
+  ['ZAR', 'South African rand'],
+  ['EGP', 'Egyptian pound'],
+  ['INR', 'Indian rupee'],
+  ['PKR', 'Pakistani rupee'],
+  ['BDT', 'Bangladeshi taka'],
+  ['AED', 'UAE dirham'],
+  ['SAR', 'Saudi riyal'],
+  ['IDR', 'Indonesian rupiah'],
+  ['MYR', 'Malaysian ringgit'],
+  ['SGD', 'Singapore dollar'],
+  ['BRL', 'Brazilian real'],
+  ['MXN', 'Mexican peso'],
+  ['JPY', 'Japanese yen'],
+  ['CNY', 'Chinese yuan'],
+  ['TRY', 'Turkish lira'],
+  ['PLN', 'Polish złoty'],
+  ['SEK', 'Swedish krona'],
+  ['CHF', 'Swiss franc'],
+]
+
+const moneyCache = new Map<string, Intl.NumberFormat>()
+
+/** ₱1,299.00 — one formatter per currency, built on first use. */
+export function money(value: number, code: string) {
+  let f = moneyCache.get(code)
+  if (!f) {
+    try {
+      f = new Intl.NumberFormat(undefined, { style: 'currency', currency: code, maximumFractionDigits: 2 })
+    } catch {
+      f = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'PHP', maximumFractionDigits: 2 })
+    }
+    moneyCache.set(code, f)
+  }
+  return f.format(Number.isFinite(value) ? value : 0)
+}
+
+export const round2 = (n: number) => Math.round(n * 100) / 100
+
+/* ---------------------------------------------------------------- periods */
+
+export type Mode = 'day' | 'month' | 'year'
+
+export type Period = {
+  mode: Mode
+  /** First millisecond of the period, local time. */
+  start: number
+  /** First millisecond after the period. */
+  end: number
+  label: string
+  short: string
+  /** Stable identity, e.g. 2026-11-21, 2026-11, 2026. */
+  key: string
+}
+
+const pad = (n: number) => String(n).padStart(2, '0')
+
+export function startOfDay(date: Date) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate())
+}
+
+export function periodFor(mode: Mode, anchor: Date): Period {
+  if (mode === 'day') {
+    const start = startOfDay(anchor)
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1)
+    return {
+      mode,
+      start: start.getTime(),
+      end: end.getTime(),
+      key: `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`,
+      label: start.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
+      short: start.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }),
+    }
+  }
+  if (mode === 'month') {
+    const start = new Date(anchor.getFullYear(), anchor.getMonth(), 1)
+    const end = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 1)
+    return {
+      mode,
+      start: start.getTime(),
+      end: end.getTime(),
+      key: `${start.getFullYear()}-${pad(start.getMonth() + 1)}`,
+      label: start.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }),
+      short: start.toLocaleDateString(undefined, { month: 'short', year: 'numeric' }),
+    }
+  }
+  const start = new Date(anchor.getFullYear(), 0, 1)
+  const end = new Date(anchor.getFullYear() + 1, 0, 1)
+  return {
+    mode,
+    start: start.getTime(),
+    end: end.getTime(),
+    key: `${start.getFullYear()}`,
+    label: `${start.getFullYear()}`,
+    short: `${start.getFullYear()}`,
+  }
+}
+
+export function shiftPeriod(mode: Mode, anchor: Date, delta: number) {
+  if (mode === 'day') return new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate() + delta)
+  if (mode === 'month') return new Date(anchor.getFullYear(), anchor.getMonth() + delta, 1)
+  return new Date(anchor.getFullYear() + delta, 0, 1)
+}
+
+export function previousPeriod(period: Period): Period {
+  const anchor = new Date(period.start)
+  return periodFor(period.mode, shiftPeriod(period.mode, anchor, -1))
+}
+
+export function isCurrentPeriod(period: Period) {
+  return period.key === periodFor(period.mode, new Date()).key
+}
+
+export type Bucket = { label: string; start: number; end: number }
+
+/** Hour of day, day of month or month of year — whatever the mode shows. */
+export function buckets(period: Period): Bucket[] {
+  const out: Bucket[] = []
+  if (period.mode === 'year') {
+    const year = new Date(period.start).getFullYear()
+    for (let m = 0; m < 12; m++) {
+      const start = new Date(year, m, 1)
+      out.push({
+        label: start.toLocaleDateString(undefined, { month: 'short' }),
+        start: start.getTime(),
+        end: new Date(year, m + 1, 1).getTime(),
+      })
+    }
+    return out
+  }
+  if (period.mode === 'month') {
+    const anchor = new Date(period.start)
+    const days = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0).getDate()
+    for (let d = 1; d <= days; d++) {
+      const start = new Date(anchor.getFullYear(), anchor.getMonth(), d)
+      out.push({
+        label: String(d),
+        start: start.getTime(),
+        end: new Date(anchor.getFullYear(), anchor.getMonth(), d + 1).getTime(),
+      })
+    }
+    return out
+  }
+  for (let h = 0; h < 24; h++) {
+    const start = new Date(period.start + h * 3600_000)
+    out.push({ label: `${pad(h)}:00`, start: start.getTime(), end: start.getTime() + 3600_000 })
+  }
+  return out
+}
+
+/** Index of the bucket "now" falls in, or -1 when the period is not current. */
+export function currentBucketIndex(period: Period) {
+  const now = Date.now()
+  if (now < period.start || now >= period.end) return -1
+  return buckets(period).findIndex((b) => now >= b.start && now < b.end)
+}
+
+/* ---------------------------------------------------------------- reports */
+
+export type TopItem = { name: string; qty: number; revenue: number }
+
+export type Summary = {
+  revenue: number
+  cost: number
+  profit: number
+  units: number
+  /** Number of completed sales. */
+  count: number
+  avg: number
+  top: TopItem[]
+  /** Revenue per bucket, same length as `buckets(period)`. */
+  series: number[]
+  sales: Sale[]
+}
+
+export function summarize(sales: Sale[], period: Period): Summary {
+  const bins = buckets(period)
+  const series = bins.map(() => 0)
+  const inRange: Sale[] = []
+  const byItem = new Map<string, TopItem>()
+
+  let revenue = 0
+  let cost = 0
+  let units = 0
+
+  for (const sale of sales) {
+    if (sale.at < period.start || sale.at >= period.end) continue
+    inRange.push(sale)
+    revenue += sale.total
+    for (const line of sale.lines) {
+      units += line.qty
+      cost += line.cost * line.qty
+      const key = line.itemId || line.name
+      const entry = byItem.get(key) ?? { name: line.name, qty: 0, revenue: 0 }
+      entry.qty += line.qty
+      entry.revenue += line.price * line.qty
+      byItem.set(key, entry)
+    }
+    const index = bins.findIndex((b) => sale.at >= b.start && sale.at < b.end)
+    if (index >= 0) series[index] += sale.total
+  }
+
+  inRange.sort((a, b) => b.at - a.at)
+  return {
+    revenue: round2(revenue),
+    cost: round2(cost),
+    profit: round2(revenue - cost),
+    units,
+    count: inRange.length,
+    avg: inRange.length ? round2(revenue / inRange.length) : 0,
+    top: [...byItem.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 8).map((t) => ({ ...t, revenue: round2(t.revenue) })),
+    series: series.map(round2),
+    sales: inRange,
+  }
+}
+
+export function percentChange(current: number, previous: number) {
+  if (!previous) return current > 0 ? null : 0
+  return Math.round(((current - previous) / previous) * 100)
+}
+
+export function timeLabel(ts: number) {
+  return new Date(ts).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+}
+
+export function dateLabel(ts: number) {
+  return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+/** Normalised barcode: trim, drop spaces and a leading/trailing junk from wedge scanners. */
+export function cleanCode(raw: string) {
+  return raw.trim().replace(/\s+/g, '')
+}
+
+export const stockLevel = (stock: number, lowAt: number): 'out' | 'low' | 'ok' => (stock <= 0 ? 'out' : stock <= lowAt ? 'low' : 'ok')
