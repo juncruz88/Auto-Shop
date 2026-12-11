@@ -65,11 +65,14 @@ Export `JAVA_HOME` and `ANDROID_HOME` first.
 
 The launcher icon and the launch splash screen are generated, never
 hand-edited. `assets/icon-background.png` is the flat plate,
-`assets/icon-foreground.png` is the barcode art with transparent margins,
-`assets/icon-only.png` is the two combined for older launchers, and
-`assets/splash.png` is the plate with the art in the middle. Run
-`bun run android:assets` to rewrite the Android mipmaps and splash images from
-these four files.
+`assets/icon-foreground.png` is the barcode art with transparent margins and
+`assets/icon-only.png` is the two combined for older launchers.
+
+`bun run android:assets` also builds the splash from those two assets: it puts
+the barcode art on the plate to make `assets/splash.png`, and copies the plate
+colour into the Android launch theme. It then rewrites the Android mipmaps and
+splash images. Edit the icon assets, run it once, and the icon, the splash and
+the system splash colour all follow.
 
 ## Run it
 
