@@ -25,8 +25,10 @@ day, month and year back in reports.
 
 Settings → **Download backup** writes one JSON file with every item, sale and
 setting. Inside the Android app the file goes to the phone's Documents folder and
-Tally says where it went; in a browser it is a download. A save that the phone
-blocks or cannot write says so instead of failing without a word.
+Tally says where it went; in a browser it is a download. When the phone blocks
+that folder, Tally opens the phone's own folder picker and writes into the
+folder the user chooses, then remembers it for the next file. A save that still
+cannot be written says so instead of failing without a word.
 **Restore from backup** reads it back, shows what the file holds and replaces
 this device's data only after you confirm. Restoring keeps the store name and
 currency from the file, so both phones read the same way.
@@ -145,13 +147,16 @@ them into the Android project without invoking Gradle.
 
 ## Where things live
 
+- `android/app/src/main/java/com/tally/store/FolderSavePlugin.java` — the phone's
+  folder picker, used when the Documents folder is blocked.
 - `src/lib/types.ts` — item, sale, settings and cart shapes.
 - `src/lib/storage.ts` — the files on the phone: one shop file, one file per
   month of sales, the spare copy behind each, the JSON backup pair and the
   month-file archive.
 - `src/lib/save-file.ts` — writes a text file where the user can find it: the
-  phone's Documents folder, with a size check, or a browser download. A folder
-  the phone blocks is a failed save, never a quiet copy that cannot be found.
+  phone's Documents folder with a size check, the folder the user picks when the
+  phone blocks that one, or a browser download. It never leaves a quiet copy
+  that the Files app cannot show.
 - `src/lib/store.tsx` — the React store built on those files: validation (unique
   barcodes, 2,000-item cap), checkout, undo, archive, demo-data removal.
 - `src/lib/format.ts` — money formatting, period maths (`day`/`month`/`year`)
