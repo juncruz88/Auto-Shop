@@ -16,10 +16,10 @@
     </style>
 
     <!-- Launch theme. Android 12+ draws its own splash from
-         windowSplashScreenBackground; older versions show the window background
-         image until the WebView paints. -->
+         windowSplashScreenBackground; older versions paint the window
+         background until the WebView draws. -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/splash_background</item>
-        <item name="android:background">@drawable/splash</item>
+        <item name="android:background">@drawable/splash_background</item>
     </style>
 </resources>

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launch background: the plate colour with the barcode art centred on it.
+     The art has a fixed dp size (drawable-xxxhdpi/splash_art.png), so a phone
+     scales it by density only and tall screens do not stretch it. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/splash_background" />
+    <item android:drawable="@drawable/splash_art" android:gravity="center" />
+</layer-list>

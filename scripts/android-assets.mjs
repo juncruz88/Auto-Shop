@@ -1,32 +1,32 @@
-// Builds the splash sources from the launcher icon assets, so the barcode art
-// and the plate colour have one home. Runs before `capacitor-assets`, which
-// copies these into the Android project.
+// Builds the launch splash from the launcher icon assets, so the icon, the
+// launch window and the Android 12 system splash share one plate and one art.
 //
-//   assets/icon-background.png  →  the plate under assets/splash.png
-//                               →  @color/splash_background (Android 12+ splash)
-//   assets/icon-foreground.png  →  the art in the middle of assets/splash.png
-import { writeFile } from 'node:fs/promises'
+//   assets/icon-background.png → @color/splash_background, behind the art
+//   assets/icon-foreground.png → res/drawable-xxxhdpi/splash_art.png
+//
+// The art is stored at a fixed size in dp, so a phone scales it by density
+// only. drawable/splash_background.xml centres it on the plate colour, which
+// keeps its shape on tall screens in both orientations.
+import { mkdir, writeFile } from 'node:fs/promises'
+import path from 'node:path'
 import sharp from 'sharp'
 
 const PLATE = 'assets/icon-background.png'
 const ART = 'assets/icon-foreground.png'
-const SPLASH = 'assets/splash.png'
 const COLORS = 'android/app/src/main/res/values/colors.xml'
+const ART_PNG = 'android/app/src/main/res/drawable-xxxhdpi/splash_art.png'
 
-const SIZE = 2732 // square canvas; capacitor-assets scales it to each screen
-const ART_WIDTH = 0.3 // share of the canvas the art takes
+const ART_DP = 160 // width of the art on screen
+const XXXHDPI = 4 // 640 dpi, so the file is 4 pixels per dp
 
-const plate = await sharp(PLATE).resize(SIZE, SIZE).toBuffer()
+// Drop the art's transparent margins, then store it at its on-screen size.
+const artWidth = ART_DP * XXXHDPI
+await mkdir(path.dirname(ART_PNG), { recursive: true })
+await sharp(ART).trim().resize({ width: artWidth }).png().toFile(ART_PNG)
 
-// Drop the art's transparent margins first, so ART_WIDTH measures the art
-// itself and not the empty space around it.
-const art = await sharp(ART).trim().resize({ width: Math.round(SIZE * ART_WIDTH) }).toBuffer()
-
-await sharp(plate).composite([{ input: art, gravity: 'center' }]).png().toFile(SPLASH)
-
-// The plate's corner is clear of the art, so it gives the colour to use while
-// the system splash screen is up.
-const { data } = await sharp(plate)
+// The plate's corner is clear of the art, so it gives the colour of the
+// background while the system splash screen is up.
+const { data } = await sharp(PLATE)
   .extract({ left: 0, top: 0, width: 1, height: 1 })
   .raw()
   .toBuffer({ resolveWithObject: true })
@@ -43,4 +43,4 @@ await writeFile(
 `
 )
 
-console.log(`wrote ${SPLASH} and ${COLORS} (plate ${hex})`)
+console.log(`wrote ${ART_PNG} (${artWidth}px = ${ART_DP}dp) and ${COLORS} (plate ${hex})`)
