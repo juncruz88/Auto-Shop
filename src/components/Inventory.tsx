@@ -24,6 +24,17 @@ export default function Inventory() {
   const parts = state.items.filter((item) => item.kind === 'part');
   const lowStock = parts.filter((part) => (part.stock ?? 0) <= (part.reorderAt ?? 0));
 
+  function adjustStock(item: CatalogItem, delta: number) {
+    dispatch({ type: 'item/adjustStock', id: item.id, delta });
+  }
+
+  function remove(item: CatalogItem) {
+    const place = item.kind === 'part' ? 'inventory' : 'the catalog';
+    if (window.confirm(`Delete ${item.name} from ${place}?`)) {
+      dispatch({ type: 'item/delete', id: item.id });
+    }
+  }
+
   function save() {
     if (!draft || !draft.name.trim()) return;
     const item: CatalogItem = {
@@ -92,15 +103,7 @@ export default function Inventory() {
                           <Button variant="ghost" size="sm" onClick={() => setDraft({ ...item })}>
                             Edit
                           </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              if (window.confirm(`Delete ${item.name} from the catalog?`)) {
-                                dispatch({ type: 'item/delete', id: item.id });
-                              }
-                            }}
-                          >
+                          <Button variant="ghost" size="sm" onClick={() => remove(item)}>
                             Delete
                           </Button>
                         </div>
@@ -121,7 +124,7 @@ export default function Inventory() {
           {parts.length === 0 ? (
             <Empty title="No parts yet" text="Add parts to track stock levels." />
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap desktop-only">
               <table className="table compact">
                 <thead>
                   <tr>
@@ -145,9 +148,7 @@ export default function Inventory() {
                           <div className="stock-cell">
                             <button
                               className="step-btn"
-                              onClick={() =>
-                                dispatch({ type: 'item/adjustStock', id: part.id, delta: -1 })
-                              }
+                              onClick={() => adjustStock(part, -1)}
                               aria-label={`Use one ${part.name}`}
                             >
                               −
@@ -155,9 +156,7 @@ export default function Inventory() {
                             <span className={low ? 'stock-low' : undefined}>{part.stock ?? 0}</span>
                             <button
                               className="step-btn"
-                              onClick={() =>
-                                dispatch({ type: 'item/adjustStock', id: part.id, delta: 1 })
-                              }
+                              onClick={() => adjustStock(part, 1)}
                               aria-label={`Receive one ${part.name}`}
                             >
                               +
@@ -170,15 +169,7 @@ export default function Inventory() {
                             <Button variant="ghost" size="sm" onClick={() => setDraft({ ...part })}>
                               Edit
                             </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => {
-                                if (window.confirm(`Delete ${part.name} from inventory?`)) {
-                                  dispatch({ type: 'item/delete', id: part.id });
-                                }
-                              }}
-                            >
+                            <Button variant="ghost" size="sm" onClick={() => remove(part)}>
                               Delete
                             </Button>
                           </div>
@@ -190,6 +181,51 @@ export default function Inventory() {
               </table>
             </div>
           )}
+
+          <div className="mobile-cards wrap-lines">
+            {parts.map((part) => {
+              const low = (part.stock ?? 0) <= (part.reorderAt ?? 0);
+              return (
+                <article className="part-card" key={part.id}>
+                  <div className="part-card-head">
+                    <span className="row-main">
+                      <span className="row-title">{part.name}</span>
+                      <span className="row-sub">{part.sku || 'No SKU'}</span>
+                    </span>
+                    <span className="amount">{money(part.price)}</span>
+                  </div>
+                  <div className="part-card-foot">
+                    <div className="stock-cell">
+                      <button
+                        className="step-btn"
+                        onClick={() => adjustStock(part, -1)}
+                        aria-label={`Use one ${part.name}`}
+                      >
+                        −
+                      </button>
+                      <span className={low ? 'stock-low' : undefined}>{part.stock ?? 0}</span>
+                      <button
+                        className="step-btn"
+                        onClick={() => adjustStock(part, 1)}
+                        aria-label={`Receive one ${part.name}`}
+                      >
+                        +
+                      </button>
+                    </div>
+                    {low ? <Badge tone="red">Reorder</Badge> : null}
+                    <div className="part-card-actions">
+                      <Button variant="ghost" size="sm" onClick={() => setDraft({ ...part })}>
+                        Edit
+                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => remove(part)}>
+                        Delete
+                      </Button>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         </section>
       </div>
 
