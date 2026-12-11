@@ -1244,6 +1244,11 @@ function renderSaveInfo(){
       lines.push("The Excel table's total row is gone.");
       lines.push('A formula that uses that total can break.');
     }
+    /* a kept total row is the value written here, not a formula that Excel can run again */
+    if(keepT&&keepT.totals&&saveFacts&&saveFacts.room){
+      lines.push("The table's total row holds a fixed value.");
+      lines.push('It does not update when you change data.');
+    }
     /* a new name breaks only the sheet links, not the table name */
     if(fb.crossLinks||fb.crossNames){
       const want=cleanSheetName($('#saveSheet')?$('#saveSheet').value:(state.sheetName||state.name));
