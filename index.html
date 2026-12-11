@@ -529,6 +529,13 @@ function keepTable(list,headers){
   if(new Set(low).size!==low.length) return null;
   return t;
 }
+/* the table can end before trailing subtotal rows; a subtotal between data rows must stay inside */
+function tableStop(body){
+  let last=body.length-1;
+  while(last>=0&&body[last].subtotal) last--;
+  for(let i=0;i<=last;i++) if(body[i].subtotal) return -1;
+  return last;
+}
 /* rewrite the table part for the new range, with the header names that are written now */
 function keepTableXml(xml,ref,headers){
   const src=String(xml||'');
@@ -1152,7 +1159,7 @@ function render(){
   $('#preview').innerHTML=h;
   renderPickStatus();
   const kept=body.filter(r=>!r.subtotal).length;
-  saveFacts={written:body.length,hidden:state.rows.length-kept,sub:body.some(r=>r.subtotal)};
+  saveFacts={written:body.length,hidden:state.rows.length-kept,inside:tableStop(body)<0&&body.some(r=>r.subtotal)};
   $('#rowCount').textContent=fmt0(kept)+' rows';
   const notes=[];
   if(state.rows.length!==kept) notes.push(fmt0(state.rows.length-kept)+' of '+fmt0(state.rows.length)+' rows are hidden by the filters.');
@@ -1208,8 +1215,8 @@ function renderSaveInfo(){
       lines.push('That table is not copied.');
       lines.push('Those formulas show #REF!.');
     }
-    /* grouped subtotal rows are inside the kept table, so a table sum adds them again */
-    if(keepT&&saveFacts&&saveFacts.sub){
+    /* a subtotal between data rows cannot leave the kept table, so a table sum adds it again */
+    if(keepT&&saveFacts&&saveFacts.inside){
       lines.push('The table now holds the subtotal rows.');
       lines.push('A table sum counts those rows twice.');
     }
@@ -1532,7 +1539,8 @@ function xlsxKeep(zipRef,fb,headers,body,total,types,wantName){
   const keep=keepTable(fb.tableList,headers);
   let table=null;
   if(keep){
-    const ref='A1:'+colName(headers.length-1)+(1+body.length);
+    const stop=tableStop(body);
+    const ref='A1:'+colName(headers.length-1)+(1+(stop<0?body.length:stop+1));
     const tx=keepTableXml(zipRef.text(keep.part),ref,headers);
     if(tx){ swap.set(keep.part,enc.encode(tx)); table={rid:keep.rid}; }
   }
