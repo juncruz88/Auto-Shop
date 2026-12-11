@@ -5,39 +5,33 @@ import { downloadFile } from './download'
 /**
  * Writes a text file where the user can find it, and says whether it landed.
  *
- * The Android app writes the file on the phone and checks it afterwards; a
- * browser gets the normal download.
+ * The Android app writes the file into the phone's Documents folder and checks
+ * it afterwards; a browser gets the normal download. If the phone blocks that
+ * folder, nothing is saved and the caller says so, because a file in the app's
+ * private storage cannot be found in the Files app or picked for Restore.
  */
 export type SavedFile = { ok: true; where: string | null } | { ok: false; error: string }
 
 export const isNativeApp = () => Capacitor.isNativePlatform()
 
-/** The phone's Documents folder first, since it is easy to find, then the app's own folder. */
 async function saveNative(name: string, contents: string): Promise<SavedFile> {
   const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem')
-  const places = [
-    { directory: Directory.Documents, where: 'Documents folder' },
-    { directory: Directory.Data, where: 'app folder' },
-  ]
-  let problem = 'The phone did not save the file.'
-  for (const place of places) {
-    try {
-      await Filesystem.writeFile({
-        path: name,
-        data: contents,
-        directory: place.directory,
-        encoding: Encoding.UTF8,
-        recursive: true,
-      })
-      // A write that reports success but leaves no bytes is not a saved file.
-      const stat = await Filesystem.stat({ path: name, directory: place.directory })
-      if (stat.size) return { ok: true, where: place.where }
-      problem = 'The phone wrote an empty file.'
-    } catch (error) {
-      problem = error instanceof Error ? error.message : String(error)
-    }
+  try {
+    await Filesystem.writeFile({
+      path: name,
+      data: contents,
+      directory: Directory.Documents,
+      encoding: Encoding.UTF8,
+      recursive: true,
+    })
+    // A write that reports success but leaves no bytes is not a saved file.
+    const stat = await Filesystem.stat({ path: name, directory: Directory.Documents })
+    if (!stat.size) return { ok: false, error: 'The phone wrote an empty file.' }
+    return { ok: true, where: 'Documents folder' }
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error)
+    return { ok: false, error: `This phone did not let Tally write to the Documents folder. ${detail}` }
   }
-  return { ok: false, error: problem }
 }
 
 export async function saveTextFile(name: string, contents: string, type: string): Promise<SavedFile> {

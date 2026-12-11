@@ -24,10 +24,9 @@ day, month and year back in reports.
 ## Backup & restore
 
 Settings → **Download backup** writes one JSON file with every item, sale and
-setting. Inside the Android app the file goes to the phone's Documents folder,
-or to the app's own folder when the phone blocks that, and Tally says where it
-went; in a browser it is a download. A backup that cannot be written says so
-instead of failing without a word.
+setting. Inside the Android app the file goes to the phone's Documents folder and
+Tally says where it went; in a browser it is a download. A save that the phone
+blocks or cannot write says so instead of failing without a word.
 **Restore from backup** reads it back, shows what the file holds and replaces
 this device's data only after you confirm. Restoring keeps the store name and
 currency from the file, so both phones read the same way.
@@ -60,10 +59,11 @@ storage never hides the loss.
 
 Settings → **Sales by month** lists each month with its sales and revenue.
 **Keep as file** saves that month as a JSON file: inside the Android app it is
-written on the phone and Tally checks its size before it says the month is safe,
-while in a browser the file is a download. The month then stays on the phone
-until you look for the file and tap **File is there — remove … sales**, which
-frees the space; a save that never lands loses nothing. **Load a sales file** puts the sales back into the reports.
+written to the phone's Documents folder and Tally checks its size before it says
+the month is safe, while in a browser the file is a download. The month then
+stays on the phone until you look for the file and tap
+**File is there — remove … sales**, which frees the space; a save that never
+lands loses nothing. **Load a sales file** puts the sales back into the reports.
 A month file holds sales only, so loading one never replaces the items or
 settings.
 
@@ -149,8 +149,9 @@ them into the Android project without invoking Gradle.
 - `src/lib/storage.ts` — the files on the phone: one shop file, one file per
   month of sales, the spare copy behind each, the JSON backup pair and the
   month-file archive.
-- `src/lib/save-file.ts` — writes a text file where the user can find it: on the
-  phone, with a size check, or as a browser download.
+- `src/lib/save-file.ts` — writes a text file where the user can find it: the
+  phone's Documents folder, with a size check, or a browser download. A folder
+  the phone blocks is a failed save, never a quiet copy that cannot be found.
 - `src/lib/store.tsx` — the React store built on those files: validation (unique
   barcodes, 2,000-item cap), checkout, undo, archive, demo-data removal.
 - `src/lib/format.ts` — money formatting, period maths (`day`/`month`/`year`)
