@@ -512,16 +512,18 @@ function tableInfo(zipRef,path,rels){
       out.push({rid:r.getAttribute('Id')||'',part:p,xml:tx,
         name:t.getAttribute('name')||t.getAttribute('displayName')||'',
         ref:t.getAttribute('ref')||'',
-        headerRowCount:t.getAttribute('headerRowCount')||'1'});
+        headerRowCount:t.getAttribute('headerRowCount')||'1',
+        totals:/^(1|true)$/i.test(t.getAttribute('totalsRowCount')||'')
+          ||/^(1|true)$/i.test(t.getAttribute('totalsRowShown')||'')});
     }
   }catch(e){}
   return out;
 }
-/* keep the table only when it starts at A1, can be rewritten, and the header row that is written still fits it */
+/* keep the table that starts at A1 when it can be rewritten and the header row that is written still fits it.
+   A second table on the same sheet sits on cells the cleaned sheet no longer writes, so it goes. */
 function keepTable(list,headers){
-  if(!list||list.length!==1) return null;
-  const t=list[0];
-  if(!/^A1:/i.test(t.ref)||!/<\/table>/.test(String(t.xml||''))) return null;
+  const t=(list||[]).find(x=>/^A1:/i.test(x.ref||''));
+  if(!t||!t.rid||!/<\/table>/.test(String(t.xml||''))) return null;
   if(String(t.headerRowCount)==='0') return null;
   const names=headers.map(h=>String(h??''));
   const low=names.map(n=>n.toLowerCase());
@@ -536,25 +538,35 @@ function tableStop(body){
   for(let i=0;i<=last;i++) if(body[i].subtotal) return -1;
   return last;
 }
-/* rewrite the table part for the new range, with the header names that are written now */
-function keepTableXml(xml,ref,headers){
+/* where the kept table ends: the header row, the rows, then its own total row when the sheet has room.
+   The total row fits only when nothing stands between the last data row and it. */
+function tableSpan(body,total){
+  const stop=tableStop(body);
+  return {row:1+(stop<0?body.length:stop+1),
+    inside:stop<0&&body.some(r=>r.subtotal),
+    room:!!total&&stop===body.length-1};
+}
+/* rewrite the table part for the new range, with the header names that are written now.
+   `withTotal` makes the last row of the range the table's total row. */
+function keepTableXml(xml,ref,headers,withTotal){
   const src=String(xml||'');
   const open=/<table\b[^>]*>/.exec(src);
   const close=src.lastIndexOf('</table>');
   if(!open||close<open.index) return null;
-  let tag=open[0].replace(/\bref="[^"]*"/,'ref="'+ref+'"')
-    .replace(/\stotalsRowCount="[^"]*"/g,'')
-    .replace(/\sinsertRow(?:Shift)?="[^"]*"/g,'');
-  tag=/\btotalsRowShown="[^"]*"/.test(tag)
-    ? tag.replace(/\btotalsRowShown="[^"]*"/,'totalsRowShown="0"')
-    : tag.replace(/<table\b/,'<table totalsRowShown="0"');
+  const tag=open[0].replace(/\bref="[^"]*"/,'ref="'+ref+'"')
+    .replace(/\s(?:totalsRowCount|totalsRowShown)="[^"]*"/g,'')
+    .replace(/\sinsertRow(?:Shift)?="[^"]*"/g,'')
+    .replace(/<table\b/,withTotal?'<table totalsRowCount="1" totalsRowShown="1"'
+      :'<table totalsRowShown="0"');
+  /* the filter covers the data rows, never the total row */
+  const filt=withTotal?ref.replace(/\d+$/,n=>String(+n-1)):ref;
   let body=src.slice(open.index+open[0].length,close);
   body=body.replace(/<autoFilter\b[^>]*\/>/,'').replace(/<autoFilter\b[\s\S]*?<\/autoFilter>/,'')
     .replace(/<sortState\b[^>]*\/>/,'').replace(/<sortState\b[\s\S]*?<\/sortState>/,'')
     .replace(/<tableColumns\b[\s\S]*?<\/tableColumns>/,'');
   const cols=headers.map((h,i)=>'<tableColumn id="'+(i+1)+'" name="'+xlsxEsc(String(h))+'"\/>').join('');
   return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+tag
-    +'<autoFilter ref="'+ref+'"/><tableColumns count="'+headers.length+'">'+cols+'</tableColumns>'+body+'</table>';
+    +'<autoFilter ref="'+filt+'"/><tableColumns count="'+headers.length+'">'+cols+'</tableColumns>'+body+'</table>';
 }
 function openXlsx(buf){
   const zip=readZip(buf);
@@ -614,10 +626,13 @@ function openXlsx(buf){
   }
   /* one pass over the formulas of other sheets and the workbook names */
   function scanLinks(lk,skip,name,tables){
-    const out={crossLinks:false,crossNames:false,crossTable:false};
+    /* tableUse holds the names of this sheet's tables that other sheets use */
+    const out={crossLinks:false,crossNames:false,tableUse:[]};
     const isTable=tableMatcher(tables);
+    const each=(tables||[]).filter(Boolean).map(n=>({n,test:tableMatcher([n])}));
     const look=text=>{
-      if(!out.crossTable&&isTable(text)) out.crossTable=true;
+      if(isTable(text))
+        for(const t of each) if(!out.tableUse.includes(t.n)&&t.test(text)) out.tableUse.push(t.n);
       return pointsAtSheet(text,name);
     };
     for(let k=0;k<lk.forms.length;k++){
@@ -1159,7 +1174,8 @@ function render(){
   $('#preview').innerHTML=h;
   renderPickStatus();
   const kept=body.filter(r=>!r.subtotal).length;
-  saveFacts={written:body.length,hidden:state.rows.length-kept,inside:tableStop(body)<0&&body.some(r=>r.subtotal)};
+  const span=tableSpan(body,total);
+  saveFacts={written:body.length,hidden:state.rows.length-kept,inside:span.inside,room:span.room};
   $('#rowCount').textContent=fmt0(kept)+' rows';
   const notes=[];
   if(state.rows.length!==kept) notes.push(fmt0(state.rows.length-kept)+' of '+fmt0(state.rows.length)+' rows are hidden by the filters.');
@@ -1210,7 +1226,10 @@ function renderSaveInfo(){
       lines.push(fb.crossLinks?'Their results can change.':'Its result can change.');
       lines.push('This sheet has fewer rows or columns.');
     }
-    if(fb.crossTable&&!keepT){
+    /* a kept table is fine; only a table that is dropped can break another sheet's formula */
+    const keptPart=keepT?keepT.part:'';
+    const lostT=(fb.tableList||[]).some(t=>t.part!==keptPart&&(fb.tableUse||[]).includes(t.name));
+    if(lostT){
       lines.push("Other sheets use this sheet's Excel table.");
       lines.push('That table is not copied.');
       lines.push('Those formulas show #REF!.');
@@ -1219,6 +1238,11 @@ function renderSaveInfo(){
     if(keepT&&saveFacts&&saveFacts.inside){
       lines.push('The table now holds the subtotal rows.');
       lines.push('A table sum counts those rows twice.');
+    }
+    /* the table's own total row needs the cleaned sheet's total row right after the data rows */
+    if(keepT&&keepT.totals&&!(saveFacts&&saveFacts.room)){
+      lines.push("The Excel table's total row is gone.");
+      lines.push('A formula that uses that total can break.');
     }
     /* a new name breaks only the sheet links, not the table name */
     if(fb.crossLinks||fb.crossNames){
@@ -1352,7 +1376,7 @@ function xlsxEsc(s){
 }
 /* `base` is how many cell styles the file already has, so our styles sit after them.
    A null `base` means the file's styles could not take our styles: write plain cells then. */
-function sheetXml(headers,body,total,types,base,table){
+function sheetXml(headers,body,total,types,base,tableRid){
   const styled=typeof base==='number';
   const sb=styled?base:0;
   const rows=[headers.slice(),...body.map(r=>{
@@ -1400,8 +1424,8 @@ function sheetXml(headers,body,total,types,base,table){
   });
   x+='</sheetData>';
   /* a kept table carries its own filter, so the sheet does not get a second one */
-  if(body.length&&!table) x+='<autoFilter ref="A1:'+colName(headers.length-1)+(1+body.length)+'"/>';
-  if(table) x+='<tableParts count="1"><tablePart r:id="'+xlsxEsc(table.rid)+'"/></tableParts>';
+  if(body.length&&!tableRid) x+='<autoFilter ref="A1:'+colName(headers.length-1)+(1+body.length)+'"/>';
+  if(tableRid) x+='<tableParts count="1"><tablePart r:id="'+xlsxEsc(tableRid)+'"/></tableParts>';
   return x+'</worksheet>';
 }
 function cleanSheetName(s){
@@ -1487,16 +1511,18 @@ function partPath(dir,target){
   }
   return bits.join('/');
 }
-/* remove every link of one kind from a link file, and name the parts they point at.
-   The cleaned sheet has no formula chain and no table, so both would point at cells that are gone,
-   and Excel then asks to repair the file. */
-function cutRels(zipRef,relsPath,kind){
+/* remove the links of one kind from a link file, and name the parts they point at.
+   The cleaned sheet has no formula chain, and a table it cannot keep points at cells that are gone,
+   so Excel then asks to repair the file. keepId holds back the one link that is still used. */
+function cutRels(zipRef,relsPath,kind,keepId){
   const rels=zipRef.text(relsPath);
   if(!rels) return null;
   const dir=relsPath.slice(0,relsPath.indexOf('_rels/'));
   const parts=[];
   const next=rels.replace(/<Relationship\b[^>]*?(?:\/>|>[\s\S]*?<\/Relationship>)/g,m=>{
     if(!m.includes('/'+kind+'"')) return m;
+    const id=/Id="([^"]*)"/.exec(m);
+    if(keepId&&id&&id[1]===keepId) return m;
     const t=/Target="([^"]*)"/.exec(m);
     const p=t?partPath(dir,t[1]):'';
     if(!p) return m;
@@ -1537,17 +1563,18 @@ function xlsxKeep(zipRef,fb,headers,body,total,types,wantName){
   }
   /* the cleaned sheet keeps its table when the table still fits, so other sheets' table formulas go on working */
   const keep=keepTable(fb.tableList,headers);
-  let table=null;
+  let keepRid='';
   if(keep){
-    const stop=tableStop(body);
-    const ref='A1:'+colName(headers.length-1)+(1+(stop<0?body.length:stop+1));
-    const tx=keepTableXml(zipRef.text(keep.part),ref,headers);
-    if(tx){ swap.set(keep.part,enc.encode(tx)); table={rid:keep.rid}; }
+    const span=tableSpan(body,total);
+    const withTotal=!!keep.totals&&span.room;
+    const ref='A1:'+colName(headers.length-1)+(span.row+(withTotal?1:0));
+    const tx=keepTableXml(zipRef.text(keep.part),ref,headers,withTotal);
+    if(tx){ swap.set(keep.part,enc.encode(tx)); keepRid=keep.rid; }
   }
-  /* the workbook links to the formula chain; a dropped table takes its part and link with it */
+  /* the workbook links to the formula chain; every dropped table takes its part and link with it */
   const cut=fb.path.lastIndexOf('/')+1;
   const cuts=[cutRels(zipRef,'xl/_rels/workbook.xml.rels','calcChain'),
-    table?null:cutRels(zipRef,fb.path.slice(0,cut)+'_rels/'+fb.path.slice(cut)+'.rels','table')];
+    cutRels(zipRef,fb.path.slice(0,cut)+'_rels/'+fb.path.slice(cut)+'.rels','table',keepRid)];
   const dropParts=new Set();
   for(const c of cuts){
     if(!c) continue;
@@ -1570,7 +1597,7 @@ function xlsxKeep(zipRef,fb,headers,body,total,types,wantName){
   const parts=[];
   for(const name of zipRef.names()){
     if(dropParts.has(name)) continue;
-    if(name===fb.path){ parts.push({name,data:enc.encode(sheetXml(headers,body,total,types,base,table))}); continue; }
+    if(name===fb.path){ parts.push({name,data:enc.encode(sheetXml(headers,body,total,types,base,keepRid))}); continue; }
     if(swap.has(name)){ parts.push({name,data:swap.get(name)}); continue; }
     const en=zipRef.entry(name);
     if(en) parts.push({name,data:en.data,method:en.method,crc:en.crc,usize:en.usize});
@@ -1670,10 +1697,10 @@ function openSheet(i){
   const book=state.book;
   if(!book) return;
   try{
-    const {rows,comments,drawings,links,rules,formats,merges,tables,tableList,crossLinks,crossNames,crossTable}=book.read(i);
+    const {rows,comments,drawings,links,rules,formats,merges,tables,tableList,crossLinks,crossNames,tableUse}=book.read(i);
     state.fromBook={sheets:book.sheetNames.length,formulas:!!(book.extra&&book.extra.formulas),
       path:book.paths&&book.paths[i],origName:book.sheetNames[i]||'',names:book.sheetNames.slice(),
-      comments,drawings,links,rules,formats,merges,tables,tableList,crossLinks,crossNames,crossTable};
+      comments,drawings,links,rules,formats,merges,tables,tableList,crossLinks,crossNames,tableUse};
     state.sheetName=book.sheetNames[i]||'';
     state.addBase=null; state.addBook=null;
     $('#addSheetWrap').hidden=true;
