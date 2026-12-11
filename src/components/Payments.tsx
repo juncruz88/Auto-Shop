@@ -224,7 +224,7 @@ export default function Payments() {
           {days.length === 0 ? (
             <Empty title="No collections yet" text="Record a payment on a work order to start the ledger." />
           ) : (
-            <ul className="rows">
+            <ul className="rows wrap-lines">
               {days.map((day) => (
                 <li key={day.date}>
                   <button
