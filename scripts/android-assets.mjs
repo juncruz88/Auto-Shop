@@ -1,12 +1,12 @@
-// Builds the launch splash from the launcher icon assets, so the icon, the
-// launch window and the Android 12 system splash share one plate and one art.
+// Builds both launch splashes from the launcher icon assets, so the icon, the
+// app splash and the Android 12 system splash share one plate and one art.
 //
 //   assets/icon-background.png → @color/splash_background, behind the art
-//   assets/icon-foreground.png → res/drawable-xxxhdpi/splash_art.png
+//   assets/icon-foreground.png → drawable-xxxhdpi/splash_art.png  (app splash)
+//                              → drawable-xxxhdpi/splash_icon.png (system splash)
 //
-// The art is stored at a fixed size in dp, so a phone scales it by density
-// only. drawable/splash_background.xml centres it on the plate colour, which
-// keeps its shape on tall screens in both orientations.
+// Both files hold the art at one fixed size in dp, so a phone scales it by
+// density only and tall screens never stretch it.
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import sharp from 'sharp'
@@ -15,17 +15,37 @@ const PLATE = 'assets/icon-background.png'
 const ART = 'assets/icon-foreground.png'
 const COLORS = 'android/app/src/main/res/values/colors.xml'
 const ART_PNG = 'android/app/src/main/res/drawable-xxxhdpi/splash_art.png'
+const ICON_PNG = 'android/app/src/main/res/drawable-xxxhdpi/splash_icon.png'
 
-const ART_DP = 160 // width of the art on screen
-const XXXHDPI = 4 // 640 dpi, so the file is 4 pixels per dp
+const XXXHDPI = 4 // files are stored at 640 dpi, so 4 pixels per dp
+const ICON_DP = 288 // Android 12 draws the splash icon in this square
+const MASK_DP = 192 // and shows only a centred circle this wide
+const MARGIN_DP = 4 // keep the art clear of the masked edge
 
-// Drop the art's transparent margins, then store it at its on-screen size.
-const artWidth = ART_DP * XXXHDPI
+// The art's widest size that still fits whole inside the circle, so the mask
+// never cuts a corner off the bars.
+const trimmed = await sharp(ART).trim().toBuffer({ resolveWithObject: true })
+const aspect = trimmed.info.width / trimmed.info.height
+const ART_DP = Math.floor((MASK_DP - MARGIN_DP) / Math.hypot(1, 1 / aspect))
+
+const art = await sharp(trimmed.data).resize({ width: ART_DP * XXXHDPI }).png().toBuffer()
+
 await mkdir(path.dirname(ART_PNG), { recursive: true })
-await sharp(ART).trim().resize({ width: artWidth }).png().toFile(ART_PNG)
+await sharp(art).toFile(ART_PNG)
+await sharp({
+  create: {
+    width: ICON_DP * XXXHDPI,
+    height: ICON_DP * XXXHDPI,
+    channels: 4,
+    background: { r: 0, g: 0, b: 0, alpha: 0 }
+  }
+})
+  .composite([{ input: art, gravity: 'center' }])
+  .png()
+  .toFile(ICON_PNG)
 
 // The plate's corner is clear of the art, so it gives the colour of the
-// background while the system splash screen is up.
+// background behind both splashes.
 const { data } = await sharp(PLATE)
   .extract({ left: 0, top: 0, width: 1, height: 1 })
   .raw()
@@ -43,4 +63,4 @@ await writeFile(
 `
 )
 
-console.log(`wrote ${ART_PNG} (${artWidth}px = ${ART_DP}dp) and ${COLORS} (plate ${hex})`)
+console.log(`wrote ${ART_PNG}, ${ICON_PNG} (art ${ART_DP}dp) and ${COLORS} (plate ${hex})`)

@@ -69,11 +69,12 @@ hand-edited. `assets/icon-background.png` is the flat plate,
 `assets/icon-only.png` is the two combined for older launchers.
 
 `bun run android:assets` also builds the launch splash from those two assets:
-it writes the barcode art at a fixed 160 dp size and copies the plate colour
+it writes the barcode art once, at a fixed size, and copies the plate colour
 into the Android launch theme. `drawable/splash_background.xml` draws the
-colour with the art centred on it, so a tall screen scales the art by screen
-density only and never stretches it. Edit the icon assets, run it once, and
-the icon, the splash and the system splash colour all follow.
+colour with the art centred on it, so a tall screen never stretches the art,
+and `drawable-xxxhdpi/splash_icon.png` puts the same art at the same size in
+the circle that Android 12 uses for its system splash. Edit the icon assets,
+run it once, and the icon, both splashes and the system splash colour follow.
 
 ## Run it
 
