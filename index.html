@@ -550,9 +550,9 @@ function tableSpan(body,total){
    character would need quoting inside the formula, so such a table keeps the value the app writes. */
 function liveSum(t,headers,sumAt,span){
   if(!t||!t.totals||sumAt<0||!span.room) return '';
-  const h=String(headers[sumAt]??'');
-  if(!h||/[\[\]#'@\s]/.test(h)||/[\[\]#'@\s]/.test(String(t.name||''))) return '';
-  return 'SUBTOTAL(109,'+t.name+'['+h+'])';
+  const h=String(headers[sumAt]??''), name=String(t.name||'');
+  if(!h||!name||/[\[\]#'@\s]/.test(h+name)) return '';
+  return 'SUBTOTAL(109,'+name+'['+h+'])';
 }
 /* rewrite the table part for the new range, with the header names that are written now.
    `withTotal` makes the last row of the range the table's total row, and `sumAt` names the column
@@ -1186,8 +1186,8 @@ function render(){
   const kept=body.filter(r=>!r.subtotal).length;
   const span=tableSpan(body,total);
   const keepT=state.fromBook?keepTable(state.fromBook.tableList,headers):null;
-  saveFacts={written:body.length,hidden:state.rows.length-kept,inside:span.inside,room:span.room,
-    live:keepT?liveSum(keepT,headers,sumAt,span):''};
+  saveFacts={written:body.length,hidden:state.rows.length-kept,inside:span.inside,
+    room:span.room,live:!!(keepT&&liveSum(keepT,headers,sumAt,span))};
   $('#rowCount').textContent=fmt0(kept)+' rows';
   const notes=[];
   if(state.rows.length!==kept) notes.push(fmt0(state.rows.length-kept)+' of '+fmt0(state.rows.length)+' rows are hidden by the filters.');
@@ -1431,12 +1431,6 @@ function sheetXml(headers,body,total,types,base,tableRid,live){
     x+='<row r="'+(ri+1)+'">';
     r.forEach((v,ci)=>{
       const ref=colName(ci)+(ri+1);
-      /* the table's total row adds the data up, and holds the value it had so a reader sees a number */
-      if(live&&ri===rows.length-1&&ci===live.at&&typeof v==='number'){
-        const style=styled?' s="'+(sb+(intCol[ci]?5:4))+'"':'';
-        x+='<c r="'+ref+'"'+style+'><f>'+xlsxEsc(live.formula)+'</f><v>'+v+'</v></c>';
-        return;
-      }
       if(styled&&types[ci]&&types[ci].kind==='date'&&!sub&&!(total&&ri===rows.length-1)){
         const info=v===''||v==null?null:excelDate(v,types[ci].mode);
         if(info){
@@ -1446,7 +1440,9 @@ function sheetXml(headers,body,total,types,base,tableRid,live){
       }
       if(typeof v==='number'){
         const style=styled?' s="'+(sb+(bold?(intCol[ci]?5:4):(intCol[ci]?3:2)))+'"':'';
-        x+='<c r="'+ref+'"'+style+'><v>'+v+'</v></c>';
+        /* the table's total row adds the data up, and keeps the value so a reader sees a number */
+        const f=live&&ri===rows.length-1&&ci===live.at?'<f>'+xlsxEsc(live.formula)+'</f>':'';
+        x+='<c r="'+ref+'"'+style+'>'+f+'<v>'+v+'</v></c>';
       } else if(String(v??'')!==''){
         x+='<c r="'+ref+'" t="inlineStr"'+(styled&&bold?' s="'+(sb+1)+'"':'')+'><is><t xml:space="preserve">'+xlsxEsc(v)+'</t></is></c>';
       }
@@ -1598,11 +1594,13 @@ function xlsxKeep(zipRef,fb,headers,body,total,types,wantName,sumAt){
   if(keep){
     const span=tableSpan(body,total);
     const withTotal=!!keep.totals&&span.room;
-    const formula=withTotal?liveSum(keep,headers,sumAt,span):'';
-    if(formula) live={at:sumAt,formula};
+    const formula=liveSum(keep,headers,sumAt,span);
     const ref='A1:'+colName(headers.length-1)+(span.row+(withTotal?1:0));
     const tx=keepTableXml(zipRef.text(keep.part),ref,headers,withTotal,formula?sumAt:-1);
-    if(tx){ swap.set(keep.part,enc.encode(tx)); keepRid=keep.rid; }
+    if(tx){
+      swap.set(keep.part,enc.encode(tx)); keepRid=keep.rid;
+      if(formula) live={at:sumAt,formula};
+    }
   }
   /* the workbook links to the formula chain; every dropped table takes its part and link with it */
   const cut=fb.path.lastIndexOf('/')+1;
