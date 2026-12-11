@@ -57,11 +57,29 @@ backup/restore flow all work, with data kept on the phone.
 
 - Copy it to the phone, tap it, and allow "install unknown apps" for the app
   doing the opening when Android asks.
-- It is signed with a key kept in the project (`android/tally-signing.jks`), so
-  a new build installs over the old one and keeps its data. The next APK updates
-  the app already on the phone; no uninstall, no lost shop.
-- Keep this repository private: the key and its password are inside it. This key
-  is for personal sideloading only, never for a Play Store upload.
+- It is signed with one fixed key, so a new build installs over the old one and
+  keeps its data. The next APK updates the app already on the phone; no
+  uninstall, no lost shop.
+- The key file and its password are **not** in this repository. They sit in the
+  project secrets, and `bun run android:key` writes them into `android/` for the
+  build alone; both files are ignored by git. A copy of this repository cannot
+  sign an update for the app on the phone.
+- Keep one copy of the key file somewhere safe, apart from this repository. If it
+  is lost, a later build carries a different signature, and Android then asks for
+  an uninstall, which erases the shop's data.
+- This key is for personal sideloading only, never for a Play Store upload.
+
+Set these secrets first (Settings → Project settings → Secrets):
+
+| Secret | Value |
+| --- | --- |
+| `TALLY_KEYSTORE_BASE64` | the key file as base64: `base64 -w0 tally-signing.jks` |
+| `TALLY_STORE_PASSWORD` | the key store password |
+| `TALLY_KEY_ALIAS` | the name of the key inside the store (optional) |
+| `TALLY_KEY_PASSWORD` | the key password (optional, defaults to the store password) |
+
+An APK build without the key stops with a clear error, so no APK ever leaves
+with another signature.
 - Rebuilding needs JDK 21 and the Android SDK (platform 35, build-tools 35):
 
 ```sh
@@ -72,11 +90,12 @@ bun run android:apk    # raise the version, web build, cap sync, Gradle assemble
 
 Export `JAVA_HOME` and `ANDROID_HOME` first.
 
-`bun run android:apk` runs `scripts/android-version.mjs` first. That script
-raises `versionCode` by one and the patch of `versionName` with it, so every
-build is newer than the last and Android accepts it as an update. Gradle reads
-`android/version.properties` and signs with `android/tally-signing.jks`, whose
-path and password sit in `android/keystore.properties`.
+`bun run android:apk` runs `scripts/android-key.mjs` first, which writes the key
+file and `android/keystore.properties` from the project secrets. Then
+`scripts/android-version.mjs` raises `versionCode` by one and the patch of
+`versionName` with it, so every build is newer than the last and Android accepts
+it as an update. Gradle reads `android/version.properties` and signs with the
+file the paths in `android/keystore.properties` name.
 
 The launcher icon and the launch splash screen are generated, never
 hand-edited. `assets/icon-background.png` is the flat plate,

@@ -1,9 +1,7 @@
 apply plugin: 'com.android.application'
 
-// The version numbers and the signing key live in files next to this module,
-// so every build takes the next version code and signs with the same key.
-// Without that key, Android treats a new APK as a different app and forces an
-// uninstall, which erases the shop's data.
+// The version numbers live in a file next to this module, so every build takes
+// the next version code and Android accepts it as an update.
 def versionFile = rootProject.file('version.properties')
 def versionProps = new Properties()
 if (versionFile.exists()) {
@@ -13,11 +11,18 @@ def appVersionCode = (versionProps.getProperty('versionCode', '1')).trim().toInt
 def appVersionName = (versionProps.getProperty('versionName', '1.0.0')).trim()
 println "Tally APK: ${appVersionName} (${appVersionCode})"
 
+// The signing key and its password are not in the repository: they come from the
+// project secrets, and `bun run android:key` writes them into android/ just
+// before the build. Without that key Android treats a new APK as a different app
+// and forces an uninstall, which erases the shop's data. So a packaging build
+// stops with an error instead of making an APK that would wipe the phone.
 def keyFile = rootProject.file('keystore.properties')
 def keyProps = new Properties()
 if (keyFile.exists()) {
     keyFile.withReader('UTF-8') { reader -> keyProps.load(reader) }
 }
+def keyStoreFile = keyProps['storeFile'] ? rootProject.file(keyProps['storeFile']) : null
+def hasSigningKey = keyStoreFile != null && keyStoreFile.exists()
 
 android {
     namespace "com.tally.store"
@@ -25,8 +30,8 @@ android {
 
     signingConfigs {
         shop {
-            if (keyFile.exists()) {
-                storeFile rootProject.file(keyProps['storeFile'])
+            if (hasSigningKey) {
+                storeFile keyStoreFile
                 storePassword keyProps['storePassword']
                 keyAlias keyProps['keyAlias']
                 keyPassword keyProps['keyPassword']
@@ -50,13 +55,23 @@ android {
     buildTypes {
         debug {
             // The same key as the shipped APK, so a new build installs over the old one.
-            if (keyFile.exists()) signingConfig signingConfigs.shop
+            if (hasSigningKey) signingConfig signingConfigs.shop
         }
         release {
-            if (keyFile.exists()) signingConfig signingConfigs.shop
+            if (hasSigningKey) signingConfig signingConfigs.shop
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
+    }
+}
+
+gradle.taskGraph.whenReady { graph ->
+    def packaging = graph.allTasks.any { it.name.startsWith('assemble') || it.name.startsWith('bundle') }
+    if (packaging && !hasSigningKey) {
+        throw new GradleException(
+            'Tally will not build an APK without its signing key. Run `bun run android:apk`, ' +
+            'which writes the key from the project secrets (TALLY_KEYSTORE_BASE64, ' +
+            'TALLY_STORE_PASSWORD, and optionally TALLY_KEY_ALIAS and TALLY_KEY_PASSWORD).')
     }
 }
 

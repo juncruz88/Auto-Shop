@@ -9,7 +9,8 @@
     "android:sync": "bun run build && cap sync android",
     "android:assets": "node scripts/android-assets.mjs && capacitor-assets generate --android",
     "android:version": "node scripts/android-version.mjs",
-    "android:apk": "bun run android:version && bun run android:sync && cd android && ./gradlew assembleDebug",
+    "android:key": "node scripts/android-key.mjs",
+    "android:apk": "bun run android:key && bun run android:version && bun run android:sync && cd android && ./gradlew assembleDebug",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
   },

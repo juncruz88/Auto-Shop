@@ -16,3 +16,8 @@ android/app/src/main/assets/public/
 
 # Built APK (bun run android:apk); keep the artifact, not the history
 tally.apk
+
+# APK signing key and its password: project secrets only, never the repository
+android/tally-signing.jks
+android/tally-signing.jks.b64
+android/keystore.properties
