@@ -2069,6 +2069,24 @@ textarea {
   }
 }
 
+/* Very small phones: tighten the four money columns again so they still fit. */
+@media (max-width: 360px) {
+  .table.compact {
+    font-size: 12px;
+  }
+
+  .table.compact th {
+    font-size: 10.5px;
+    letter-spacing: 0.02em;
+  }
+
+  .table.compact th,
+  .table.compact td {
+    padding-left: 2px;
+    padding-right: 2px;
+  }
+}
+
 @media (max-width: 520px) {
   .row-side .amount {
     display: inline;
