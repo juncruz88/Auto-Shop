@@ -732,6 +732,8 @@ const PREVIEW_MAX=200;
 
 /* ---------- undo: one snapshot of the settings before each change ---------- */
 let undoStack=[];
+/* the last render tells the note what the save will write */
+let saveFacts=null;
 function snapshot(){
   return {headers:state.headers.slice(),rows:state.rows,cols:state.cols.map(c=>({...c})),
     sortCol:state.sortCol,sortDir:state.sortDir,sumCol:state.sumCol,groupCol:state.groupCol,groupCol2:state.groupCol2,
@@ -745,7 +747,7 @@ function restoreSnapshot(s){
   state.f=s.f; state.picked=new Set(); state.recipeApplied=s.recipeApplied;
   state.name=s.name; state.sheetName=s.sheetName; state.fromBook=s.fromBook;
   state.noRemember=!!s.noRemember;
-  refresh(); renderSaveInfo(); saveRecipe();
+  refresh(); saveRecipe();
   if($('#saveName')) $('#saveName').value=state.name;
   if($('#saveSheet')) $('#saveSheet').value=state.sheetName||state.name;
 }
@@ -891,7 +893,6 @@ function loadTable(headers,rows,label){
   ['colsCard','sortCard','previewCard','saveCard'].forEach(id=>$('#'+id).hidden=false);
   $('#saveName').value=state.name;
   $('#saveSheet').value=state.sheetName||state.name;
-  renderSaveInfo();
   renderCols(); renderControls(); render();
   $('#srcStatus').textContent=rows.length+' row'+(rows.length===1?'':'s')+' · '+width+' column'+(width===1?'':'s');
   $('#srcStatus').classList.remove('err');
@@ -1151,6 +1152,7 @@ function render(){
   $('#preview').innerHTML=h;
   renderPickStatus();
   const kept=body.filter(r=>!r.subtotal).length;
+  saveFacts={written:body.length,hidden:state.rows.length-kept,sub:body.some(r=>r.subtotal)};
   $('#rowCount').textContent=fmt0(kept)+' rows';
   const notes=[];
   if(state.rows.length!==kept) notes.push(fmt0(state.rows.length-kept)+' of '+fmt0(state.rows.length)+' rows are hidden by the filters.');
@@ -1166,6 +1168,8 @@ function render(){
   if(su&&su.bad) notes.push(fmt0(su.bad)+' value'+(su.bad===1?'':'s')+' in the total column '
     +(su.bad===1?'is':'are')+' not a number and left out of the total.');
   $('#previewNote').textContent=notes.join(' ');
+  /* the note follows the rows too, so a filter change redraws it */
+  renderSaveInfo();
 }
 function fmt0(n){ return Number(n).toLocaleString(); }
 function colTitle(orig){
@@ -1204,6 +1208,11 @@ function renderSaveInfo(){
       lines.push('That table is not copied.');
       lines.push('Those formulas show #REF!.');
     }
+    /* grouped subtotal rows are inside the kept table, so a table sum adds them again */
+    if(keepT&&saveFacts&&saveFacts.sub){
+      lines.push('The table now holds the subtotal rows.');
+      lines.push('A table sum counts those rows twice.');
+    }
     /* a new name breaks only the sheet links, not the table name */
     if(fb.crossLinks||fb.crossNames){
       const want=cleanSheetName($('#saveSheet')?$('#saveSheet').value:(state.sheetName||state.name));
@@ -1213,6 +1222,12 @@ function renderSaveInfo(){
   }else{
     lines.push('Only the cleaned table goes into the new file.');
     if(fb&&fb.formulas) lines.push('Formulas are replaced by the values shown here.');
+  }
+  /* the filters decide which rows are written, so give the count the save will use */
+  if(saveFacts){
+    const w=saveFacts.written, hid=saveFacts.hidden;
+    if(hid>0) lines.push('The filters hide '+(hid===1?'one row.':fmt0(hid)+' rows.'));
+    lines.push(w?fmt0(w)+(w===1?' row goes':' rows go')+' into the saved file.':'No rows go into the saved file.');
   }
   /* a hidden column is not written to the file, so say it before the save */
   const off=state.cols.filter(c=>!c.on).length;
@@ -1824,7 +1839,7 @@ $('#colList').addEventListener('change',e=>{
       const next=state.cols.find(c=>c.on&&kindAt(c.orig)==='date')||state.cols.find(c=>c.on);
       state.sortCol=next?next.orig:-1;
     }
-    renderCols(); renderControls(); render(); renderSaveInfo(); saveRecipe();
+    renderCols(); renderControls(); render(); saveRecipe();
   }else if(kind){
     pushUndo();
     state.cols[+kind.dataset.i].kind=kind.value||null;
