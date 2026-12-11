@@ -4,13 +4,14 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { Button } from '../components/Button'
 import { Field, TextInput } from '../components/Field'
 import { downloadFile } from '../lib/download'
+import { saveTextFile } from '../lib/save-file'
 import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, salesByMonth, type SalesMonth } from '../lib/format'
 import { readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
 import type { Notify } from '../lib/toast'
 import { PageHeading } from './SellView'
 
-/** A month whose file was just downloaded, still on the phone until the file is seen. */
-type KeptFile = { key: string; label: string; count: number; name: string }
+/** A month whose file was just saved, still on the phone until the user takes it off. */
+type KeptFile = { key: string; label: string; count: number; name: string; where: string | null }
 
 export function SettingsView({ notify }: { notify: Notify }) {
   const { state, actions, money } = useStore()
@@ -18,6 +19,7 @@ export function SettingsView({ notify }: { notify: Notify }) {
   const [confirmReset, setConfirmReset] = useState(false)
   const [pending, setPending] = useState<Backup | null>(null)
   const [kept, setKept] = useState<KeptFile | null>(null)
+  const [saving, setSaving] = useState<string | null>(null)
   const restoreInput = useRef<HTMLInputElement>(null)
   const salesInput = useRef<HTMLInputElement>(null)
   const months = useMemo(() => salesByMonth(state.sales), [state.sales])
@@ -69,19 +71,27 @@ export function SettingsView({ notify }: { notify: Notify }) {
   }
 
   /**
-   * Downloads the month and nothing more. A phone can drop a download without a
-   * word, so the month stays on the phone until the user has seen the file, and
-   * only a second tap takes it off. That way a blocked download loses nothing.
+   * Saves the month as a file and nothing more. Inside the Android app the file
+   * goes to the phone's own storage and the app waits for that to report
+   * success; a browser gets a download. Only a second tap takes the month off,
+   * so a save that did not land loses nothing.
    */
-  const keepMonthFile = (month: SalesMonth) => {
+  const keepMonthFile = async (month: SalesMonth) => {
     const sales = state.sales.filter((sale) => monthOf(sale.at) === month.key)
     const name = `tally-sales-${month.key}.json`
-    if (!downloadFile(name, writeSalesArchive(month.key, sales), 'application/json')) {
-      notify('The browser would not start the download, so the month stays on this phone.', undefined, 'error')
+    setSaving(month.key)
+    const saved = await saveTextFile(name, writeSalesArchive(month.key, sales), 'application/json')
+    setSaving(null)
+    if (!saved.ok) {
+      notify(`The file was not saved, so ${month.label} stays on this phone. ${saved.error}`, undefined, 'error')
       return
     }
-    setKept({ key: month.key, label: month.label, count: sales.length, name })
-    notify(`${name} is downloading. Find the file, then take the month off the phone.`)
+    setKept({ key: month.key, label: month.label, count: sales.length, name, where: saved.where })
+    notify(
+      saved.where
+        ? `${name} is saved in the ${saved.where}. Check it, then take the month off the phone.`
+        : `${name} is downloading. Find the file, then take the month off the phone.`,
+    )
   }
 
   const removeKeptMonth = () => {
@@ -300,8 +310,13 @@ export function SettingsView({ notify }: { notify: Notify }) {
                       {month.count} sales · {month.units} items · {money(month.revenue)}
                     </p>
                   </div>
-                  <Button size="sm" variant="ghost" onClick={() => keepMonthFile(month)}>
-                    <FileDown size={14} /> Keep as file
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={saving === month.key}
+                    onClick={() => keepMonthFile(month)}
+                  >
+                    <FileDown size={14} /> {saving === month.key ? 'Saving…' : 'Keep as file'}
                   </Button>
                 </li>
               ))}
@@ -310,10 +325,13 @@ export function SettingsView({ notify }: { notify: Notify }) {
 
           {kept && (
             <div className="mt-3 rounded-[12px] bg-shell px-3 py-3 ring-1 ring-line">
-              <p className="break-all text-[12.5px] font-semibold">Find {kept.name} on this phone</p>
+              <p className="break-all text-[12.5px] font-semibold">
+                {kept.where ? `${kept.name} is saved` : `Find ${kept.name} on this phone`}
+              </p>
               <p className="mt-0.5 text-[11.5px] leading-snug text-muted">
-                Open the Files or Downloads app and look for the file. {kept.label} stays in Tally until you find it, so a download
-                that did not work loses nothing.
+                {kept.where
+                  ? `The file is in the ${kept.where}. Open the Files app and check it. ${kept.label} stays in Tally until you take it off, so nothing is lost if the file cannot be found.`
+                  : `Open the Files or Downloads app and look for the file. ${kept.label} stays in Tally until you find it, so a download that did not work loses nothing.`}
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button size="sm" variant="danger" onClick={removeKeptMonth}>

@@ -17,6 +17,7 @@
   "dependencies": {
     "@capacitor/android": "7",
     "@capacitor/core": "7",
+    "@capacitor/filesystem": "7",
     "hono": "^4.13.0",
     "html5-qrcode": "^2.3.8",
     "lucide-react": "^1.60.0",
