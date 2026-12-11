@@ -42,7 +42,10 @@ h2,h3{margin:0}
 .today{text-align:right;line-height:1.15}
 .today span{display:block;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:#9ca8b4}
 .today strong{font-size:15px;font-variant-numeric:tabular-nums;color:var(--mint)}
-.warn{background:#fef3c7;color:#92400e;font-size:12px;padding:8px 14px;border-bottom:1px solid #fde68a}
+.warn{display:flex;align-items:center;gap:10px;background:#fef3c7;color:#92400e;font-size:12px;padding:8px 14px;border-bottom:1px solid #fde68a}
+.warn span{flex:1;min-width:0}
+.warn.bad{background:#fee2e2;color:#991b1b;border-bottom-color:#fecaca}
+.warn .smallbtn{margin:0;flex:none;color:inherit;background:#fff;border-color:currentColor}
 
 /* layout */
 main{padding:12px 14px 96px}
@@ -275,7 +278,10 @@ main{padding:12px 14px 96px}
     <div class="brand">Tindahan<span>POS</span></div>
     <div class="today"><span>Today</span><strong id="todayTotal">₱0.00</strong></div>
   </header>
-  <div class="warn" id="storageWarn" hidden>Storage is blocked in this browser — changes will be lost when the tab closes. Back up often.</div>
+  <div class="warn" id="storageWarn" hidden>
+    <span id="storageWarnText"></span>
+    <button class="smallbtn" id="storageWarnBtn">Save backup</button>
+  </div>
 
   <main>
     <section class="view" id="view-sell">
@@ -439,7 +445,7 @@ main{padding:12px 14px 96px}
   var undoSnap = null;
   var currentTab = "sell";
   var reportRange = "today";
-  var storageOK = true;
+  var saveFail = {};
   var scanBuf = "";
   var scanBufAt = 0;
 
@@ -485,6 +491,8 @@ main{padding:12px 14px 96px}
   }
 
   function padNo(n) { return String(n).padStart(4, "0"); }
+
+  function count(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
 
   function fmtTime(ts) { return new Date(ts).toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" }); }
 
@@ -553,19 +561,47 @@ main{padding:12px 14px 96px}
     } catch (e) { return false; }
   }
 
-  function testStorage() {
-    try {
-      window.localStorage.setItem("__pos_test__", "1");
-      window.localStorage.removeItem("__pos_test__");
-      return true;
-    } catch (e) { return false; }
+  // A key stays in saveFail until its own write works again, so a small write
+  // cannot hide a big one that did not fit.
+  function noteSave(key, ok) {
+    if (ok) delete saveFail[key]; else saveFail[key] = true;
+    paintSaveWarn();
+    return ok;
   }
 
-  function persistProducts() { if (!writeJSON(P_KEY, products)) storageOK = false; }
-  function persistSales() { if (!writeJSON(S_KEY, sales)) storageOK = false; }
-  function persistMeta() { writeJSON(M_KEY, meta); }
-  function persistCart() { writeJSON(C_KEY, cart); }
-  function persistAll() { persistProducts(); persistSales(); persistMeta(); persistCart(); }
+  function anySaveFail() {
+    for (var k in saveFail) return true;
+    return false;
+  }
+
+  function paintSaveWarn() {
+    var bad = anySaveFail();
+    var box = el("storageWarn");
+    box.hidden = !bad;
+    box.classList.toggle("bad", bad);
+    el("storageWarnText").textContent = bad
+      ? "Not saved \u2014 phone storage is full or blocked. Save a backup now, then free some space."
+      : "";
+  }
+
+  // Says plainly when a change did not reach the phone.
+  function saveToast(msg) {
+    toast(anySaveFail() ? "Not saved \u2014 phone storage is full. Back up now." : msg);
+  }
+
+  function persistProducts() { return noteSave("products", writeJSON(P_KEY, products)); }
+  function persistSales() { return noteSave("sales", writeJSON(S_KEY, sales)); }
+  function persistMeta() { return noteSave("meta", writeJSON(M_KEY, meta)); }
+  function persistCart() { return noteSave("cart", writeJSON(C_KEY, cart)); }
+
+  function persistAll() {
+    // Write all four, then judge them together.
+    noteSave("products", writeJSON(P_KEY, products));
+    noteSave("sales", writeJSON(S_KEY, sales));
+    noteSave("meta", writeJSON(M_KEY, meta));
+    noteSave("cart", writeJSON(C_KEY, cart));
+    return !anySaveFail();
+  }
 
   /* ---------------------------------------------------------------- models */
   function makeProduct(src, i) {
@@ -971,7 +1007,7 @@ main{padding:12px 14px 96px}
     persistProducts();
     persistSales();
     renderAll();
-    toast("Order #" + padNo(sale.no) + " voided \u00B7 " + money(sale.total));
+    saveToast("Order #" + padNo(sale.no) + " voided \u00B7 " + money(sale.total));
   }
 
   function openReceipt(sale) {
@@ -995,7 +1031,13 @@ main{padding:12px 14px 96px}
         '<div class="r-row"><span>Cash received</span><span>' + money(sale.received) + "</span></div>" +
         '<div class="r-change"><span>Change</span><strong>' + money(sale.change) + "</strong></div>" +
       "</div>" +
+      (saveFail.sales
+        ? '<p class="backup-warn">This sale is not saved. The phone storage is full.</p>' +
+          '<button class="btn danger" id="receiptBackupBtn" style="width:100%;margin-bottom:8px">Save backup now</button>'
+        : "") +
       '<button class="btn primary big" id="newSaleBtn" style="width:100%;margin-top:12px">New sale</button>');
+
+    if (saveFail.sales) el("receiptBackupBtn").addEventListener("click", exportBackup);
 
     el("newSaleBtn").addEventListener("click", function () {
       closeSheet();
@@ -1117,7 +1159,7 @@ main{padding:12px 14px 96px}
       closeSheet();
       renderInventory();
       renderCart();
-      toast(p ? "Product updated" : "Product added");
+      saveToast(p ? "Product updated" : "Product added");
     });
 
     if (!isNew) {
@@ -1130,7 +1172,7 @@ main{padding:12px 14px 96px}
         closeSheet();
         renderInventory();
         renderCart();
-        toast("Product deleted");
+        saveToast("Product deleted");
       });
     }
   }
@@ -1266,10 +1308,18 @@ main{padding:12px 14px 96px}
   }
 
   function backupText() {
+    var madeAt = new Date().toISOString();
     return JSON.stringify({
       app: APP_ID,
       schema: SCHEMA,
-      exportedAt: new Date().toISOString(),
+      exportedAt: madeAt,
+      // Small summary at the top, so the restore question can show the file made it.
+      marker: {
+        madeAt: madeAt,
+        products: products.length,
+        sales: sales.length,
+        lastSaleAt: sales.length ? sales[sales.length - 1].ts : null
+      },
       store: "Tindahan POS",
       products: products,
       sales: sales
@@ -1424,6 +1474,18 @@ main{padding:12px 14px 96px}
     }
   }
 
+  // Reads the marker a backup carries, and falls back to the file itself.
+  function fileFacts(data) {
+    var m = (data.marker && typeof data.marker === "object") ? data.marker : {};
+    var made = Date.parse(m.madeAt || data.exportedAt || "");
+    var last = Number(m.lastSaleAt) || 0;
+    if (!last) data.sales.forEach(function (s) { last = Math.max(last, Number(s && s.ts) || 0); });
+    return {
+      made: isFinite(made) ? fmtDateTime(made) : "not written in this file",
+      last: last ? fmtDateTime(last) : "no sales in this file"
+    };
+  }
+
   function handleRestoreFile(file) {
     if (!file) return;
     var reader = new FileReader();
@@ -1442,7 +1504,11 @@ main{padding:12px 14px 96px}
       }
       var nP = data.products.length;
       var nS = data.sales.length;
-      if (!confirm("Restore " + nP + " products and " + nS + " transactions? This replaces everything currently on this device.")) return;
+      var facts = fileFacts(data);
+      if (!confirm("Restore this backup?\n\nFile: " + (file.name || "backup file") +
+          "\nMade: " + facts.made + "\nHolds: " + count(nP, "product") + " \u00B7 " + count(nS, "sale") +
+          "\nLast sale in file: " + facts.last +
+          "\n\nThis replaces what is on this device now (" + count(products.length, "product") + " \u00B7 " + count(sales.length, "sale") + ").")) return;
 
       // Copy the data on this device first, so a wrong file can be undone.
       var safety = download("tindahan-before-restore-" + stamp() + ".json", backupText(),
@@ -1456,10 +1522,12 @@ main{padding:12px 14px 96px}
       meta.lastRestore = new Date().toISOString();
       if (data.exportedAt) meta.lastBackup = data.exportedAt;
 
-      persistAll();
+      var saved = persistAll();
       closeSheet();
       renderAll();
-      toast("Restored " + nP + " products \u00B7 " + nS + " sales" + (safety ? " \u00B7 Old data saved" : ""));
+      toast(saved
+        ? "Restored " + count(nP, "product") + " \u00B7 " + count(nS, "sale") + (safety ? " \u00B7 Old data saved" : "")
+        : "Restored, but not saved \u2014 storage is full");
     };
     reader.readAsText(file);
   }
@@ -1684,7 +1752,7 @@ main{padding:12px 14px 96px}
     persistCart();
     renderAll();
 
-    toast(replace
+    saveToast(replace
       ? "Loaded " + products.length + " items " + undoNote
       : "Imported " + parsed.length + " rows \u00B7 " + added + " new \u00B7 " + updated + " updated " + undoNote);
 
@@ -1790,7 +1858,7 @@ main{padding:12px 14px 96px}
     persistCart();
     clearUndoSnapshot();
     renderAll();
-    toast("Last import undone \u00B7 " + products.length + " items back");
+    saveToast("Last import undone \u00B7 " + products.length + " items back");
   }
 
   function renderLastBackup() {
@@ -2013,6 +2081,12 @@ main{padding:12px 14px 96px}
     });
 
     el("backupBtn").addEventListener("click", exportBackup);
+    el("storageWarnBtn").addEventListener("click", exportBackup);
+
+    // Retries the writes when the app comes back, after space is freed.
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden && anySaveFail()) persistAll();
+    });
     el("shareBackupBtn").hidden = !(window.AndroidFile && window.AndroidFile.shareBackup);
     el("shareBackupBtn").addEventListener("click", shareBackup);
     el("restoreBtn").addEventListener("click", function () { el("restoreInput").click(); });
@@ -2041,7 +2115,7 @@ main{padding:12px 14px 96px}
       clearUndoSnapshot();
       persistAll();
       renderAll();
-      toast("All data cleared");
+      saveToast("All data cleared");
     });
 
     document.addEventListener("keydown", function (e) {
@@ -2072,8 +2146,6 @@ main{padding:12px 14px 96px}
 
   /* ---------------------------------------------------------------- boot */
   function boot() {
-    storageOK = testStorage();
-    el("storageWarn").hidden = storageOK;
 
     var rawProducts = readJSON(P_KEY, null);
     if (Array.isArray(rawProducts)) {
