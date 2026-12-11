@@ -128,7 +128,7 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
           {active.length === 0 ? (
             <Empty title="No open work orders" text="Create one to start tracking a repair." />
           ) : (
-            <ul className="rows">
+            <ul className="rows wrap-lines">
               {active.slice(0, 6).map((job) => {
                 const totals = jobTotals(job, state.taxRate);
                 const meta = JOB_STATUS[job.status];
@@ -172,7 +172,7 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
             {todays.length === 0 ? (
               <Empty title="Nothing booked" text="The bays are open all day." />
             ) : (
-              <ul className="rows">
+              <ul className="rows wrap-lines">
                 {todays.map((appt) => (
                   <li key={appt.id} className="row">
                     <div className="row-main">
@@ -201,7 +201,7 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
             {lowStock.length === 0 ? (
               <Empty title="Stock levels fine" text="Nothing at its reorder point." />
             ) : (
-              <ul className="rows">
+              <ul className="rows wrap-lines">
                 {lowStock.map((part) => (
                   <li key={part.id} className="row">
                     <div className="row-main">

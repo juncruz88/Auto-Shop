@@ -175,7 +175,7 @@ export default function Customers() {
             </table>
             </div>
 
-            <div className="mobile-cards">
+            <div className="mobile-cards wrap-lines">
               {customers.map((customer) => {
                 const vehicles = state.vehicles.filter((v) => v.customerId === customer.id);
                 const openJobs = state.jobs.filter(

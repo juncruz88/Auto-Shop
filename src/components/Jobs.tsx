@@ -275,7 +275,7 @@ export default function Jobs() {
             </table>
             </div>
 
-            <div className="mobile-cards">
+            <div className="mobile-cards wrap-lines">
               {jobs.map((job) => {
                 const meta = JOB_STATUS[job.status];
                 const totals = jobTotals(job, state.taxRate);

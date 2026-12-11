@@ -85,7 +85,7 @@ export default function Schedule() {
                 {prettyDate(date)}
                 {date === today() ? <span className="today-tag">Today</span> : null}
               </h3>
-              <ul className="appt-list">
+              <ul className="appt-list wrap-lines">
                 {byDate[date].map((appt) => (
                   <li key={appt.id} className="appt">
                     <div className="appt-time">
@@ -139,7 +139,7 @@ export default function Schedule() {
           <div className="card-head">
             <h2>Recent history</h2>
           </div>
-          <ul className="rows">
+          <ul className="rows wrap-lines">
             {history.map((appt) => (
               <li key={appt.id} className="row">
                 <div className="row-main">
