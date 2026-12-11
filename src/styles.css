@@ -447,13 +447,14 @@ textarea {
   text-overflow: ellipsis;
 }
 
-/* A money change is a sentence, not a label: it wraps so the totals in it
-   stay readable on a phone instead of ending in an ellipsis. */
-.money-log .row {
+/* Some rows hold a sentence, not a label: a money change, a reopen reason,
+   a customer name with its reference. They wrap so no word is hidden. */
+.wrap-lines .row {
   align-items: flex-start;
 }
 
-.money-log .row-title {
+.wrap-lines .row-title,
+.wrap-lines .row-sub {
   white-space: normal;
   overflow-wrap: anywhere;
 }

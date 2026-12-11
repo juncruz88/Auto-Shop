@@ -278,7 +278,7 @@ export default function Payments() {
             text="Pick another day, or record a payment from a work order."
           />
         ) : (
-          <ul className="rows">
+          <ul className="rows wrap-lines">
             {summary.receipts.map((payment) => {
               const job = state.jobs.find((entry) => entry.id === payment.jobId);
               const customer = job

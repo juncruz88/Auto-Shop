@@ -359,7 +359,7 @@ export default function CashUp() {
             text="Each receipt, refund, credit move and day close is listed here as it happens."
           />
         ) : (
-          <ul className="rows money-log">
+          <ul className="rows wrap-lines">
             {logEntries.map((entry) => {
               const amount = logAmount(entry, money);
               return (
@@ -394,7 +394,7 @@ export default function CashUp() {
             text="Count the drawer at the end of the day and lock it here."
           />
         ) : (
-          <ul className="rows">
+          <ul className="rows wrap-lines">
             {closes.slice(0, 12).map((entry) => (
               <li key={entry.id}>
                 <button
