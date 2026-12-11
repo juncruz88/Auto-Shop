@@ -1985,6 +1985,22 @@ textarea {
     row-gap: 4px;
   }
 
+  /* Same idea for the overview job list: on a phone the badge and amount go
+     under the title, so the job text keeps the full width. */
+  .job-rows .row {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .job-rows .row-main {
+    flex: 1 1 100%;
+  }
+
+  .job-rows .row-side {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
   .job-card-top .amount {
     margin-left: auto;
   }

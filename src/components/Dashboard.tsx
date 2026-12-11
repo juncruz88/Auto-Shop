@@ -128,7 +128,7 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
           {active.length === 0 ? (
             <Empty title="No open work orders" text="Create one to start tracking a repair." />
           ) : (
-            <ul className="rows wrap-lines">
+            <ul className="rows wrap-lines job-rows">
               {active.slice(0, 6).map((job) => {
                 const totals = jobTotals(job, state.taxRate);
                 const meta = JOB_STATUS[job.status];
