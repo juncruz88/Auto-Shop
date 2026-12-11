@@ -5,6 +5,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.net.Uri;
 import android.provider.DocumentsContract;
 
@@ -21,33 +22,27 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Saves a text file into a folder the user picks with the phone's folder picker.
- *
- * This is the fallback for phones that block the Documents folder. The picked
- * folder is remembered, so the next backup or template goes there without a
- * second question.
+ * Saves a text file into a folder the user picks with the phone's folder picker,
+ * for phones that block the Documents folder. The folder is remembered, so the
+ * next backup or template needs no second pick.
  */
 @CapacitorPlugin(name = "FolderSave")
 public class FolderSavePlugin extends Plugin {
 
     private static final String PREFS = "tally_folder";
-    private static final String KEY = "uri";
 
     @PluginMethod
     public void save(PluginCall call) {
-        String name = call.getString("name");
-        String text = call.getString("data");
-        String type = call.getString("type", "application/octet-stream");
-        if (name == null || text == null) {
+        if (call.getString("name") == null || call.getString("data") == null) {
             call.reject("The file needs a name and some text.");
             return;
         }
-        Uri remembered = rememberedFolder();
-        if (remembered != null && write(remembered, name, text, type)) {
+        String folder = prefs().getString("uri", null);
+        if (folder != null && write(Uri.parse(folder), call)) {
             call.resolve(new JSObject());
             return;
         }
-        forgetFolder();
+        prefs().edit().remove("uri").apply();
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
         intent.addFlags(
             Intent.FLAG_GRANT_READ_URI_PERMISSION
@@ -55,11 +50,7 @@ public class FolderSavePlugin extends Plugin {
                 | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
                 | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
         );
-        try {
-            startActivityForResult(call, intent, "folderPicked");
-        } catch (Exception error) {
-            call.reject("This phone has no folder picker.");
-        }
+        startActivityForResult(call, intent, "folderPicked");
     }
 
     @ActivityCallback
@@ -78,45 +69,41 @@ public class FolderSavePlugin extends Plugin {
                 .getContentResolver()
                 .takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         } catch (SecurityException ignored) {
-            // A few pickers hand out a folder that does not stay open. The file still lands now.
+            // A picker that does not keep the folder open still takes the file now.
         }
-        String name = call.getString("name");
-        String text = call.getString("data");
-        String type = call.getString("type", "application/octet-stream");
-        if (name == null || text == null || !write(tree, name, text, type)) {
+        if (!write(tree, call)) {
             call.reject("That folder did not take the file.");
             return;
         }
-        rememberFolder(tree);
+        prefs().edit().putString("uri", tree.toString()).apply();
         call.resolve(new JSObject());
     }
 
-    private boolean write(Uri tree, String name, String text, String type) {
+    /** Writes the call's file into the folder, in place of a file with the same name. */
+    private boolean write(Uri tree, PluginCall call) {
         ContentResolver resolver = getContext().getContentResolver();
+        String name = call.getString("name");
         try {
             Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
-            deleteOld(resolver, tree, parent, name);
+            removeOld(resolver, tree, parent, name);
+            String type = call.getString("type", "application/octet-stream");
             Uri file = DocumentsContract.createDocument(resolver, parent, type, name);
             if (file == null) {
                 return false;
             }
-            OutputStream out = resolver.openOutputStream(file);
-            if (out == null) {
-                return false;
+            try (OutputStream out = resolver.openOutputStream(file)) {
+                out.write(call.getString("data").getBytes(StandardCharsets.UTF_8));
             }
-            out.write(text.getBytes(StandardCharsets.UTF_8));
-            out.close();
             return true;
         } catch (Exception error) {
             return false;
         }
     }
 
-    /** A second save of the same month replaces its file instead of making "name (1)". */
-    private void deleteOld(ContentResolver resolver, Uri tree, Uri parent, String name) {
+    private void removeOld(ContentResolver resolver, Uri tree, Uri parent, String name) {
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(parent));
         String[] columns = { DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME };
-        try (android.database.Cursor cursor = resolver.query(children, columns, null, null, null)) {
+        try (Cursor cursor = resolver.query(children, columns, null, null, null)) {
             while (cursor != null && cursor.moveToNext()) {
                 if (name.equals(cursor.getString(1))) {
                     DocumentsContract.deleteDocument(resolver, DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(0)));
@@ -129,18 +116,5 @@ public class FolderSavePlugin extends Plugin {
 
     private SharedPreferences prefs() {
         return getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-    }
-
-    private Uri rememberedFolder() {
-        String saved = prefs().getString(KEY, null);
-        return saved == null ? null : Uri.parse(saved);
-    }
-
-    private void rememberFolder(Uri tree) {
-        prefs().edit().putString(KEY, tree.toString()).apply();
-    }
-
-    private void forgetFolder() {
-        prefs().edit().remove(KEY).apply();
     }
 }

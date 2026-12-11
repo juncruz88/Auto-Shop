@@ -43,14 +43,8 @@ async function saveNative(name: string, contents: string, type: string): Promise
 }
 
 export async function saveTextFile(name: string, contents: string, type: string): Promise<SavedFile> {
-  if (!isNativeApp()) {
-    return downloadFile(name, contents, type)
-      ? { ok: true, where: null }
-      : { ok: false, error: 'The browser would not start the download.' }
-  }
-  try {
-    return await saveNative(name, contents, type)
-  } catch {
-    return { ok: false, error: 'The phone files could not be opened.' }
-  }
+  if (isNativeApp()) return saveNative(name, contents, type)
+  return downloadFile(name, contents, type)
+    ? { ok: true, where: null }
+    : { ok: false, error: 'The browser would not start the download.' }
 }
