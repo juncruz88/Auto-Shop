@@ -11,6 +11,8 @@ import {
   jobDeletePastDaysNote,
   jobHeldMoney,
   jobPaymentTotals,
+  migratedMoneyNotice,
+  moneyHistoryDaysNote,
   pastDayDeleteNote,
   paymentDeleteShortfall,
   refundNeedsReference,
@@ -152,6 +154,56 @@ describe('jobDeletePastDaysNote', () => {
     expect(
       jobDeletePastDaysNote('a', [payment('p1', 'a', 100, '2026-12-11')], [], '2026-12-10'),
     ).toBe('');
+  });
+});
+
+describe('moneyHistoryDaysNote', () => {
+  it('names every past day that holds a receipt or a refund', () => {
+    const payments = [
+      payment('p1', 'a', 100, '2026-12-07'),
+      payment('p2', 'b', 50, '2026-12-03'),
+      payment('p3', 'a', 20, '2026-12-10'),
+      payment('p4', 'a', 10, '2026-12-12'),
+    ];
+    const refunds = [move('m1', 'a', 5, { kind: 'refund', date: '2026-12-08' })];
+
+    expect(moneyHistoryDaysNote(payments, refunds, '2026-12-10')).toBe(
+      'The shop has money records dated Thu, Dec 3, Mon, Dec 7 and Tue, Dec 8. This changes the Cash-up totals for those past days. ',
+    );
+  });
+
+  it('speaks of one past day in the singular', () => {
+    expect(
+      moneyHistoryDaysNote([payment('p1', 'a', 10, '2026-12-07')], [], '2026-12-10'),
+    ).toBe(
+      'The shop has money records dated Mon, Dec 7. This changes the Cash-up total for that past day. ',
+    );
+  });
+
+  it('ignores today, later days, empty dates and credit transfers', () => {
+    const payments = [
+      payment('p1', 'a', 10, '2026-12-10'),
+      payment('p2', 'a', 10, '2026-12-11'),
+      payment('p3', 'a', 10, ''),
+    ];
+    const transfer = move('m1', 'a', 5, { toJobId: 'b', date: '2026-12-05' });
+
+    expect(moneyHistoryDaysNote(payments, [transfer], '2026-12-10')).toBe('');
+  });
+});
+
+describe('migratedMoneyNotice', () => {
+  it('names the old day the upgrade wrote a receipt on', () => {
+    expect(migratedMoneyNotice(['2026-12-07'])).toBe(
+      'Older paid work orders became cash receipts dated Mon, Dec 7. Check the Cash-up total for that past day.',
+    );
+    expect(migratedMoneyNotice(['2026-12-07', '2026-12-09'])).toBe(
+      'Older paid work orders became cash receipts dated Mon, Dec 7 and Wed, Dec 9. Check the Cash-up totals for those past days.',
+    );
+  });
+
+  it('says nothing when no old receipt was written', () => {
+    expect(migratedMoneyNotice([])).toBe('');
   });
 });
 

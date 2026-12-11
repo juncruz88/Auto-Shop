@@ -329,7 +329,24 @@ export default function Payments() {
                           dispatch({ type: 'payment/delete', id: payment.id });
                           offerUndo(
                             `Receipt of ${money(payment.amount)}${job ? ` on #${job.number}` : ''} deleted.`,
-                            () => dispatch({ type: 'payment/add', payment }),
+                            () => {
+                              if (isDayClosed(state.dayCloses, payment.date)) {
+                                window.alert(
+                                  `The receipt is dated ${prettyDate(payment.date)}, and that day is closed. Reopen it in Cash-up to put the receipt back.`,
+                                );
+                                return false;
+                              }
+                              const note = pastDayDeleteNote('receipt', payment.date);
+                              if (
+                                note &&
+                                !window.confirm(
+                                  `${note}Put this ${money(payment.amount)} receipt back?`,
+                                )
+                              ) {
+                                return false;
+                              }
+                              dispatch({ type: 'payment/add', payment });
+                            },
                           );
                         }
                       }}
@@ -370,8 +387,7 @@ export default function Payments() {
       <UndoBar
         offer={offer}
         onUndo={() => {
-          if (!offer) return;
-          offer.run();
+          if (offer?.run() === false) return;
           clearUndo();
         }}
         onDismiss={clearUndo}

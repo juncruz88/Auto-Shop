@@ -67,6 +67,44 @@ export function jobDeletePastDaysNote(
     : `This work order has records dated ${names}. Deleting it changes the Cash-up totals for those past days. `;
 }
 
+/**
+ * The words a replace puts in front of its question when the records it drops
+ * sit on days already behind us. Restoring a backup or resetting the demo shop
+ * removes receipts and refunds, so the Cash-up totals for those days change.
+ * Empty when the shop holds no money on a past day.
+ */
+export function moneyHistoryDaysNote(
+  payments: Payment[],
+  creditMoves: CreditMove[] = [],
+  on = today(),
+): string {
+  const days = new Set<string>();
+  const keep = (date: string) => {
+    if (date && date < on) days.add(date);
+  };
+  payments.forEach((payment) => keep(payment.date));
+  creditMoves.filter((move) => move.kind === 'refund').forEach((move) => keep(move.date));
+  const list = [...days].sort();
+  if (list.length === 0) return '';
+  const names = dayList(list);
+  return list.length === 1
+    ? `The shop has money records dated ${names}. This changes the Cash-up total for that past day. `
+    : `The shop has money records dated ${names}. This changes the Cash-up totals for those past days. `;
+}
+
+/**
+ * The words that explain the receipts an upgrade has just written. Older shops
+ * only had a paid flag, so each paid work order becomes a cash receipt dated
+ * the day the work order was opened — a past day the shop may have counted.
+ */
+export function migratedMoneyNotice(days: string[]): string {
+  if (days.length === 0) return '';
+  const names = dayList(days);
+  return days.length === 1
+    ? `Older paid work orders became cash receipts dated ${names}. Check the Cash-up total for that past day.`
+    : `Older paid work orders became cash receipts dated ${names}. Check the Cash-up totals for those past days.`;
+}
+
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
 /** Payments recorded against one job, newest first. */

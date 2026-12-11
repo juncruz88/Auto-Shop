@@ -1,10 +1,13 @@
 import { seedState } from '../seed';
 import type { AppState, CreditMove, DayClose, Payment, ShopSettings } from '../types';
+import { today } from './format';
 import { migrateLegacyPayments } from './payments';
 
 export interface LoadedShopState {
   state: AppState;
   corrupt: boolean;
+  /** Past days that older paid flags turned into cash receipts, oldest first. */
+  migratedMoneyDays: string[];
 }
 
 function isStateObject(value: unknown): value is Partial<AppState> {
@@ -32,7 +35,7 @@ function isSettings(value: unknown): value is ShopSettings {
  */
 export function loadStoredState(raw: string | null): LoadedShopState {
   const seeded = seedState();
-  if (!raw) return { state: seeded, corrupt: false };
+  if (!raw) return { state: seeded, corrupt: false, migratedMoneyDays: [] };
 
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -40,7 +43,7 @@ export function loadStoredState(raw: string | null): LoadedShopState {
       !isStateObject(parsed) ||
       (parsed.settings !== undefined && !isSettings(parsed.settings))
     ) {
-      return { state: seeded, corrupt: true };
+      return { state: seeded, corrupt: true, migratedMoneyDays: [] };
     }
     const state = {
       ...seeded,
@@ -68,6 +71,12 @@ export function loadStoredState(raw: string | null): LoadedShopState {
     const payments: Payment[] = Array.isArray(parsed.payments)
       ? parsed.payments
       : migrateLegacyPayments(state.jobs, state.taxRate);
+    // Name the past days the upgrade writes receipts on, so the shop can check
+    // Cash-up totals it has already counted.
+    const migratedMoneyDays = Array.isArray(parsed.payments)
+      ? []
+      : [...new Set(payments.filter((payment) => payment.date < today()).map((payment) => payment.date))]
+          .sort();
     // Saved shops from before credit moves simply have none.
     const creditMoves: CreditMove[] = Array.isArray(parsed.creditMoves)
       ? parsed.creditMoves
@@ -84,8 +93,12 @@ export function loadStoredState(raw: string | null): LoadedShopState {
         )
       : [];
 
-    return { corrupt: false, state: { ...state, jobs, payments, creditMoves, dayCloses } };
+    return {
+      corrupt: false,
+      state: { ...state, jobs, payments, creditMoves, dayCloses },
+      migratedMoneyDays,
+    };
   } catch {
-    return { state: seeded, corrupt: true };
+    return { state: seeded, corrupt: true, migratedMoneyDays: [] };
   }
 }

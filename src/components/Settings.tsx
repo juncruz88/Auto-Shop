@@ -13,6 +13,7 @@ import {
   type ExternalBackupStatus,
   type LocalBackupSummary,
 } from '../lib/localBackups';
+import { moneyHistoryDaysNote } from '../lib/payments';
 import { runWithSafetySnapshot } from '../lib/safetyGate';
 import { useBackupHealth } from '../lib/useBackupHealth';
 import { PIN_LENGTH, hasPin, requestLock } from '../lib/pin';
@@ -78,6 +79,12 @@ export default function Settings() {
     shopName.trim() !== state.settings.shopName ||
     currency !== state.settings.currency ||
     nextTaxRate !== state.taxRate;
+  // A replace drops the money records, so each past Cash-up day it rewrites is
+  // named in the question, from the one shared rule.
+  const pastMoneyNote = moneyHistoryDaysNote(
+    state.payments ?? [],
+    state.creditMoves ?? [],
+  ).trim();
 
   useEffect(() => {
     setShopName(state.settings.shopName);
@@ -579,6 +586,11 @@ export default function Settings() {
               </ul>
             </div>
           ) : null}
+          {pastMoneyNote ? (
+            <div className="backup-notes" role="status">
+              {pastMoneyNote}
+            </div>
+          ) : null}
           <p className="muted">Its shop name, currency and tax rate are applied too.</p>
         </TypedConfirm>
       ) : null}
@@ -617,6 +629,11 @@ export default function Settings() {
               </strong>
             </div>
           </div>
+          {pastMoneyNote ? (
+            <div className="backup-notes" role="status">
+              {pastMoneyNote}
+            </div>
+          ) : null}
           <p className="muted">A safety snapshot of the current shop is saved first.</p>
         </TypedConfirm>
       ) : null}
@@ -640,6 +657,11 @@ export default function Settings() {
             return null;
           }}
         >
+          {pastMoneyNote ? (
+            <div className="backup-notes" role="status">
+              {pastMoneyNote}
+            </div>
+          ) : null}
           <p className="muted">
             The shop name, currency and tax rate are kept. A safety snapshot is saved first.
           </p>

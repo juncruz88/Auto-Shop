@@ -230,7 +230,24 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
                       dispatch({ type: 'payment/delete', id: payment.id });
                       offerUndo(
                         `Receipt of ${money(payment.amount)} on #${job.number} deleted.`,
-                        () => dispatch({ type: 'payment/add', payment }),
+                        () => {
+                          if (isDayClosed(state.dayCloses, payment.date)) {
+                            window.alert(
+                              `The receipt is dated ${prettyDate(payment.date)}, and that day is closed. Reopen it in Cash-up to put the receipt back.`,
+                            );
+                            return false;
+                          }
+                          const back = pastDayDeleteNote('receipt', payment.date);
+                          if (
+                            back &&
+                            !window.confirm(
+                              `${back}Put this ${money(payment.amount)} receipt back?`,
+                            )
+                          ) {
+                            return false;
+                          }
+                          dispatch({ type: 'payment/add', payment });
+                        },
                       );
                     }
                   }}
@@ -291,7 +308,29 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
                             dispatch({ type: 'credit/delete', id: move.id });
                             offerUndo(
                               `${move.kind === 'refund' ? 'Refund' : 'Credit move'} of ${money(move.amount)} undone.`,
-                              () => dispatch({ type: 'credit/move', move }),
+                              () => {
+                                if (isDayClosed(state.dayCloses, move.date)) {
+                                  window.alert(
+                                    `The ${move.kind === 'refund' ? 'refund' : 'credit move'} is dated ${prettyDate(move.date)}, and that day is closed. Reopen it in Cash-up to put it back.`,
+                                  );
+                                  return false;
+                                }
+                                // Only a refund is cash on a day's Cash-up. A
+                                // credit move between jobs is not.
+                                const back =
+                                  move.kind === 'refund'
+                                    ? pastDayDeleteNote('refund', move.date)
+                                    : '';
+                                if (
+                                  back &&
+                                  !window.confirm(
+                                    `${back}Put this ${money(move.amount)} ${move.kind === 'refund' ? 'refund' : 'credit move'} back?`,
+                                  )
+                                ) {
+                                  return false;
+                                }
+                                dispatch({ type: 'credit/move', move });
+                              },
                             );
                           }
                         }}
@@ -314,7 +353,7 @@ export default function PaymentModal({ job, onClose }: { job: Job; onClose: () =
       <UndoBar
         offer={offer}
         onUndo={() => {
-          offer?.run();
+          if (offer?.run() === false) return;
           clearUndo();
         }}
         onDismiss={clearUndo}

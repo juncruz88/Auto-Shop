@@ -32,6 +32,7 @@ import {
   PAYMENT_METHOD_LABEL,
   editCreditHandback,
   jobHeldMoney,
+  migratedMoneyNotice,
   paymentDeleteShortfall,
 } from './lib/payments';
 import {
@@ -463,7 +464,10 @@ export function ShopProvider({ children }: { children: ReactNode }) {
   const initialLoad = initial.current!;
   const [state, dispatch] = useReducer(reducer, initialLoad.state);
   const [booting, setBooting] = useState(initialLoad.corrupt);
-  const [startupNotice, setStartupNotice] = useState<StartupNotice | null>(null);
+  const [startupNotice, setStartupNotice] = useState<StartupNotice | null>(() => {
+    const message = migratedMoneyNotice(initialLoad.migratedMoneyDays);
+    return message ? { tone: 'warning', message } : null;
+  });
   const firstRender = useRef(true);
   const lastAutoBackup = useRef(0);
 

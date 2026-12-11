@@ -7,7 +7,8 @@ export interface UndoOffer {
   id: string;
   /** What was removed, in plain words, e.g. `Receipt of ₱200.00 on #1040 deleted.` */
   label: string;
-  run: () => void;
+  /** Returns false when the user backed out and the offer must stay visible. */
+  run: () => boolean | void;
 }
 
 /**

@@ -2,6 +2,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Settings from './Settings';
+import { addDays, prettyDate } from '../lib/format';
+import type { CreditMove, Payment } from '../types';
 
 const mocks = vi.hoisted(() => {
   const state = {
@@ -9,6 +11,8 @@ const mocks = vi.hoisted(() => {
     vehicles: [],
     items: [],
     jobs: [],
+    payments: [] as Payment[],
+    creditMoves: [] as CreditMove[],
     appointments: [],
     settings: { shopName: 'Current Shop', currency: 'PHP' },
     taxRate: 0.1,
@@ -161,6 +165,60 @@ describe('Settings safety gate', () => {
 
     expect(mocks.saveLocalBackup).toHaveBeenCalledTimes(1);
     expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+});
+
+describe('Settings names the past money days a replace rewrites', () => {
+  const past = addDays(-3);
+
+  beforeEach(() => {
+    mocks.saveLocalBackup.mockResolvedValue({ storage: 'app' });
+    mocks.state.payments = [
+      {
+        id: 'pay-1',
+        jobId: 'job-1',
+        amount: 120,
+        method: 'cash',
+        reference: '',
+        date: past,
+        createdAt: `${past}T09:00:00.000Z`,
+      },
+    ];
+  });
+
+  afterEach(() => {
+    mocks.state.payments = [];
+  });
+
+  function expectPastDayNamed(dialog: HTMLElement) {
+    const note =
+      within(dialog).getByText(/The shop has money records dated/).textContent ?? '';
+    expect(note).toContain(prettyDate(past));
+    expect(note).toContain('Cash-up total for that past day');
+  }
+
+  it('names the day before a local snapshot restore', async () => {
+    render(<Settings />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore' }));
+    expectPastDayNamed(await screen.findByRole('dialog'));
+  });
+
+  it('names the day before a file restore', async () => {
+    const json = JSON.stringify({ app: 'ridgeline-autoshop', state: mocks.state });
+    const file = new File([json], 'shop-backup.json', { type: 'application/json' });
+    render(<Settings />);
+
+    const input = document.querySelector('input[type="file"]')!;
+    fireEvent.change(input, { target: { files: [file] } });
+    expectPastDayNamed(await screen.findByRole('dialog'));
+  });
+
+  it('names the day before a demo reset', async () => {
+    render(<Settings />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset demo data' }));
+    expectPastDayNamed(await screen.findByRole('dialog'));
   });
 });
 

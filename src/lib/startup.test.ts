@@ -67,6 +67,38 @@ describe('loadStoredState', () => {
     });
   });
 
+  it('reports the past days a paid flag turned into receipts', () => {
+    const loaded = loadStoredState(
+      savedState({
+        jobs: [
+          {
+            id: 'job-1',
+            number: 1005,
+            customerId: 'c1',
+            vehicleId: 'v1',
+            status: 'completed',
+            technician: '',
+            promisedAt: '2026-02-01',
+            mileageIn: 0,
+            notes: '',
+            paid: true,
+            createdAt: '2026-01-02T03:04:05.000Z',
+            items: [
+              { id: 'line-1', kind: 'labor', description: 'Oil change', qty: 1, unitPrice: 100 },
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect(loaded.migratedMoneyDays).toEqual(['2026-01-02']);
+  });
+
+  it('reports no migrated days when receipts were already recorded', () => {
+    expect(loadStoredState(savedState({ payments: [] })).migratedMoneyDays).toEqual([]);
+    expect(loadStoredState(null).migratedMoneyDays).toEqual([]);
+  });
+
   it('keeps recorded payments as saved', () => {
     const loaded = loadStoredState(
       savedState({

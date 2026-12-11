@@ -186,6 +186,40 @@ describe('PaymentModal undo', () => {
     expect(mocks.dispatch).not.toHaveBeenCalled();
   });
 
+  it('asks before the undo bar puts a past receipt back', () => {
+    const past = addDays(-4);
+    mocks.state.payments = [receipt(100, past)];
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    render(<PaymentModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete payment of ₱100.00' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+
+    const question = String(confirm.mock.calls[1][0]);
+    expect(question).toContain('This receipt is dated');
+    expect(question).toContain('Put this ₱100.00 receipt back?');
+    expect(mocks.dispatch).toHaveBeenLastCalledWith({
+      type: 'payment/add',
+      payment: expect.objectContaining({ id: 'p1', amount: 100 }),
+    });
+  });
+
+  it('keeps the undo offer when the user backs out of the warning', () => {
+    const past = addDays(-4);
+    mocks.state.payments = [receipt(100, past)];
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    render(<PaymentModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete payment of ₱100.00' }));
+    confirm.mockReturnValue(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+
+    expect(mocks.dispatch).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'payment/add' }),
+    );
+    expect(screen.getByText(/Receipt of ₱100.00 on #1043 deleted/i)).toBeTruthy();
+  });
+
   it('lets a deleted receipt come back with one press', () => {
     render(<PaymentModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
 

@@ -155,6 +155,24 @@ describe('collections page money safety', () => {
     expect(question).toContain('Delete this ₱150.00 payment?');
   });
 
+  it('asks before the undo bar puts a past receipt back', () => {
+    const past = addDays(-4);
+    mocks.state.payments = [receipt('p1', 150, past)];
+
+    render(<Payments />);
+    fireEvent.change(screen.getByLabelText('Collections date'), { target: { value: past } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+
+    const question = String(confirm.mock.calls[1][0]);
+    expect(question).toContain('This receipt is dated');
+    expect(question).toContain('Put this ₱150.00 receipt back?');
+    expect(mocks.dispatch).toHaveBeenLastCalledWith({
+      type: 'payment/add',
+      payment: expect.objectContaining({ id: 'p1' }),
+    });
+  });
+
   it('offers an undo that puts back a deleted receipt', () => {
     const payment = receipt('p1', 150);
     mocks.state.payments = [payment];
