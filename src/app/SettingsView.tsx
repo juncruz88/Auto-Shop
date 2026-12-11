@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 
 import { Button } from '../components/Button'
 import { Field, TextInput } from '../components/Field'
-import { downloadFile } from '../lib/download'
 import { saveTextFile } from '../lib/save-file'
 import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, salesByMonth, type SalesMonth } from '../lib/format'
 import { readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
@@ -20,6 +19,7 @@ export function SettingsView({ notify }: { notify: Notify }) {
   const [pending, setPending] = useState<Backup | null>(null)
   const [kept, setKept] = useState<KeptFile | null>(null)
   const [saving, setSaving] = useState<string | null>(null)
+  const [savingBackup, setSavingBackup] = useState(false)
   const restoreInput = useRef<HTMLInputElement>(null)
   const salesInput = useRef<HTMLInputElement>(null)
   const months = useMemo(() => salesByMonth(state.sales), [state.sales])
@@ -39,10 +39,18 @@ export function SettingsView({ notify }: { notify: Notify }) {
     notify(`Store name saved as “${name.trim()}”`)
   }
 
-  const downloadBackup = () => {
+  const downloadBackup = async () => {
     const stamp = new Date().toISOString().slice(0, 10)
-    downloadFile(`tally-backup-${stamp}.json`, writeBackup(state), 'application/json')
-    notify(`Backup saved — ${state.items.length.toLocaleString()} items and ${state.sales.length.toLocaleString()} sales`)
+    setSavingBackup(true)
+    const saved = await saveTextFile(`tally-backup-${stamp}.json`, writeBackup(state), 'application/json')
+    setSavingBackup(false)
+    if (!saved.ok) {
+      notify(`The backup was not saved. ${saved.error}`, undefined, 'error')
+      return
+    }
+    notify(
+      `Backup saved${saved.where ? ` in the ${saved.where}` : ''} — ${state.items.length.toLocaleString()} items and ${state.sales.length.toLocaleString()} sales`,
+    )
   }
 
   const pickBackup = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -252,8 +260,8 @@ export function SettingsView({ notify }: { notify: Notify }) {
               this one left off.
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="secondary" onClick={downloadBackup}>
-                <Download size={14} /> Download backup
+              <Button size="sm" variant="secondary" disabled={savingBackup} onClick={downloadBackup}>
+                <Download size={14} /> {savingBackup ? 'Saving…' : 'Download backup'}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => restoreInput.current?.click()}>
                 <Upload size={14} /> Restore from backup

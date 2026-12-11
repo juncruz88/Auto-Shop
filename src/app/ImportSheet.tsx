@@ -5,8 +5,8 @@ import { Button } from '../components/Button'
 import { IconButton } from '../components/IconButton'
 import { Modal } from '../components/Modal'
 import { ITEM_CSV_TEMPLATE, readItemCsv } from '../lib/csv'
-import { downloadFile } from '../lib/download'
 import { MAX_ITEMS } from '../lib/format'
+import { saveTextFile } from '../lib/save-file'
 import { useStore } from '../lib/store'
 import type { Notify } from '../lib/toast'
 
@@ -40,7 +40,14 @@ export function ImportSheet({ open, onClose, notify }: Props) {
     }
   }
 
-  const downloadTemplate = () => downloadFile('tally-items.csv', ITEM_CSV_TEMPLATE, 'text/csv')
+  const downloadTemplate = async () => {
+    const saved = await saveTextFile('tally-items.csv', ITEM_CSV_TEMPLATE, 'text/csv')
+    if (!saved.ok) {
+      notify(`The template was not saved. ${saved.error}`, undefined, 'error')
+      return
+    }
+    notify(`Template saved${saved.where ? ` in the ${saved.where}` : ''} — tally-items.csv`)
+  }
 
   const run = () => {
     const result = actions.importItems(preview.items.map((row) => row.input))

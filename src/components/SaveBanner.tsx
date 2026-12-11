@@ -1,6 +1,7 @@
 import { AlertTriangle, Download, X } from 'lucide-react'
+import { useState } from 'react'
 
-import { downloadFile } from '../lib/download'
+import { saveTextFile } from '../lib/save-file'
 import { useStore, writeBackup } from '../lib/store'
 import { Button } from './Button'
 
@@ -10,11 +11,18 @@ import { Button } from './Button'
  */
 export function SaveBanner() {
   const { state, saveProblem, recovery, dismissRecovery } = useStore()
+  // Says whether the rescue backup reached the phone, so a silent loss cannot repeat.
+  const [note, setNote] = useState<string | null>(null)
   if (!saveProblem && !recovery) return null
 
-  const backup = () => {
+  const backup = async () => {
     const stamp = new Date().toISOString().slice(0, 10)
-    downloadFile(`tally-backup-${stamp}.json`, writeBackup(state), 'application/json')
+    const saved = await saveTextFile(`tally-backup-${stamp}.json`, writeBackup(state), 'application/json')
+    setNote(
+      saved.ok
+        ? `Backup saved${saved.where ? ` in the ${saved.where}` : ''}. Keep it somewhere safe.`
+        : `The backup was not saved. ${saved.error}`,
+    )
   }
 
   return (
@@ -25,7 +33,10 @@ export function SaveBanner() {
       }`}
     >
       <AlertTriangle size={16} className="shrink-0" />
-      <p className="min-w-0 flex-1">{saveProblem ?? recovery}</p>
+      <div className="min-w-0 flex-1">
+        <p>{saveProblem ?? recovery}</p>
+        {note && <p className="mt-0.5 text-[11.5px] opacity-90">{note}</p>}
+      </div>
       {saveProblem ? (
         <Button size="sm" onClick={backup} className="!bg-white/15 !text-white hover:!bg-white/25">
           <Download size={14} /> Download backup

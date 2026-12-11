@@ -24,9 +24,12 @@ day, month and year back in reports.
 ## Backup & restore
 
 Settings → **Download backup** writes one JSON file with every item, sale and
-setting. **Restore from backup** reads it back, shows what the file holds and
-replaces this device's data only after you confirm. Restoring keeps the store
-name and currency from the file, so both phones read the same way.
+setting. Inside the Android app the file goes to the phone's Documents folder
+and Tally says where it went, while in a browser it is a download; a backup
+that cannot be written says so instead of failing without a word.
+**Restore from backup** reads it back, shows what the file holds and replaces
+this device's data only after you confirm. Restoring keeps the store name and
+currency from the file, so both phones read the same way.
 
 ## Importing a CSV
 
@@ -38,7 +41,9 @@ Recognised names include `name` (required), `barcode`, `price`, `cost`,
 thousands separators (`₱1,299.00`); quoted fields, `;` and tab separators work
 too. Rows without a name, with a non-numeric price or stock, or whose barcode
 is already in the inventory are skipped and reported before anything is
-saved. The sheet also offers a template CSV to start from.
+saved. The sheet also offers a template CSV to start from, saved the same way
+as the backup: the phone's Documents folder in the Android app, a download in a
+browser.
 
 Everything is stored in `localStorage`, so there is no account and no server:
 the shop's data lives in the browser on the device that rang it up. Camera
