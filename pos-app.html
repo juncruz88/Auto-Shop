@@ -361,7 +361,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.23</p>
+        <p class="muted" id="appVersion">Version 1.24</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -1400,12 +1400,6 @@ main{padding:12px 14px 96px}
     return 0;
   }
 
-  // Money kept from one sale: nothing for an utang sale, else the cash less change.
-  function saleCash(s) {
-    if (s.credit) return 0;
-    return Math.max(0, s.received > 0 ? s.received - s.change : s.total);
-  }
-
   function renderReports() {
     var from = rangeStart(reportRange);
     var list = sales.filter(function (s) { return s.ts >= from; });
@@ -1413,7 +1407,8 @@ main{padding:12px 14px 96px}
 
     var total = list.reduce(function (a, s) { return a + s.total; }, 0);
     var collected = pays.reduce(function (a, e) { return a + e.amount; }, 0);
-    var cashIn = list.reduce(function (a, s) { return a + saleCash(s); }, 0) + collected;
+    // Cash in: money from paid sales (an utang sale gives none) plus utang payments.
+    var cashIn = list.reduce(function (a, s) { return a + (s.credit ? 0 : s.total); }, 0) + collected;
     var items = list.reduce(function (a, s) { return a + s.qty; }, 0);
     var avg = list.length ? Math.round(total / list.length) : 0;
 
