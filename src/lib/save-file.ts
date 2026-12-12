@@ -12,6 +12,9 @@ import { downloadFile } from './download'
  */
 export type SavedFile = { ok: true; where: string | null } | { ok: false; error: string }
 
+/** A text file read back from the phone. */
+export type ReadFile = { ok: true; text: string; where: string } | { ok: false; error: string }
+
 /** Only a test build sends this. "empty" writes no text; "swap" has no new file to move. */
 type FailAt = 'empty' | 'swap'
 
@@ -21,6 +24,8 @@ type FolderSave = {
   save(options: Write & { failAt?: FailAt }): Promise<void>
   /** The remembered folder only: no picker, so a background save can use it. */
   saveQuiet(options: Write): Promise<void>
+  /** A file back from the remembered folder only, with no picker. */
+  readQuiet(options: { name: string }): Promise<{ data: string }>
 }
 
 const FolderSave = registerPlugin<FolderSave>('FolderSave')
@@ -74,6 +79,27 @@ async function saveNative(name: string, contents: string, type: string): Promise
 export async function saveQuiet(name: string, contents: string, type: string): Promise<SavedFile> {
   if (await writeDocuments(name, contents)) return { ok: true, where: 'Documents folder' }
   return attempt(() => FolderSave.saveQuiet({ name, data: contents, type }), PICKED_FOLDER)
+}
+
+/**
+ * Reads a text file back from the phone: the Documents folder first, then the
+ * folder already picked. It never opens the picker, so a restore is one tap.
+ */
+export async function readQuietFile(name: string): Promise<ReadFile> {
+  const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem')
+  try {
+    const file = await Filesystem.readFile({ path: name, directory: Directory.Documents, encoding: Encoding.UTF8 })
+    if (typeof file.data === 'string' && file.data.trim()) return { ok: true, text: file.data, where: 'Documents folder' }
+  } catch {
+    // The phone blocks that folder, or the file is not there.
+  }
+  try {
+    const file = await FolderSave.readQuiet({ name })
+    if (typeof file?.data === 'string' && file.data.trim()) return { ok: true, text: file.data, where: PICKED_FOLDER }
+  } catch {
+    // No folder is picked yet, or the file is not in it.
+  }
+  return { ok: false, error: 'That file is not on this phone.' }
 }
 
 /** Test build only: saves tally-test.json into the picked folder, with one step broken. */

@@ -11,12 +11,15 @@ import android.provider.DocumentsContract;
 
 import androidx.activity.result.ActivityResult;
 
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
@@ -80,6 +83,52 @@ public class FolderSavePlugin extends Plugin {
             return;
         }
         call.resolve();
+    }
+
+    /**
+     * Reads a file back from the remembered folder, so a restore needs no
+     * picker. No permission is asked for: the save that wrote the file kept the
+     * folder open.
+     */
+    @PluginMethod
+    public void readQuiet(PluginCall call) {
+        String name = call.getString("name");
+        if (name == null) {
+            call.reject("The file needs a name.");
+            return;
+        }
+        String folder = prefs().getString("uri", null);
+        if (folder == null) {
+            call.reject("No folder is picked yet.");
+            return;
+        }
+        ContentResolver resolver = getContext().getContentResolver();
+        try {
+            Uri tree = Uri.parse(folder);
+            Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+            Uri file = find(resolver, tree, parent, name);
+            if (file == null) {
+                call.reject("That file is not in the folder you picked.");
+                return;
+            }
+            try (InputStream in = resolver.openInputStream(file)) {
+                if (in == null) {
+                    call.reject("That file could not be opened.");
+                    return;
+                }
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int read;
+                while ((read = in.read(buffer)) != -1) {
+                    out.write(buffer, 0, read);
+                }
+                JSObject answer = new JSObject();
+                answer.put("data", out.toString(StandardCharsets.UTF_8.name()));
+                call.resolve(answer);
+            }
+        } catch (Exception error) {
+            call.reject("That file could not be read.");
+        }
     }
 
     @ActivityCallback

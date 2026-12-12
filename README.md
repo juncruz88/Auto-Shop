@@ -31,6 +31,9 @@ folder the user chooses, then remembers it for the next file. There the new
 file is written beside the old one, its size is read back, and only then does
 it take the old file's name, so a save that fails loses nothing. A save that
 still cannot be written says so instead of failing without a word.
+**Restore automatic backup** reads back the file Tally writes by itself, so a
+reset phone needs no folder hunt. It shows the same confirmation as a picked
+file and replaces nothing until you confirm.
 **Restore from backup** reads it back, shows what the file holds and replaces
 this device's data only after you confirm. Restoring keeps the store name and
 currency from the file, so both phones read the same way.

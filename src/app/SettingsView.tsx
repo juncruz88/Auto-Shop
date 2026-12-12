@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { Button } from '../components/Button'
 import { Field, TextInput } from '../components/Field'
 import { AUTO_BACKUP_NAME, lastAutoSave, manualSaveLanded } from '../lib/auto-backup'
-import { isNativeApp, saveTextFile, testFolderSave } from '../lib/save-file'
+import { isNativeApp, readQuietFile, saveTextFile, testFolderSave } from '../lib/save-file'
 import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, salesByMonth, timeLabel, type SalesMonth } from '../lib/format'
 import { readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
 import type { Notify } from '../lib/toast'
@@ -21,6 +21,7 @@ export function SettingsView({ notify }: { notify: Notify }) {
   const [kept, setKept] = useState<KeptFile | null>(null)
   const [saving, setSaving] = useState<string | null>(null)
   const [savingBackup, setSavingBackup] = useState(false)
+  const [readingAuto, setReadingAuto] = useState(false)
   const restoreInput = useRef<HTMLInputElement>(null)
   const salesInput = useRef<HTMLInputElement>(null)
   const months = useMemo(() => salesByMonth(state.sales), [state.sales])
@@ -75,6 +76,27 @@ export function SettingsView({ notify }: { notify: Notify }) {
       return
     }
     notify('Failed on purpose. tally-test.json is still there — no .part and no .old file.')
+  }
+
+  /**
+   * One tap for the file Tally writes by itself, so a reset phone needs no
+   * folder hunt. It shows the same confirm panel as a picked file, so nothing is
+   * replaced until the user says so.
+   */
+  const restoreAutoBackup = async () => {
+    setReadingAuto(true)
+    const read = await readQuietFile(AUTO_BACKUP_NAME)
+    setReadingAuto(false)
+    if (!read.ok) {
+      notify('Tally found no automatic backup on this phone. Tap Download backup once, then try again.', undefined, 'error')
+      return
+    }
+    const result = readBackup(read.text)
+    if (!result.ok) {
+      notify(result.error, undefined, 'error')
+      return
+    }
+    setPending(result.value)
   }
 
   const pickBackup = async (event: ChangeEvent<HTMLInputElement>) => {
@@ -290,6 +312,11 @@ export function SettingsView({ notify }: { notify: Notify }) {
               <Button size="sm" variant="ghost" onClick={() => restoreInput.current?.click()}>
                 <Upload size={14} /> Restore from backup
               </Button>
+              {auto !== undefined && (
+                <Button size="sm" variant="ghost" disabled={readingAuto} onClick={restoreAutoBackup}>
+                  <RotateCcw size={14} /> {readingAuto ? 'Looking…' : 'Restore automatic backup'}
+                </Button>
+              )}
             </div>
             <input
               ref={restoreInput}
@@ -302,7 +329,7 @@ export function SettingsView({ notify }: { notify: Notify }) {
             {auto !== undefined && (
               <p className="mt-2 text-[11.5px] leading-snug text-muted">
                 Tally also saves the whole shop by itself to <b>{AUTO_BACKUP_NAME}</b>: right after each sale, when you leave the app,
-                and at least every 10 minutes. If the app is reset, restore that file here.{' '}
+                and at least every 10 minutes. If the app is reset, tap <b>Restore automatic backup</b> above.{' '}
                 {auto ? (
                   `Last saved ${dateLabel(auto.at)} at ${timeLabel(auto.at)}.`
                 ) : (
