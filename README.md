@@ -33,7 +33,10 @@ it take the old file's name, so a save that fails loses nothing. A save that
 still cannot be written says so instead of failing without a word.
 **Restore automatic backup** reads back the file Tally writes by itself, so a
 reset phone needs no folder hunt. It shows the same confirmation as a picked
-file and replaces nothing until you confirm.
+file and replaces nothing until you confirm. Tally also keeps one copy from
+each of the last seven days (`tally-auto-2026-12-12.json`), written at the
+first save of that day, and the Settings page lists them so an older day can be
+restored the same way. A bad state on one day cannot erase the days before it.
 **Restore from backup** reads it back, shows what the file holds and replaces
 this device's data only after you confirm. Restoring keeps the store name and
 currency from the file, so both phones read the same way.
@@ -167,7 +170,7 @@ them into the Android project without invoking Gradle.
   that the Files app cannot show.
 - `src/lib/auto-backup.ts` — writes `tally-auto-backup.json` to the phone by
   itself, right after a sale, when the app leaves the screen, and at least every
-  ten minutes. It never opens the picker: the file goes to the Documents folder
+  ten minutes, plus one daily copy kept for seven days. It never opens the picker: the file goes to the Documents folder
   or the folder already picked. After a failed save it waits ten minutes, but a
   manual backup that lands in a picked folder wakes it at once.
 - `src/lib/store.tsx` — the React store built on those files: validation (unique

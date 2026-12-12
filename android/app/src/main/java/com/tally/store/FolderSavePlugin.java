@@ -131,6 +131,36 @@ public class FolderSavePlugin extends Plugin {
         }
     }
 
+    /** Removes an old copy from the remembered folder, with no picker. */
+    @PluginMethod
+    public void removeQuiet(PluginCall call) {
+        String name = call.getString("name");
+        if (name == null) {
+            call.reject("The file needs a name.");
+            return;
+        }
+        String folder = prefs().getString("uri", null);
+        if (folder == null) {
+            call.reject("No folder is picked yet.");
+            return;
+        }
+        ContentResolver resolver = getContext().getContentResolver();
+        try {
+            Uri tree = Uri.parse(folder);
+            Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+            Uri file = find(resolver, tree, parent, name);
+            if (file == null) {
+                // Already gone, which is what the caller wanted.
+                call.resolve();
+                return;
+            }
+            drop(resolver, file);
+            call.resolve();
+        } catch (Exception error) {
+            call.reject("That file could not be removed.");
+        }
+    }
+
     @ActivityCallback
     private void folderPicked(PluginCall call, ActivityResult result) {
         if (call == null) {

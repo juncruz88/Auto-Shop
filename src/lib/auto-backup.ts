@@ -1,7 +1,7 @@
 import { App } from '@capacitor/app'
 import { useEffect, useRef } from 'react'
 
-import { isNativeApp, PICKED_FOLDER, saveQuiet, type SavedFile } from './save-file'
+import { isNativeApp, PICKED_FOLDER, removeQuietFile, saveQuiet, type SavedFile } from './save-file'
 import { writeBackup } from './storage'
 import type { StoreState } from './types'
 
@@ -9,7 +9,10 @@ import type { StoreState } from './types'
 export const AUTO_BACKUP_NAME = 'tally-auto-backup.json'
 /** At most one timed save in this long, however busy the shop is. */
 export const AUTO_EVERY = 10 * 60 * 1000
+/** One daily copy is kept for each of this many days, so a bad state cannot erase a week. */
+export const AUTO_DAYS = 7
 const KEY = 'tally:auto-backup'
+const DAYS_KEY = 'tally:auto-days'
 
 /** Set while the hook is mounted, so a manual backup can wake it up. */
 let wake: (() => void) | null = null
@@ -22,6 +25,16 @@ let wake: (() => void) | null = null
 export function manualSaveLanded(saved: SavedFile) {
   if (saved.ok && saved.where === PICKED_FOLDER) wake?.()
 }
+
+/** The phone's own date, so a copy belongs to the day the shop traded. */
+function dayKey(at = new Date()): string {
+  const month = String(at.getMonth() + 1).padStart(2, '0')
+  const day = String(at.getDate()).padStart(2, '0')
+  return `${at.getFullYear()}-${month}-${day}`
+}
+
+/** The daily copy for one day, e.g. `tally-auto-2026-12-12.json`. */
+export const autoDayName = (day: string) => `tally-auto-${day}.json`
 
 export type AutoSaved = { at: number; where: string | null }
 
@@ -45,12 +58,52 @@ function remember(saved: AutoSaved) {
   }
 }
 
+/* --------------------------------------------------------------- daily copies */
+
+/** The days whose copy is on the phone, newest first. */
+export function keptDays(): string[] {
+  try {
+    const raw = localStorage.getItem(DAYS_KEY)
+    const list: unknown = raw ? JSON.parse(raw) : []
+    return Array.isArray(list) ? list.filter((day): day is string => typeof day === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+function rememberDays(days: string[]) {
+  try {
+    localStorage.setItem(DAYS_KEY, JSON.stringify(days))
+  } catch {
+    // The files on the phone are what matter.
+  }
+}
+
+/**
+ * Keeps one copy per day: the first save of a day writes that day's file, and
+ * the oldest file goes once there are more than seven. A bad state on one day
+ * still leaves the copies from the days before it. A failure here never costs
+ * the newest file.
+ */
+async function keepDay(text: string) {
+  const day = dayKey()
+  const days = keptDays()
+  if (days[0] === day) return
+  const saved = await saveQuiet(autoDayName(day), text, 'application/json')
+  if (!saved.ok) return
+  const older = days.filter((each) => each !== day)
+  for (const gone of older.slice(AUTO_DAYS - 1)) await removeQuietFile(autoDayName(gone))
+  rememberDays([day, ...older].slice(0, AUTO_DAYS))
+}
+
 /** Writes the whole shop to the one file, with no picker. Null when it did not land. */
 export async function autoSave(state: StoreState): Promise<AutoSaved | null> {
-  const saved = await saveQuiet(AUTO_BACKUP_NAME, writeBackup(state), 'application/json')
+  const text = writeBackup(state)
+  const saved = await saveQuiet(AUTO_BACKUP_NAME, text, 'application/json')
   if (!saved.ok) return null
   const stamp: AutoSaved = { at: Date.now(), where: saved.where }
   remember(stamp)
+  await keepDay(text)
   return stamp
 }
 
@@ -58,7 +111,8 @@ export async function autoSave(state: StoreState): Promise<AutoSaved | null> {
  * Saves the shop by itself: when the app opens, within a minute of a change,
  * right after each sale, and when the app leaves the screen. Other changes
  * wait ten minutes between saves. A failed save waits ten minutes before the
- * minute timer tries again, so a blocked folder is not asked every minute.
+ * minute timer tries again, so a blocked folder is not asked every minute. The
+ * one file is the newest state, with one copy per day behind it.
  */
 export function useAutoBackup(state: StoreState) {
   const latest = useRef(state)

@@ -26,6 +26,8 @@ type FolderSave = {
   saveQuiet(options: Write): Promise<void>
   /** A file back from the remembered folder only, with no picker. */
   readQuiet(options: { name: string }): Promise<{ data: string }>
+  /** Removes a file from the remembered folder only, with no picker. */
+  removeQuiet(options: { name: string }): Promise<void>
 }
 
 const FolderSave = registerPlugin<FolderSave>('FolderSave')
@@ -100,6 +102,26 @@ export async function readQuietFile(name: string): Promise<ReadFile> {
     // No folder is picked yet, or the file is not in it.
   }
   return { ok: false, error: 'That file is not on this phone.' }
+}
+
+/**
+ * Removes a text file from the phone: the Documents folder first, then the
+ * folder already picked. It never opens the picker, so an old copy can go by
+ * itself.
+ */
+export async function removeQuietFile(name: string): Promise<void> {
+  const { Filesystem, Directory } = await import('@capacitor/filesystem')
+  try {
+    await Filesystem.deleteFile({ path: name, directory: Directory.Documents })
+    return
+  } catch {
+    // Not in Documents, or the phone blocks that folder.
+  }
+  try {
+    await FolderSave.removeQuiet({ name })
+  } catch {
+    // No folder is picked yet, or the file is already gone.
+  }
 }
 
 /** Test build only: saves tally-test.json into the picked folder, with one step broken. */

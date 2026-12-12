@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 
 import { Button } from '../components/Button'
 import { Field, TextInput } from '../components/Field'
-import { AUTO_BACKUP_NAME, lastAutoSave, manualSaveLanded } from '../lib/auto-backup'
+import { AUTO_BACKUP_NAME, AUTO_DAYS, autoDayName, keptDays, lastAutoSave, manualSaveLanded } from '../lib/auto-backup'
 import { isNativeApp, readQuietFile, saveTextFile, testFolderSave } from '../lib/save-file'
 import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, salesByMonth, timeLabel, type SalesMonth } from '../lib/format'
 import { readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
@@ -27,6 +27,8 @@ export function SettingsView({ notify }: { notify: Notify }) {
   const months = useMemo(() => salesByMonth(state.sales), [state.sales])
   // Undefined in a browser, where there is no automatic phone backup.
   const auto = isNativeApp() ? lastAutoSave() : undefined
+  // One copy per day, newest first. Only the phone writes these.
+  const days = isNativeApp() ? keptDays() : []
 
   useEffect(() => {
     setName(state.settings.storeName)
@@ -79,16 +81,16 @@ export function SettingsView({ notify }: { notify: Notify }) {
   }
 
   /**
-   * One tap for the file Tally writes by itself, so a reset phone needs no
-   * folder hunt. It shows the same confirm panel as a picked file, so nothing is
+   * One tap for a file Tally writes by itself, so a reset phone needs no folder
+   * hunt. It shows the same confirm panel as a picked file, so nothing is
    * replaced until the user says so.
    */
-  const restoreAutoBackup = async () => {
+  const restoreAutoBackup = async (name: string) => {
     setReadingAuto(true)
-    const read = await readQuietFile(AUTO_BACKUP_NAME)
+    const read = await readQuietFile(name)
     setReadingAuto(false)
     if (!read.ok) {
-      notify('Tally found no automatic backup on this phone. Tap Download backup once, then try again.', undefined, 'error')
+      notify(`Tally found no ${name} on this phone. Tap Download backup once, then try again.`, undefined, 'error')
       return
     }
     const result = readBackup(read.text)
@@ -313,7 +315,7 @@ export function SettingsView({ notify }: { notify: Notify }) {
                 <Upload size={14} /> Restore from backup
               </Button>
               {auto !== undefined && (
-                <Button size="sm" variant="ghost" disabled={readingAuto} onClick={restoreAutoBackup}>
+                <Button size="sm" variant="ghost" disabled={readingAuto} onClick={() => restoreAutoBackup(AUTO_BACKUP_NAME)}>
                   <RotateCcw size={14} /> {readingAuto ? 'Looking…' : 'Restore automatic backup'}
                 </Button>
               )}
@@ -339,6 +341,28 @@ export function SettingsView({ notify }: { notify: Notify }) {
                   </>
                 )}
               </p>
+            )}
+
+            {days.length > 0 && (
+              <div className="mt-2">
+                <p className="text-[11.5px] leading-snug text-muted">
+                  Tally also keeps one copy from each of the last {AUTO_DAYS} days, taken at the first save of that day. Tap a day to
+                  restore that copy.
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {days.map((day) => (
+                    <Button
+                      key={day}
+                      size="sm"
+                      variant="ghost"
+                      disabled={readingAuto}
+                      onClick={() => restoreAutoBackup(autoDayName(day))}
+                    >
+                      {dateLabel(new Date(`${day}T12:00:00`).getTime())}
+                    </Button>
+                  ))}
+                </div>
+              </div>
             )}
 
             {testBuild && (
