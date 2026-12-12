@@ -630,8 +630,9 @@ function openXlsx(buf){
       try{
         const wbd=new DOMParser().parseFromString(wbXml,'application/xml');
         for(const dn of wbd.getElementsByTagName('definedName')){
-          /* a print area is a name too, but no formula uses it, so it gets its own line in the note */
-          if(/^_xlnm\.Print_Area$/i.test(dn.getAttribute('name')||'')) prints.add(Number(dn.getAttribute('localSheetId')));
+          /* a print area is a name too, with or without the prefix, but no formula uses it, so the note treats it apart */
+          const at=dn.getAttribute('localSheetId'), nm=dn.getAttribute('name')||'';
+          if(at!==null&&/^(?:_xlnm\.)?Print_Area$/i.test(nm)) prints.add(Number(at));
           else defs.push(dn.textContent||'');
         }
       }catch(e){}
@@ -1275,18 +1276,13 @@ function renderSaveInfo(){
         lines.push('It does not update when you change data.');
       }
     }
-    /* the print area is a workbook name, so it stays and still covers the cells of the source sheet */
-    if(fb.print) lines.push('The print area still covers the old cells.');
-    /* a new name breaks the sheet links, the names and the print area, but not the table name */
-    if(fb.crossLinks||fb.crossNames||fb.print){
-      const want=cleanSheetName($('#saveSheet')?$('#saveSheet').value:(state.sheetName||state.name));
-      if(finalSheetName(fb,want)!==fb.origName){
-        const broke=fb.crossLinks||fb.crossNames;
-        if(broke) lines.push('A new sheet name breaks the '+(fb.crossLinks&&fb.crossNames?'formulas and names':fb.crossLinks?'formulas':'names')+'.');
-        /* the print area still names the source sheet, so a new name leaves it pointing nowhere */
-        if(fb.print) lines.push(broke?'It also breaks the print area.':'A new sheet name breaks the print area.');
-      }
-    }
+    /* the print area is a workbook name, and a save does not move it, so say what it still points at */
+    const want=cleanSheetName($('#saveSheet')?$('#saveSheet').value:(state.sheetName||state.name));
+    const renamed=finalSheetName(fb,want)!==fb.origName;
+    if(fb.print) lines.push(renamed?'The print area still names the old sheet.':'The print area still covers the old cells.');
+    /* a new name breaks only the sheet links, not the table name */
+    if(renamed&&(fb.crossLinks||fb.crossNames))
+      lines.push('A new sheet name breaks the '+(fb.crossLinks&&fb.crossNames?'formulas and names':fb.crossLinks?'formulas':'names')+'.');
   }else{
     lines.push('Only the cleaned table goes into the new file.');
     if(fb&&fb.formulas) lines.push('Formulas are replaced by the values shown here.');
