@@ -361,7 +361,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.22</p>
+        <p class="muted" id="appVersion">Version 1.23</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -1400,6 +1400,12 @@ main{padding:12px 14px 96px}
     return 0;
   }
 
+  // Money kept from one sale: nothing for an utang sale, else the cash less change.
+  function saleCash(s) {
+    if (s.credit) return 0;
+    return Math.max(0, s.received > 0 ? s.received - s.change : s.total);
+  }
+
   function renderReports() {
     var from = rangeStart(reportRange);
     var list = sales.filter(function (s) { return s.ts >= from; });
@@ -1407,12 +1413,14 @@ main{padding:12px 14px 96px}
 
     var total = list.reduce(function (a, s) { return a + s.total; }, 0);
     var collected = pays.reduce(function (a, e) { return a + e.amount; }, 0);
+    var cashIn = list.reduce(function (a, s) { return a + saleCash(s); }, 0) + collected;
     var items = list.reduce(function (a, s) { return a + s.qty; }, 0);
     var avg = list.length ? Math.round(total / list.length) : 0;
 
     el("reportCards").innerHTML =
       stat("Sales", money(total)) +
       stat("Utang paid", money(collected)) +
+      stat("Cash in", money(cashIn)) +
       stat("Transactions", String(list.length + pays.length)) +
       stat("Items sold", String(items)) +
       stat("Avg. sale", money(avg));
