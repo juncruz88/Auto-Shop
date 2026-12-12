@@ -625,14 +625,18 @@ function openXlsx(buf){
   function links(){
     if(linkText) return linkText;
     const forms=sheets.map(s=>formulaTexts(zip.text(s.path)));
-    const defs=[];
+    const defs=[], prints=new Set();
     if(wbXml){
       try{
         const wbd=new DOMParser().parseFromString(wbXml,'application/xml');
-        for(const dn of wbd.getElementsByTagName('definedName')) defs.push(dn.textContent||'');
+        for(const dn of wbd.getElementsByTagName('definedName')){
+          /* a print area is a name too, but no formula uses it, so it gets its own line in the note */
+          if(/^_xlnm\.Print_Area$/i.test(dn.getAttribute('name')||'')) prints.add(Number(dn.getAttribute('localSheetId')));
+          else defs.push(dn.textContent||'');
+        }
       }catch(e){}
     }
-    return linkText={forms,defs};
+    return linkText={forms,defs,prints};
   }
   /* one pass over the formulas of other sheets and the workbook names */
   function scanLinks(lk,skip,name,tables){
@@ -677,7 +681,9 @@ function openXlsx(buf){
         rules:/<dataValidations?[\s>]/.test(xml),
         formats:/<conditionalFormatting[\s>]/.test(xml),
         merges:/<mergeCells[\s>]/.test(xml),
-        tables:/<tableParts[\s>]/.test(xml)};
+        tables:/<tableParts[\s>]/.test(xml),
+        print:lk.prints.has(i),
+        tab:/<tabColor\b/.test(xml)};
     }
   };
 }
@@ -1269,11 +1275,17 @@ function renderSaveInfo(){
         lines.push('It does not update when you change data.');
       }
     }
-    /* a new name breaks only the sheet links, not the table name */
-    if(fb.crossLinks||fb.crossNames){
+    /* the print area is a workbook name, so it stays and still covers the cells of the source sheet */
+    if(fb.print) lines.push('The print area still covers the old cells.');
+    /* a new name breaks the sheet links, the names and the print area, but not the table name */
+    if(fb.crossLinks||fb.crossNames||fb.print){
       const want=cleanSheetName($('#saveSheet')?$('#saveSheet').value:(state.sheetName||state.name));
-      if(finalSheetName(fb,want)!==fb.origName)
-        lines.push('A new sheet name breaks the '+(fb.crossLinks&&fb.crossNames?'formulas and names':fb.crossLinks?'formulas':'names')+'.');
+      if(finalSheetName(fb,want)!==fb.origName){
+        const broke=fb.crossLinks||fb.crossNames;
+        if(broke) lines.push('A new sheet name breaks the '+(fb.crossLinks&&fb.crossNames?'formulas and names':fb.crossLinks?'formulas':'names')+'.');
+        /* the print area still names the source sheet, so a new name leaves it pointing nowhere */
+        if(fb.print) lines.push(broke?'It also breaks the print area.':'A new sheet name breaks the print area.');
+      }
     }
   }else{
     lines.push('Only the cleaned table goes into the new file.');
@@ -1302,6 +1314,7 @@ function renderSaveInfo(){
     if(fb.rules) lost.push('data validation');
     if(fb.formats) lost.push('conditional formatting');
     if(fb.merges) lost.push('merged cells');
+    if(fb.tab) lost.push('tab colour');
     if(fb.tables&&!keepT) lost.push('Excel table');
   }
   if(lost.length){
@@ -1728,10 +1741,10 @@ function openSheet(i){
   const book=state.book;
   if(!book) return;
   try{
-    const {rows,comments,drawings,links,rules,formats,merges,tables,tableList,crossLinks,crossNames,tableUse}=book.read(i);
+    const {rows,comments,drawings,links,rules,formats,merges,tables,tableList,crossLinks,crossNames,tableUse,print,tab}=book.read(i);
     state.fromBook={sheets:book.sheetNames.length,formulas:!!(book.extra&&book.extra.formulas),
       path:book.paths&&book.paths[i],origName:book.sheetNames[i]||'',names:book.sheetNames.slice(),
-      comments,drawings,links,rules,formats,merges,tables,tableList,crossLinks,crossNames,tableUse};
+      comments,drawings,links,rules,formats,merges,tables,tableList,crossLinks,crossNames,tableUse,print,tab};
     state.sheetName=book.sheetNames[i]||'';
     state.addBase=null; state.addBook=null;
     $('#addSheetWrap').hidden=true;
