@@ -426,9 +426,9 @@ function readDateStyles(xml){
 }
 /* what the source sheet says about each column: its width, and the number format of its numbers.
    The saved sheet keeps both, so an amount column still looks like money. */
-function sheetColumns(xml,styles,dateStyles){
+function sheetColumns(xml,styles,dateStyles,at){
   const out={width:[],fmt:[]};
-  const doc=new DOMParser().parseFromString(xml,'application/xml');
+  const doc=at||new DOMParser().parseFromString(xml,'application/xml');
   for(const c of doc.getElementsByTagName('col')){
     const min=+c.getAttribute('min')||0, max=+c.getAttribute('max')||min;
     const w=+c.getAttribute('width')||0;
@@ -464,8 +464,8 @@ function colNumber(ref){
   }
   return n-1;
 }
-function sheetRows(xml,shared,dateStyles,dateOff){
-  const doc=new DOMParser().parseFromString(xml,'application/xml');
+function sheetRows(xml,shared,dateStyles,dateOff,at){
+  const doc=at||new DOMParser().parseFromString(xml,'application/xml');
   const rows=[];
   for(const row of doc.getElementsByTagName('row')){
     const cells=[];
@@ -689,9 +689,11 @@ function openXlsx(buf){
     read(i){
       const path=sheets[i].path;
       const xml=zip.text(path);
-      const rows=sheetRows(xml,shared,dateStyles,dateOff);
+      /* one parse of the sheet, so the rows and the column facts share it */
+      const doc=new DOMParser().parseFromString(xml,'application/xml');
+      const rows=sheetRows(xml,shared,dateStyles,dateOff,doc);
       if(!rows.length) throw new Error('Sheet is empty');
-      const cols=sheetColumns(xml,zip.text('xl/styles.xml'),dateStyles);
+      const cols=sheetColumns(xml,zip.text('xl/styles.xml'),dateStyles,doc);
       /* the link file of this sheet tells what sits on top of its cells */
       const cut=path.lastIndexOf('/')+1;
       const rels=zip.text(path.slice(0,cut)+'_rels/'+path.slice(cut)+'.rels')||'';
@@ -1406,6 +1408,53 @@ function download(blob,name,statusEl){
   const el=$(statusEl||'#saveStatus');
   if(el) el.textContent='Saved '+name;
 }
+/* read the file we just built and compare it with the preview, so a wrong total shows up before the file is used.
+   A short message names the first thing that differs; no message means the file matches. */
+function showCell(v){
+  const s=String(v??'').trim();
+  if(!s) return 'blank';
+  if(/^-?\d+(\.\d+)?$/.test(s)) return Number(s).toLocaleString(undefined,{maximumFractionDigits:2});
+  return s.length>18?'“'+s.slice(0,18)+'…”':'“'+s+'”';
+}
+async function verifySaved(blob,sheetName){
+  const {headers,body,total,types,sumAt,srcs}=matrix();
+  const want=[headers.slice(),...body.map(r=>r.map((v,i)=>
+    types[i]&&types[i].kind==='num'?(safeNumber(v)??v):v)),...(total?[total.slice()]:[])];
+  let sheet;
+  try{
+    const book=openXlsx(new Uint8Array(await blob.arrayBuffer()));
+    const i=book.sheetNames.indexOf(cleanSheetName(sheetName));
+    sheet=book.read(i<0?0:i);
+  }catch(e){
+    return 'The file could not be read back. Open it and check it.';
+  }
+  const rows=sheet.rows;
+  if(rows.length!==want.length)
+    return 'The file has '+fmt0(rows.length)+' rows and the preview has '+fmt0(want.length)+'.';
+  /* a wrong total is the worst result, so it comes first */
+  if(total&&sumAt>=0){
+    const got=rows[rows.length-1][sumAt]??'';
+    if(!(got!==''&&Number(got)===total[sumAt]))
+      return 'The saved total is '+showCell(got)+' and the preview shows '+showCell(total[sumAt])+'.';
+  }
+  /* a column keeps its own number format and width only when the source had one */
+  for(let i=0;i<srcs.length;i++){
+    const orig=srcs[i], fb=state.fromBook;
+    const fmt=types[i]&&types[i].kind==='num'&&fb&&fb.fmt?fb.fmt[orig]||0:0;
+    if(fmt&&sheet.fmt[i]!==fmt) return 'The “'+headers[i]+'” column lost its number format.';
+    const w=fb&&fb.width?fb.width[orig]||0:0;
+    if(w>0&&!(Math.abs((sheet.width[i]||0)-w)<0.02)) return 'The “'+headers[i]+'” column lost its width.';
+  }
+  for(let r=0;r<want.length;r++){
+    const got=rows[r]||[];
+    for(let c=0;c<want[r].length;c++){
+      const w=want[r][c], g=got[c]??'';
+      if(typeof w==='number'?(g===''||Number(g)!==w):String(w??'')!==g)
+        return 'Row '+fmt0(r+1)+' of “'+headers[c]+'” is '+showCell(w)+' but the file shows '+showCell(g)+'.';
+    }
+  }
+  return '';
+}
 
 /* real .xlsx: zip with stored entries, inline strings, bold header and total */
 const CRC_TABLE=(()=>{const t=new Uint32Array(256);for(let i=0;i<256;i++){let c=i;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[i]=c>>>0;}return t;})();
@@ -2094,13 +2143,21 @@ $('#fFind').oninput=e=>{
 $('#fDrop').onchange=e=>{state.f.drop=e.target.checked;state.picked.clear();render();};
 /* a new sheet name can break links on other sheets, so the note follows the box */
 $('#saveSheet').oninput=()=>renderSaveInfo();
-$('#xlsxBtn').onclick=()=>{
+$('#xlsxBtn').onclick=async()=>{
   const name=cleanFileName($('#saveName').value);
   state.name=name;
   const fb=state.fromBook;
   const kept=fb&&fb.path&&state.book&&state.book.zip?fb.sheets-1:0;
-  download(xlsxBlob($('#saveSheet').value),name+'.'+(state.bookExt||'xlsx'));
-  if(kept>0) $('#saveStatus').textContent+=' · '+kept+' other sheet'+(kept===1?'':'s')+' kept';
+  const sheet=$('#saveSheet').value;
+  const blob=xlsxBlob(sheet);
+  download(blob,name+'.'+(state.bookExt||'xlsx'));
+  const st=$('#saveStatus');
+  if(kept>0) st.textContent+=' · '+kept+' other sheet'+(kept===1?'':'s')+' kept';
+  st.classList.remove('err');
+  /* the file is read back, so a wrong number, total, format or width is named here */
+  const bad=await verifySaved(blob,sheet);
+  if(bad){ st.textContent+=' · '+bad+' Check it before you use it.'; st.classList.add('err'); }
+  else st.textContent+=' · it matches the preview';
 };
 $('#csvBtn').onclick=()=>{
   const name=cleanFileName($('#saveName').value);
