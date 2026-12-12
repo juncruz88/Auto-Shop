@@ -38,7 +38,9 @@ each of the last seven days (`tally-auto-2026-12-12.json`), written at the
 first save of that day, and the Settings page lists them so an older day can be
 restored the same way. The list is read from the folder by date name, not from
 the app's memory, so the copies are still there after a reinstall. A bad state
-on one day cannot erase the days before it. Space: a 2,000 item shop with no
+on one day cannot erase the days before it. The trim reads every day file in
+the folder, so a copy the phone refused to delete is tried again at the next
+save, however old it is. Space: a 2,000 item shop with no
 sales is 0.4 MB a copy, so 3 MB for seven; a year of 20 sales a day makes each
 copy 3 MB and the seven 21 MB; an unusually busy year of 60 sales a day makes
 them 8 MB each and 58 MB for the seven.

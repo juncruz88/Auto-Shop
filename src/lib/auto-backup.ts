@@ -66,33 +66,42 @@ export function dayOf(name: string): string | null {
 }
 
 /**
- * The days whose copy is in these file names, newest first. The folder holds the
- * record, so a reinstalled app finds the copies it wrote before.
+ * Every day whose copy is in these file names, newest first. The folder holds the
+ * record, so a reinstalled app finds the copies it wrote before. Nothing is cut:
+ * the trim has to see a copy that an earlier trim could not delete.
  */
-export function daysIn(names: string[]): string[] {
+export function allDays(names: string[]): string[] {
   const days = new Set<string>()
   for (const name of names) {
     const day = dayOf(name)
     if (day) days.add(day)
   }
-  return [...days].sort().reverse().slice(0, AUTO_DAYS)
+  return [...days].sort().reverse()
+}
+
+/** The days to offer in Settings: at most the seven newest. */
+export function daysIn(names: string[]): string[] {
+  return allDays(names).slice(0, AUTO_DAYS)
 }
 
 /**
  * Keeps one copy per day: the first save of a day writes that day's file, and
- * the oldest file goes once there are more than seven. A bad state on one day
+ * every file older than the six newest goes. A bad state on one day
  * still leaves the copies from the days before it. A failure here never costs
  * the newest file.
  */
 async function keepDay(text: string) {
   const day = dayKey()
-  // The folder is the record, so a reinstall keeps the week that is there.
-  const days = daysIn(await listQuietNames())
-  if (days.includes(day)) return
-  const saved = await saveQuiet(autoDayName(day), text, 'application/json')
-  if (!saved.ok) return
-  const older = days.filter((each) => each !== day)
-  for (const gone of older.slice(AUTO_DAYS - 1)) await removeQuietFile(autoDayName(gone))
+  // The folder is the record, so a reinstall keeps the week that is there. The
+  // full list is used, so a copy that would not delete is tried again here.
+  const days = allDays(await listQuietNames())
+  if (!days.includes(day)) {
+    const saved = await saveQuiet(autoDayName(day), text, 'application/json')
+    if (!saved.ok) return
+  }
+  // Every file past the seven newest goes, however long it has been there.
+  const kept = [...new Set([day, ...days])].sort().reverse()
+  for (const gone of kept.slice(AUTO_DAYS)) await removeQuietFile(autoDayName(gone))
 }
 
 /** Writes the whole shop to the one file, with no picker. Null when it did not land. */
