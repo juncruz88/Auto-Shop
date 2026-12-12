@@ -361,7 +361,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.27</p>
+        <p class="muted" id="appVersion">Version 1.28</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -749,7 +749,7 @@ main{padding:12px 14px 96px}
   }
 
   // One running balance for each customer, from the charges and the payments.
-  // A payment clears the oldest charges first, so open[0] is the oldest charge still unpaid.
+  // A payment clears the oldest charges first. So open[0] is the charge that has waited longest.
   function creditBalances() {
     var map = {};
     credits.forEach(function (e) {
@@ -759,12 +759,8 @@ main{padding:12px 14px 96px}
       if (e.type === "paid") {
         c.balance -= e.amount;
         var left = e.amount;
-        while (left > 0 && c.open.length) {
-          var part = Math.min(left, c.open[0].amount);
-          c.open[0].amount -= part;
-          left -= part;
-          if (!c.open[0].amount) c.open.shift();
-        }
+        while (c.open.length && left >= c.open[0].amount) left -= c.open.shift().amount;
+        if (c.open.length) c.open[0].amount -= left;
       } else {
         c.balance += e.amount;
         c.open.push({ ts: e.ts, amount: e.amount });
@@ -773,16 +769,11 @@ main{padding:12px 14px 96px}
     return map;
   }
 
-  // How long the oldest unpaid charge has waited: "today", "1 day", "12 days".
-  // Counts calendar days, so a charge from yesterday always reads "1 day".
+  // Days from that charge's day to today: "today", "1 day", "12 days".
   function waitText(ts) {
-    var d = 0;
-    if (ts) {
-      var day = new Date(ts);
-      day.setHours(0, 0, 0, 0);
-      d = Math.max(0, Math.round((startOfToday() - day.getTime()) / DAY));
-    }
-    return d === 0 ? "today" : d === 1 ? "1 day" : d + " days";
+    if (!ts) return "today";
+    var d = Math.round((startOfToday() - new Date(ts).setHours(0, 0, 0, 0)) / DAY);
+    return d < 1 ? "today" : d === 1 ? "1 day" : d + " days";
   }
 
   function renderUtang() {
