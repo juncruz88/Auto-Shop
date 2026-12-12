@@ -77,8 +77,15 @@ export function useAutoBackup(state: StoreState) {
     let stopped = false
     let removeApp: (() => void) | undefined
 
+    // A wake that came in during a save is kept, and run when that save ends.
+    let again = false
+
     const tick = async (force = false) => {
-      if (stopped || busy.current) return
+      if (stopped) return
+      if (busy.current) {
+        if (force) again = true
+        return
+      }
       const now = latest.current
       // A fresh or reset app starts with sample data only. Saving it would
       // overwrite the real backup this feature exists for.
@@ -99,6 +106,10 @@ export function useAutoBackup(state: StoreState) {
         savedSale.current = newest
       } else {
         retryAt.current = Date.now() + AUTO_EVERY
+      }
+      if (again) {
+        again = false
+        void tick(true)
       }
     }
 

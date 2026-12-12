@@ -1,7 +1,8 @@
 import { AlertTriangle, Download, X } from 'lucide-react'
 import { useState } from 'react'
 
-import { saveTextFile } from '../lib/save-file'
+import { autoSaveAgain } from '../lib/auto-backup'
+import { PICKED_FOLDER, saveTextFile } from '../lib/save-file'
 import { useStore, writeBackup } from '../lib/store'
 import { Button } from './Button'
 
@@ -18,6 +19,8 @@ export function SaveBanner() {
   const backup = async () => {
     const stamp = new Date().toISOString().slice(0, 10)
     const saved = await saveTextFile(`tally-backup-${stamp}.json`, writeBackup(state), 'application/json')
+    // A folder just picked is used by the automatic backup at once.
+    if (saved.ok && saved.where === PICKED_FOLDER) autoSaveAgain()
     setNote(saved.ok ? `Backup saved${saved.where ? ` in the ${saved.where}` : ''}.` : `Not saved. ${saved.error}`)
   }
 
