@@ -1174,8 +1174,11 @@ textarea {
     gap: 6px;
   }
 
+  /* A price like ₱119.00 does not fit in a 70px field, and a flex row used to
+     squeeze it narrower still. Keep the field at its own size. */
   .line-item-edit .line-edit-field input {
-    width: 70px;
+    width: 96px;
+    flex: none;
   }
 
   .line-item-edit .line-edit-field.qty input {
@@ -2243,8 +2246,59 @@ textarea {
     max-width: 100%;
   }
 
+  /* A phone has room for a wider price field, so a big unit price shows in
+     full instead of scrolling inside the box. */
+  .line-item-edit .line-edit-field input {
+    width: 122px;
+  }
+
+  /* A dialog summary holds three big money figures. Wrap them, so each figure
+     keeps one line instead of pushing the last one past the card edge. */
+  .backup-summary {
+    flex-wrap: wrap;
+    gap: 10px 20px;
+  }
+
+  .backup-summary > div {
+    min-width: 0;
+  }
+
+  .backup-summary strong {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  /* The payments heading holds a note and a button. Below the heading, the note
+     gets a full line and the button goes under it, so neither is cut off. */
+  .modal .section-head {
+    flex-wrap: wrap;
+  }
+
+  .section-actions-note {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .section-actions-note .muted {
+    flex: 1 1 100%;
+  }
+
+  .section-actions-note .btn {
+    margin-left: auto;
+  }
+
   .row-button .row-title {
     white-space: normal;
+  }
+}
+
+@media (max-width: 400px) {
+  /* Three big figures still crowd a small phone side by side, so each one gets
+     its own row. */
+  .backup-summary {
+    flex-direction: column;
+    gap: 8px;
   }
 }
 

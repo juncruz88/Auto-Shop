@@ -530,7 +530,7 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
       <div className="section-head">
         <h3>Payments</h3>
         {stagedTotals ? (
-          <div className="section-actions">
+          <div className="section-actions section-actions-note">
             <span className="muted">
               {money(stagedTotals.paid)} paid ·{' '}
               {stagedTotals.balance > 0
