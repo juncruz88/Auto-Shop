@@ -121,6 +121,7 @@ label[hidden],.recipe[hidden]{display:none}
       <label>Change
         <select id="cleanAct">
           <option value="trim">Trim spaces</option>
+          <option value="number">Make text numbers real</option>
           <option value="upper">UPPER CASE</option>
           <option value="lower">lower case</option>
           <option value="title">Title Case</option>
@@ -691,20 +692,40 @@ function openXlsx(buf){
 }
 
 /* ---------- value types ---------- */
+/* the currency signs both readers drop */
+const MONEY_RE=/[\u20B1$\u20AC\u00A3\u00A5\u20B9]/g;
 function num(v){
   let s=String(v??'').trim();
   if(!s) return NaN;
   let neg=false;
   if(/^\(.*\)$/.test(s)){neg=true;s=s.slice(1,-1);}
   if(/-$/.test(s)){neg=true;s=s.replace(/-$/,'');}
-  s=s.replace(/[\u20B1$\u20AC\u00A3\s]/g,'');
+  s=s.replace(/^\+/,'').replace(MONEY_RE,'').replace(/\s/g,'');
   /* 1.250,00 is European: dot groups and a comma decimal. A single "1.250" stays as typed. */
   if(/^\d{1,3}(\.\d{3}){2,}(,\d+)?$/.test(s)||/^\d{1,3}(\.\d{3})+(,\d+)$/.test(s))
     s=s.replace(/\./g,'').replace(',','.');
+  /* 1234,50 and 12,5 are comma decimals; a comma with three digits after it groups thousands */
+  else if(/^\d+,\d{1,2}$/.test(s)) s=s.replace(',','.');
   else s=s.replace(/,/g,'');
   if(!/^-?\d*\.?\d+$/.test(s)) return NaN;
   const n=parseFloat(s);
   return neg?-n:n;
+}
+/* read a number that was written as text, or null when the text is not clearly one.
+   Money signs, spaces, brackets and a trailing minus are fine; a code such as 007 or INV-1043
+   stays text, and so does 1.2.3. One mark with three digits after it groups thousands: 1.250 is 1250. */
+function textNumber(v){
+  const s=String(v??'').trim().replace(MONEY_RE,'');
+  if(!/\d/.test(s)) return null;
+  if(/[^\d.,\s()+-]/.test(s)) return null;           /* letters and other signs stay text */
+  if(/^[\s()+-]*0\d/.test(s)) return null;           /* 007 is a code */
+  const d=s.replace(/[^\d.,]/g,'');
+  const at=Math.max(d.lastIndexOf(','),d.lastIndexOf('.'));
+  /* one kind of mark, three digits after it: it groups thousands, so drop it before the read */
+  const thousands=(d.indexOf(',')<0||d.indexOf('.')<0)&&at>=0
+    &&d.length-at-1===3&&d.split(d[at]).length===2;
+  const n=num(thousands?s.replace(d[at],''):s);
+  return isNaN(n)?null:n;
 }
 /* a number Excel can hold without changing it; anything else stays text so IDs keep their zeros */
 function safeNumber(v){
@@ -1194,14 +1215,16 @@ function render(){
   const kept=body.filter(r=>!r.subtotal).length;
   const span=tableSpan(body,total);
   const keepT=state.fromBook?keepTable(state.fromBook.tableList,headers):null;
-  saveFacts={written:body.length,hidden:state.rows.length-kept,inside:span.inside,
+  /* the file gets the body and the total row under it, so count both */
+  const written=body.length+(total?1:0);
+  saveFacts={written,hidden:state.rows.length-kept,inside:span.inside,
     room:span.room,live:!!(keepT&&liveSum(keepT,headers,sumAt,span))};
   $('#rowCount').textContent=fmt0(kept)+' rows';
   const notes=[];
   if(state.rows.length!==kept) notes.push(fmt0(state.rows.length-kept)+' of '+fmt0(state.rows.length)+' rows are hidden by the filters.');
   notes.push(body.length>PREVIEW_MAX
-    ? 'Showing the first '+Math.min(PREVIEW_MAX,body.length)+' rows. All '+fmt0(kept)+' rows go into the saved file.'
-    : 'All '+fmt0(kept)+' rows go into the saved file.');
+    ? 'Showing the first '+Math.min(PREVIEW_MAX,body.length)+' rows. All '+fmt0(written)+' rows go into the saved file.'
+    : 'All '+fmt0(written)+' rows go into the saved file.');
   const sc=state.sortCol>=0?state.meta[state.sortCol]:null;
   if(sc&&kindAt(state.sortCol)==='date'&&sc.bad)
     notes.push(fmt0(sc.bad)+' value'+(sc.bad===1?'':'s')+' in “'+colTitle(state.sortCol)+'” '
@@ -2113,16 +2136,26 @@ $('#cleanBtn').onclick=()=>{
   const st=$('#cleanStatus');
   const act=$('#cleanAct').value, col=+$('#cleanCol').value, sep=$('#cleanSep').value||',';
   if(!state.rows.length) return;
-  if(col<0&&(act==='split'||act==='join')){ st.textContent='Pick one column for that change.'; return; }
+  if(col<0&&(act==='split'||act==='join'||act==='number')){ st.textContent='Pick one column for that change.'; return; }
   let next=null;
   if(act==='join'){
     const idx=state.cols.findIndex(c=>c.orig===col);
     next=state.cols[idx+1];
     if(!next){ st.textContent='There is no next column to join.'; return; }
   }
+  /* read the text numbers first, so a run with nothing to change does not fill the undo list */
+  let nums=null;
+  if(act==='number'){
+    nums=state.rows.map(r=>typeof r[col]==='number'?null:textNumber(r[col]));
+    if(nums.every(v=>v===null)){ st.textContent='No text numbers in “'+colTitle(col)+'”.'; return; }
+  }
   pushUndo();
   let msg='';
-  if(act==='trim'){
+  if(act==='number'){
+    const n=nums.filter(v=>v!==null).length;
+    state.rows=state.rows.map((r,i)=>nums[i]===null?r:r.map((v,j)=>j===col?nums[i]:v));
+    msg=fmt0(n)+' text number'+(n===1?'':'s')+' made real in “'+colTitle(col)+'”';
+  }else if(act==='trim'){
     state.rows=state.rows.map(r=>r.map(v=>String(v??'').replace(/\u00A0/g,' ').trim()));
     msg='Spaces trimmed';
   }else if(act==='upper'||act==='lower'||act==='title'){
