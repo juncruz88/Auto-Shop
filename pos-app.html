@@ -361,7 +361,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.26</p>
+        <p class="muted" id="appVersion">Version 1.27</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -749,15 +749,40 @@ main{padding:12px 14px 96px}
   }
 
   // One running balance for each customer, from the charges and the payments.
+  // A payment clears the oldest charges first, so open[0] is the oldest charge still unpaid.
   function creditBalances() {
     var map = {};
     credits.forEach(function (e) {
-      var c = map[e.key] || (map[e.key] = { key: e.key, name: e.name, balance: 0, last: 0 });
+      var c = map[e.key] || (map[e.key] = { key: e.key, name: e.name, balance: 0, last: 0, open: [] });
       c.name = e.name;
       c.last = e.ts;
-      c.balance += e.type === "paid" ? -e.amount : e.amount;
+      if (e.type === "paid") {
+        c.balance -= e.amount;
+        var left = e.amount;
+        while (left > 0 && c.open.length) {
+          var part = Math.min(left, c.open[0].amount);
+          c.open[0].amount -= part;
+          left -= part;
+          if (!c.open[0].amount) c.open.shift();
+        }
+      } else {
+        c.balance += e.amount;
+        c.open.push({ ts: e.ts, amount: e.amount });
+      }
     });
     return map;
+  }
+
+  // How long the oldest unpaid charge has waited: "today", "1 day", "12 days".
+  // Counts calendar days, so a charge from yesterday always reads "1 day".
+  function waitText(ts) {
+    var d = 0;
+    if (ts) {
+      var day = new Date(ts);
+      day.setHours(0, 0, 0, 0);
+      d = Math.max(0, Math.round((startOfToday() - day.getTime()) / DAY));
+    }
+    return d === 0 ? "today" : d === 1 ? "1 day" : d + " days";
   }
 
   function renderUtang() {
@@ -774,7 +799,7 @@ main{padding:12px 14px 96px}
     el("utangList").innerHTML = list.map(function (c) {
       return '<li><button class="inv-item" data-cust="' + esc(c.key) + '">' +
         '<div class="inv-main"><p class="inv-name">' + esc(c.name) + "</p>" +
-          '<p class="inv-meta">Last ' + fmtDateTime(c.last) + "</p></div>" +
+          '<p class="inv-meta">Last ' + fmtDateTime(c.last) + " \u00B7 Oldest unpaid " + waitText(c.open[0].ts) + "</p></div>" +
         '<div class="inv-end"><span class="inv-price">' + money(c.balance) + "</span>" +
           '<span class="badge low">Utang</span></div>' +
       "</button></li>";
