@@ -1238,6 +1238,10 @@ function renderSaveInfo(){
       :others>1?'The other '+others+' sheets are copied unchanged.'
       :'This file has one sheet.');
     lines.push('The cleaned sheet keeps its place.');
+    /* the name in the box, after a clash with another sheet, is the name the saved file gets */
+    const want=cleanSheetName($('#saveSheet')?$('#saveSheet').value:(state.sheetName||state.name));
+    const finalName=finalSheetName(fb,want), renamed=finalName!==fb.origName;
+    if(renamed) lines.push('The cleaned sheet is named “'+finalName+'”.');
     /* the kept table's total row may still hold a formula, so the line only covers the other formulas */
     if(fb.formulas) lines.push(saveFacts&&saveFacts.live
       ?'Its other formulas become the values you see.'
@@ -1278,8 +1282,6 @@ function renderSaveInfo(){
       }
     }
     /* a new sheet name goes into the print area, but its cells do not move, so say what it still covers */
-    const want=cleanSheetName($('#saveSheet')?$('#saveSheet').value:(state.sheetName||state.name));
-    const renamed=finalSheetName(fb,want)!==fb.origName;
     if(fb.print) lines.push('The print area still covers the old cells.');
     /* a new name breaks only the sheet links, not the table name */
     if(renamed&&(fb.crossLinks||fb.crossNames))
