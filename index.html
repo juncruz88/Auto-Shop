@@ -630,10 +630,11 @@ function openXlsx(buf){
       try{
         const wbd=new DOMParser().parseFromString(wbXml,'application/xml');
         for(const dn of wbd.getElementsByTagName('definedName')){
-          /* a print area is a name too, with or without the prefix, but no formula uses it, so the note treats it apart */
-          const at=dn.getAttribute('localSheetId'), nm=dn.getAttribute('name')||'';
-          if(at!==null&&/^(?:_xlnm\.)?Print_Area$/i.test(nm)) prints.add(Number(at));
-          else defs.push(dn.textContent||'');
+          /* a print area or a print title is a name too, with or without the prefix, but no formula uses it
+             and a rename updates it, so the note treats it apart from the workbook names */
+          const at=dn.getAttribute('localSheetId'), kind=printKind(dn.getAttribute('name'));
+          if(!kind||at===null) defs.push(dn.textContent||'');
+          else if(kind==='area') prints.add(Number(at));
         }
       }catch(e){}
     }
@@ -1276,7 +1277,7 @@ function renderSaveInfo(){
         lines.push('It does not update when you change data.');
       }
     }
-    /* a new sheet name goes into the print area name, but its cells do not move, so say what it still covers */
+    /* a new sheet name goes into the print area, but its cells do not move, so say what it still covers */
     const want=cleanSheetName($('#saveSheet')?$('#saveSheet').value:(state.sheetName||state.name));
     const renamed=finalSheetName(fb,want)!==fb.origName;
     if(fb.print) lines.push('The print area still covers the old cells.');
@@ -1541,12 +1542,17 @@ function renameSheet(xml,rid,name){
 function nameRef(name){
   return /^[A-Za-z_][A-Za-z0-9_.]*$/.test(name)?name:"'"+name.replace(/'/g,"''")+"'";
 }
-/* a print area keeps working only if the new sheet name goes into it: Clean!$A$1 or 'Clean 2'!$A$1 */
-function renamePrintArea(xml,at,from,to){
+/* "area" or "titles" for a print name, with or without the prefix, and "" for any other name */
+function printKind(name){
+  const m=/^(?:_xlnm\.)?Print_(Area|Titles)$/i.exec(name||'');
+  return m?m[1].toLowerCase():'';
+}
+/* a print area or print title keeps working only if the new sheet name goes into it: Clean!$A$1 or 'Clean 2'!$A$1 */
+function renamePrintNames(xml,at,from,to){
   const ref=nameRef(to).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-  return String(xml||'').replace(/<definedName\b([^>]*)>([\s\S]*?)<\/definedName>/g,(all,attrs,body)=>{
+  return xml.replace(/<definedName\b([^>]*)>([\s\S]*?)<\/definedName>/g,(all,attrs,body)=>{
     const name=/name="([^"]*)"/.exec(attrs), local=/localSheetId="(\d+)"/.exec(attrs);
-    if(!name||!local||Number(local[1])!==at||!/^(?:_xlnm\.)?Print_Area$/i.test(name[1])) return all;
+    if(!name||!local||Number(local[1])!==at||!printKind(name[1])) return all;
     /* the sheet part of each range takes the new name, and the cells stay as they are */
     const next=body.replace(/(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_.]*))!/g,
       (m,q,n)=>(q===undefined?n:q.replace(/''/g,"'"))===from?ref+'!':m);
@@ -1610,8 +1616,8 @@ function xlsxKeep(zipRef,fb,headers,body,total,types,wantName,sumAt){
     const rid=sheetRelId(zipRef,fb.path), wb=zipRef.text('xl/workbook.xml');
     if(rid&&wb){
       let next=renameSheet(wb,rid,finalName);
-      /* the print area text holds the old sheet name, so it gets the new one; it is numbered like the sheets, as names are */
-      if(fb.print) next=renamePrintArea(next,fb.names.indexOf(fb.origName),fb.origName,finalName);
+      /* a print area or print title holds the old sheet name and is numbered like the sheets, so it gets the new name */
+      next=renamePrintNames(next,fb.names.indexOf(fb.origName),fb.origName,finalName);
       if(next!==wb) swap.set('xl/workbook.xml',enc.encode(next));
     }
   }
