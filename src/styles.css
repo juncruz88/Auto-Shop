@@ -2188,7 +2188,9 @@ textarea {
 
 /* A small phone: one stat card per row, so a big money figure keeps one line
    inside its card. The two-up rows cut the figure off at the card edge. */
-@media (max-width: 480px) {
+/* Two cards side by side get too narrow for a big money figure below about
+   520px, so give each card its own row until then. */
+@media (max-width: 520px) {
   .stats {
     grid-template-columns: minmax(0, 1fr);
   }
