@@ -349,6 +349,20 @@ main{padding:12px 14px 96px}
       </div>
 
       <div class="card">
+        <h3>Cash count at close</h3>
+        <p class="muted" id="closeExpect"></p>
+        <div class="cash-in" style="margin-top:8px">
+          <span>&#8369;</span>
+          <input id="countIn" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" aria-label="Cash in the drawer">
+        </div>
+        <div class="change-box" id="closeBox" hidden>
+          <span id="closeBoxLabel">Result</span>
+          <strong id="closeBoxValue"></strong>
+        </div>
+        <p class="muted">Cash in is cash sales plus utang payments. An utang sale gives no cash yet.</p>
+      </div>
+
+      <div class="card">
         <h3>Top sellers</h3>
         <ul class="top" id="topList"></ul>
       </div>
@@ -361,7 +375,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.28</p>
+        <p class="muted" id="appVersion">Version 1.29</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -469,6 +483,7 @@ main{padding:12px 14px 96px}
   var undoSnap = null;
   var currentTab = "sell";
   var reportRange = "today";
+  var closeExpected = 0;
   var saveFail = {};
   var scanBuf = "";
   var scanBufAt = 0;
@@ -1423,6 +1438,29 @@ main{padding:12px 14px 96px}
       credits.reduce(function (a, e) { return inRange(e.ts) && e.type === "paid" ? a + e.amount : a; }, 0);
   }
 
+  // Name of the report range, for the cash count card.
+  function rangeName(r) {
+    return r === "7" ? "Last 7 days" : r === "30" ? "Last 30 days" : r === "all" ? "All time" : "Today";
+  }
+
+  // At close, compare the cash in the drawer with cash in for the same range as the card.
+  function renderClose() {
+    closeExpected = cashInBetween(rangeStart(reportRange), Infinity);
+    el("closeExpect").textContent = "Cash in \u00B7 " + rangeName(reportRange) + ": " + money(closeExpected) + ". Type the cash you counted.";
+    showCloseDiff();
+  }
+
+  function showCloseDiff() {
+    var box = el("closeBox");
+    var raw = el("countIn").value.trim();
+    box.hidden = !raw;
+    if (!raw) return;
+    var diff = toCents(raw) - closeExpected;
+    box.className = "change-box " + (diff === 0 ? "ok" : "short");
+    el("closeBoxLabel").textContent = diff === 0 ? "Result" : diff > 0 ? "Over by" : "Short by";
+    el("closeBoxValue").textContent = diff === 0 ? "Exact match" : money(Math.abs(diff));
+  }
+
   function renderReports() {
     var from = rangeStart(reportRange);
     var list = sales.filter(function (s) { return s.ts >= from; });
@@ -1443,6 +1481,7 @@ main{padding:12px 14px 96px}
       stat("Avg. sale", money(avg));
 
     renderChart();
+    renderClose();
     renderTop(list);
     renderTx(list, pays);
     renderLastBackup();
@@ -2388,6 +2427,8 @@ main{padding:12px 14px 96px}
       var b = e.target.closest("[data-cust]");
       if (b) openUtangSheet(b.getAttribute("data-cust"));
     });
+
+    el("countIn").addEventListener("input", showCloseDiff);
 
     el("rangeChips").addEventListener("click", function (e) {
       var b = e.target.closest("[data-range]");
