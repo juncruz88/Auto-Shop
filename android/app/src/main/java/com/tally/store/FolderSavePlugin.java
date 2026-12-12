@@ -182,7 +182,11 @@ public class FolderSavePlugin extends Plugin {
             Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(parent));
             String[] columns = { DocumentsContract.Document.COLUMN_DISPLAY_NAME };
             try (Cursor cursor = resolver.query(children, columns, null, null, null)) {
-                while (cursor != null && cursor.moveToNext()) {
+                if (cursor == null) {
+                    call.resolve(new JSObject().put("names", names));
+                    return;
+                }
+                while (cursor.moveToNext()) {
                     String name = cursor.getString(0);
                     if (name != null) {
                         names.put(name);

@@ -59,29 +59,25 @@ function remember(saved: AutoSaved) {
 
 /* --------------------------------------------------------------- daily copies */
 
-/** The day of a daily copy name, or null for any other file. */
-export function dayOf(name: string): string | null {
-  const hit = /^tally-auto-(\d{4}-\d{2}-\d{2})\.json$/.exec(name)
-  return hit ? hit[1] : null
-}
+const DAY_FILE = /^tally-auto-(\d{4}-\d{2}-\d{2})\.json$/
 
 /**
  * Every day whose copy is in these file names, newest first. The folder holds the
  * record, so a reinstalled app finds the copies it wrote before. Nothing is cut:
  * the trim has to see a copy that an earlier trim could not delete.
  */
-export function allDays(names: string[]): string[] {
+function allDays(names: string[]): string[] {
   const days = new Set<string>()
   for (const name of names) {
-    const day = dayOf(name)
+    const day = DAY_FILE.exec(name)?.[1]
     if (day) days.add(day)
   }
   return [...days].sort().reverse()
 }
 
-/** The days to offer in Settings: at most the seven newest. */
-export function daysIn(names: string[]): string[] {
-  return allDays(names).slice(0, AUTO_DAYS)
+/** The days to offer in Settings: the newest seven, read from the folder each time. */
+export async function daysOnPhone(): Promise<string[]> {
+  return allDays(await listQuietNames()).slice(0, AUTO_DAYS)
 }
 
 /**
@@ -92,16 +88,17 @@ export function daysIn(names: string[]): string[] {
  */
 async function keepDay(text: string) {
   const day = dayKey()
-  // The folder is the record, so a reinstall keeps the week that is there. The
-  // full list is used, so a copy that would not delete is tried again here.
+  // The folder is the record, so a reinstall keeps the week that is there. Every
+  // day file is read, so a copy that would not delete is tried again here.
   const days = allDays(await listQuietNames())
   if (!days.includes(day)) {
     const saved = await saveQuiet(autoDayName(day), text, 'application/json')
     if (!saved.ok) return
+    // Today is the newest day, so it goes first in the list.
+    days.unshift(day)
   }
   // Every file past the seven newest goes, however long it has been there.
-  const kept = [...new Set([day, ...days])].sort().reverse()
-  for (const gone of kept.slice(AUTO_DAYS)) await removeQuietFile(autoDayName(gone))
+  for (const gone of days.slice(AUTO_DAYS)) await removeQuietFile(autoDayName(gone))
 }
 
 /** Writes the whole shop to the one file, with no picker. Null when it did not land. */

@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 
 import { Button } from '../components/Button'
 import { Field, TextInput } from '../components/Field'
-import { AUTO_BACKUP_NAME, AUTO_DAYS, autoDayName, daysIn, lastAutoSave, manualSaveLanded } from '../lib/auto-backup'
-import { isNativeApp, listQuietNames, readQuietFile, saveTextFile, testFolderSave } from '../lib/save-file'
+import { AUTO_BACKUP_NAME, AUTO_DAYS, autoDayName, daysOnPhone, lastAutoSave, manualSaveLanded } from '../lib/auto-backup'
+import { isNativeApp, readQuietFile, saveTextFile, testFolderSave } from '../lib/save-file'
 import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, salesByMonth, timeLabel, type SalesMonth } from '../lib/format'
 import { readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
 import type { Notify } from '../lib/toast'
@@ -38,8 +38,8 @@ export function SettingsView({ notify }: { notify: Notify }) {
   useEffect(() => {
     if (!isNativeApp()) return
     let live = true
-    void listQuietNames().then((names) => {
-      if (live) setDays(daysIn(names))
+    void daysOnPhone().then((found) => {
+      if (live) setDays(found)
     })
     return () => {
       live = false
