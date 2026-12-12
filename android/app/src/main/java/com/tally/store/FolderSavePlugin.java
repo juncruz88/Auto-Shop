@@ -38,12 +38,12 @@ public class FolderSavePlugin extends Plugin {
             call.reject("The file needs a name and some text.");
             return;
         }
-        String folder = prefs().getString("uri", null);
-        // Only a test build sends this. A failed test save keeps its folder, so
-        // one tap needs one pick.
+        // A test build sends failAt to break one step on purpose. Such a save
+        // keeps its folder, so one tap needs one pick.
         String fail = call.getString("failAt", "");
+        String folder = prefs().getString("uri", null);
         if (folder != null) {
-            if (write(Uri.parse(folder), call)) {
+            if (write(Uri.parse(folder), fail, call)) {
                 call.resolve();
                 return;
             }
@@ -80,7 +80,7 @@ public class FolderSavePlugin extends Plugin {
         } catch (SecurityException ignored) {
             // A picker that does not keep the folder open still takes the file now.
         }
-        if (!write(tree, call)) {
+        if (!write(tree, call.getString("failAt", ""), call)) {
             call.reject("That folder did not take the file.");
             return;
         }
@@ -92,14 +92,13 @@ public class FolderSavePlugin extends Plugin {
      * Writes the call's file into the folder. The text lands in a ".part" file
      * first, and the old copy keeps its name until that file is complete and its
      * size has been read back, so a save that fails loses nothing.
+     *
+     * @param fail empty on a normal save; a test build's break step otherwise
      */
-    private boolean write(Uri tree, PluginCall call) {
+    private boolean write(Uri tree, String fail, PluginCall call) {
         ContentResolver resolver = getContext().getContentResolver();
         String name = call.getString("name");
-        // Only a test build sends this. "write" leaves the file empty and
-        // "rename" removes it, so the swap has no file to move.
-        String fail = call.getString("failAt", "");
-        byte[] bytes = "write".equals(fail) ? new byte[0] : call.getString("data").getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = call.getString("data").getBytes(StandardCharsets.UTF_8);
         try {
             Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
             clear(resolver, tree, parent, name);
@@ -115,7 +114,8 @@ public class FolderSavePlugin extends Plugin {
                 drop(resolver, fresh);
                 return false;
             }
-            if ("rename".equals(fail)) {
+            if ("swap".equals(fail)) {
+                // With no new file to move, the swap has to put the old one back.
                 drop(resolver, fresh);
             }
             return swap(resolver, tree, parent, fresh, name);

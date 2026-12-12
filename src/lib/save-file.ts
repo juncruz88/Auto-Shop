@@ -12,8 +12,8 @@ import { downloadFile } from './download'
  */
 export type SavedFile = { ok: true; where: string | null } | { ok: false; error: string }
 
-/** Only a test build sends this, to force one step of the save to fail. */
-type FailAt = 'write' | 'rename'
+/** Only a test build sends this. "empty" writes no text; "swap" has no new file to move. */
+type FailAt = 'empty' | 'swap'
 
 type FolderSave = {
   save(options: { name: string; data: string; type: string; failAt?: FailAt }): Promise<void>
@@ -51,9 +51,9 @@ async function saveNative(name: string, contents: string, type: string): Promise
   return folderSave(name, contents, type)
 }
 
-/** Test build only: saves tally-test.json into the picked folder, with one step forced to fail. */
-export const testFolderSave = (failAt?: FailAt) => folderSave('tally-test.json', '{"test":1}', 'application/json', failAt)
-
+/** Test build only: saves tally-test.json into the picked folder, with one step broken. */
+export const testFolderSave = (failAt?: FailAt) =>
+  folderSave('tally-test.json', failAt === 'empty' ? '' : '{"test":1}', 'application/json', failAt)
 
 export async function saveTextFile(name: string, contents: string, type: string): Promise<SavedFile> {
   if (isNativeApp()) return saveNative(name, contents, type)

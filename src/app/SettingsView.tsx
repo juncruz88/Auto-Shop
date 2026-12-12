@@ -59,7 +59,7 @@ export function SettingsView({ notify }: { notify: Notify }) {
    * Test build only. Saves tally-test.json twice into the picked folder: once to
    * make the old file, then once with a step forced to fail.
    */
-  const runSaveTest = async (failAt: 'write' | 'rename') => {
+  const runSaveTest = async (failAt: 'empty' | 'swap') => {
     const seed = await testFolderSave()
     if (!seed.ok) {
       notify(`Not saved. ${seed.error}`, undefined, 'error')
@@ -299,14 +299,14 @@ export function SettingsView({ notify }: { notify: Notify }) {
               <div className="mt-3 rounded-[12px] bg-shell px-3 py-3">
                 <p className="text-[12px] font-semibold">Test build: the picked-folder save</p>
                 <p className="mt-0.5 text-[11.5px] leading-snug text-muted">
-                  Each button writes tally-test.json twice into the folder you picked. The second save fails on purpose. Check the
-                  folder, then tap the other button.
+                  Each button writes tally-test.json twice into the folder you picked, and keeps the folder, so you pick it once. The
+                  second save fails on purpose. Check the folder, then tap the other button.
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <Button size="sm" variant="secondary" onClick={() => runSaveTest('rename')}>
-                    Test a refused rename
+                  <Button size="sm" variant="secondary" onClick={() => runSaveTest('swap')}>
+                    Test a failed swap
                   </Button>
-                  <Button size="sm" variant="secondary" onClick={() => runSaveTest('write')}>
+                  <Button size="sm" variant="secondary" onClick={() => runSaveTest('empty')}>
                     Test an empty write
                   </Button>
                 </div>
