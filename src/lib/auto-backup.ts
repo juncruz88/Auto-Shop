@@ -43,17 +43,21 @@ export async function autoSave(state: StoreState): Promise<boolean> {
 
 /**
  * Saves the shop by itself: when the app opens, within a minute of a change,
- * but never twice inside ten minutes. Hiding the app or closing it saves at
- * once, so the last sales are not missed. A failed save waits ten minutes
- * before it tries again, so a blocked folder is not asked on every minute.
+ * right after each sale, and when the app is hidden or closed. Other changes
+ * wait ten minutes between saves. A failed save waits ten minutes before the
+ * minute timer tries again, so a blocked folder is not asked on every minute.
  */
 export function useAutoBackup(state: StoreState) {
   const latest = useRef(state)
   latest.current = state
   // The shop already on the phone, so a second save waits for a real change.
   const written = useRef<string | null>(null)
+  // The newest sale already saved, so a new one is written at once.
+  const savedSale = useRef(state.sales[0]?.id ?? null)
   const retryAt = useRef(0)
   const busy = useRef(false)
+  // Lets a new sale ask for a save without waiting for the minute timer.
+  const kick = useRef<(force?: boolean) => void>(() => {})
 
   useEffect(() => {
     if (!isNativeApp()) return
@@ -61,7 +65,7 @@ export function useAutoBackup(state: StoreState) {
     let removeApp: (() => void) | undefined
 
     const tick = async (force = false) => {
-      if (stopped || busy.current || Date.now() < retryAt.current) return
+      if (stopped || busy.current) return
       const now = latest.current
       // A fresh or reset app starts with sample data only. Saving it would
       // overwrite the real backup this feature exists for.
@@ -70,14 +74,22 @@ export function useAutoBackup(state: StoreState) {
       // The backup carries a time stamp, so the shop alone tells whether it moved.
       const shop = JSON.stringify(now)
       if (shop === written.current) return
+      // A new sale goes to the file at once, so a close cannot lose it.
+      const newest = now.sales[0]?.id ?? null
+      if (newest !== null && newest !== savedSale.current) force = true
+      if (!force && Date.now() < retryAt.current) return
       const last = lastAutoSave()
       if (!force && last && Date.now() - last.at < AUTO_EVERY) return
       busy.current = true
       const ok = await autoSave(now)
       busy.current = false
       if (stopped) return
-      if (ok) written.current = shop
-      else retryAt.current = Date.now() + AUTO_EVERY
+      if (ok) {
+        written.current = shop
+        savedSale.current = newest
+      } else {
+        retryAt.current = Date.now() + AUTO_EVERY
+      }
     }
 
     const hidden = () => {
@@ -101,12 +113,21 @@ export function useAutoBackup(state: StoreState) {
       .catch(() => {
         // A phone without this plugin falls back to the page events above.
       })
+    kick.current = (force) => void tick(force)
     return () => {
       stopped = true
+      kick.current = () => {}
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', hidden)
       window.removeEventListener('pagehide', closed)
       removeApp?.()
     }
   }, [])
+
+  // A sale is written at once, so a close right after it cannot lose it.
+  useEffect(() => {
+    const newest = state.sales[0]?.id ?? null
+    if (newest === null || newest === savedSale.current) return
+    kick.current(true)
+  }, [state.sales])
 }
