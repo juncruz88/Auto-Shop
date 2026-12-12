@@ -361,7 +361,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.21</p>
+        <p class="muted" id="appVersion">Version 1.22</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -1406,11 +1406,13 @@ main{padding:12px 14px 96px}
     var pays = credits.filter(function (e) { return e.type === "paid" && e.ts >= from; });
 
     var total = list.reduce(function (a, s) { return a + s.total; }, 0);
+    var collected = pays.reduce(function (a, e) { return a + e.amount; }, 0);
     var items = list.reduce(function (a, s) { return a + s.qty; }, 0);
     var avg = list.length ? Math.round(total / list.length) : 0;
 
     el("reportCards").innerHTML =
       stat("Sales", money(total)) +
+      stat("Utang paid", money(collected)) +
       stat("Transactions", String(list.length + pays.length)) +
       stat("Items sold", String(items)) +
       stat("Avg. sale", money(avg));
