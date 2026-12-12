@@ -360,7 +360,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.19</p>
+        <p class="muted" id="appVersion">Version 1.20</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -793,24 +793,41 @@ main{padding:12px 14px 96px}
         "<small>Balance " + money(Math.max(0, bal)) + "</small></span></li>";
     }).reverse().join("");
 
+    var left = Math.max(0, c.balance);
     openSheet(c.name,
-      '<div class="due"><span>Utang balance</span><strong>' + money(Math.max(0, c.balance)) + "</strong></div>" +
+      '<div class="due"><span>Utang balance</span><strong>' + money(left) + "</strong></div>" +
       '<ul class="ledger">' + items + "</ul>" +
-      '<button class="btn primary big" id="paidBtn" style="width:100%;margin-top:12px"' +
-        (c.balance > 0 ? "" : " disabled") + ">Mark as paid</button>");
+      '<label class="field" style="margin-top:12px"><span>Amount paid now</span>' +
+        '<div class="cash-in"><span>\u20B1</span>' +
+          '<input id="payIn" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" aria-label="Amount paid now">' +
+        "</div></label>" +
+      '<button class="btn primary big" id="payBtn" style="width:100%;margin-top:8px" disabled>Record payment</button>' +
+      '<button class="btn ghost" id="paidBtn" style="width:100%;margin-top:8px"' +
+        (left > 0 ? "" : " disabled") + ">Mark whole balance as paid</button>");
 
-    el("paidBtn").addEventListener("click", function () { markPaid(key); });
+    var payIn = el("payIn");
+    payIn.addEventListener("input", function () { el("payBtn").disabled = !(toCents(payIn.value) > 0); });
+    el("payBtn").addEventListener("click", function () { payUtang(key, toCents(payIn.value)); });
+    el("paidBtn").addEventListener("click", function () { payUtang(key, 0); });
   }
 
-  function markPaid(key) {
+  // A payment for part of the utang, or for all of it when no amount is given.
+  function payUtang(key, cents) {
     var c = creditBalances()[key];
-    if (!c || c.balance <= 0) { toast("No utang to mark paid"); return; }
-    if (!confirm("Mark " + money(c.balance) + " from " + c.name + " as paid?\n\nThis clears the balance.")) return;
-    credits.push({ ts: Date.now(), type: "paid", name: c.name, key: key, amount: c.balance });
+    if (!c || c.balance <= 0) { toast("No utang to pay"); return; }
+    var want = Math.round(Number(cents) || 0);
+    var amount = want > 0 ? Math.min(want, c.balance) : c.balance;
+    if (!confirm("Record " + money(amount) + " from " + c.name + "?\n\nBalance after: " + money(c.balance - amount))) return;
+    credits.push({ ts: Date.now(), type: "paid", name: c.name, key: key, amount: amount });
     persistCredits();
-    closeSheet();
     renderUtang();
-    saveToast("Paid \u00B7 " + money(c.balance) + " cleared");
+    if (amount < c.balance) {
+      openUtangSheet(key);
+      saveToast("Paid " + money(amount) + " \u00B7 " + money(c.balance - amount) + " left");
+    } else {
+      closeSheet();
+      saveToast("Paid \u00B7 " + money(amount) + " cleared");
+    }
   }
 
   // Takes the utang off a sale that is voided. A payment for it is cut back, not lost.
