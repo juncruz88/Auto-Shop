@@ -2,7 +2,7 @@ import { App } from '@capacitor/app'
 import { useEffect, useRef } from 'react'
 
 import { isNativeApp, listQuietNames, PICKED_FOLDER, removeQuietFile, saveQuiet, type SavedFile } from './save-file'
-import { writeBackup } from './storage'
+import { writeBackup, writeDayCopy } from './storage'
 import type { StoreState } from './types'
 
 /** One file, overwritten each time, so the newest shop is easy to find and restore. */
@@ -86,13 +86,15 @@ export async function daysOnPhone(): Promise<string[]> {
  * still leaves the copies from the days before it. A failure here never costs
  * the newest file.
  */
-async function keepDay(text: string) {
+async function keepDay(state: StoreState) {
   const day = dayKey()
   // The folder is the record, so a reinstall keeps the week that is there. Every
   // day file is read, so a copy that would not delete is tried again here.
   const days = allDays(await listQuietNames())
   if (!days.includes(day)) {
-    const saved = await saveQuiet(autoDayName(day), text, 'application/json')
+    // A day copy holds the last month of sales, not every sale, so seven
+    // copies stay small. It is written once a day.
+    const saved = await saveQuiet(autoDayName(day), writeDayCopy(state), 'application/json')
     if (!saved.ok) return
     // Today is the newest day, so it goes first in the list.
     days.unshift(day)
@@ -108,7 +110,7 @@ export async function autoSave(state: StoreState): Promise<AutoSaved | null> {
   if (!saved.ok) return null
   const stamp: AutoSaved = { at: Date.now(), where: saved.where }
   remember(stamp)
-  await keepDay(text)
+  await keepDay(state)
   return stamp
 }
 

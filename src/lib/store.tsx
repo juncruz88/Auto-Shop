@@ -4,7 +4,7 @@ import { cleanCode, MAX_ITEMS, money, monthOf, round2 } from './format'
 import { createSaver, loadState, uid } from './storage'
 import type { ActionResult, CartLine, Item, ItemInput, Sale, Settings, StoreState } from './types'
 
-export { readBackup, readSalesArchive, writeBackup, writeSalesArchive, type Backup } from './storage'
+export { mergeSaleLists, readBackup, readSalesArchive, writeBackup, writeSalesArchive, type Backup } from './storage'
 
 export type Actions = {
   addItem: (input: ItemInput) => ActionResult<Item>

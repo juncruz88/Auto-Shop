@@ -171,7 +171,7 @@ function groupSales(sales: Sale[]) {
 }
 
 /** One sale listed twice, e.g. a legacy shop file and its month file, comes back once. */
-function mergeSaleLists(...groups: Sale[][]): Sale[] {
+export function mergeSaleLists(...groups: Sale[][]): Sale[] {
   const seen = new Set<string>()
   const out: Sale[] = []
   for (const group of groups) {
@@ -361,10 +361,34 @@ export function createSaver(store: ReadWriteStore | null = deviceStore()): Saver
 /* ----------------------------------------------------------------- backups */
 
 /** A downloaded file holding everything the shop has. */
-export type Backup = { state: StoreState; exportedAt: number | null }
+export type Backup = {
+  state: StoreState
+  exportedAt: number | null
+  /** True for a daily copy, which keeps the last month of sales only. */
+  dayCopy: boolean
+}
 
 export function writeBackup(state: StoreState): string {
   return JSON.stringify({ exportedAt: new Date().toISOString(), ...state, settingsVersion: CURRENT_SETTINGS_VERSION })
+}
+
+/** A daily copy keeps the last month of sales, so seven copies stay small. */
+export const DAY_COPY_SALES_DAYS = 31
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * The smaller file behind the one-file backup: the whole catalogue and the last
+ * month of sales. The mark tells a restore to keep the older sales on the phone.
+ */
+export function writeDayCopy(state: StoreState): string {
+  const since = Date.now() - DAY_COPY_SALES_DAYS * DAY_MS
+  return JSON.stringify({
+    exportedAt: new Date().toISOString(),
+    dayCopy: true,
+    ...state,
+    sales: state.sales.filter((sale) => sale.at >= since),
+    settingsVersion: CURRENT_SETTINGS_VERSION,
+  })
 }
 
 /** Anything that is not a backup comes back as one plain error. */
@@ -382,7 +406,10 @@ export function readBackup(text: string): ActionResult<Backup> {
   // A backup is already at today's defaults, so no older migration may run over it later.
   state.settingsVersion = CURRENT_SETTINGS_VERSION
   const exportedAt = Date.parse(String(raw.exportedAt ?? ''))
-  return { ok: true, value: { state, exportedAt: Number.isFinite(exportedAt) ? exportedAt : null } }
+  return {
+    ok: true,
+    value: { state, exportedAt: Number.isFinite(exportedAt) ? exportedAt : null, dayCopy: raw.dayCopy === true },
+  }
 }
 
 /** One month of sales on its own, so it can leave the phone and come back. */

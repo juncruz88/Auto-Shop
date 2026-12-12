@@ -6,7 +6,7 @@ import { Field, TextInput } from '../components/Field'
 import { AUTO_BACKUP_NAME, AUTO_DAYS, autoDayName, daysOnPhone, lastAutoSave, manualSaveLanded } from '../lib/auto-backup'
 import { isNativeApp, readQuietFile, saveTextFile, testFolderSave } from '../lib/save-file'
 import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, salesByMonth, timeLabel, type SalesMonth } from '../lib/format'
-import { readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
+import { mergeSaleLists, readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
 import type { Notify } from '../lib/toast'
 import { PageHeading } from './SellView'
 
@@ -131,10 +131,11 @@ export function SettingsView({ notify }: { notify: Notify }) {
 
   const applyBackup = () => {
     if (!pending) return
-    actions.replaceAll(pending.state)
-    notify(
-      `Backup restored — ${pending.state.items.length.toLocaleString()} items and ${pending.state.sales.length.toLocaleString()} sales`,
-    )
+    // A day copy holds one month of sales. The older sales on this phone stay,
+    // so restoring a day never takes a sale away.
+    const sales = pending.dayCopy ? mergeSaleLists(state.sales, pending.state.sales) : pending.state.sales
+    actions.replaceAll({ ...pending.state, sales })
+    notify(`Backup restored — ${pending.state.items.length.toLocaleString()} items and ${sales.length.toLocaleString()} sales`)
     setPending(null)
   }
 
@@ -358,8 +359,9 @@ export function SettingsView({ notify }: { notify: Notify }) {
             {days.length > 0 && (
               <div className="mt-2">
                 <p className="text-[11.5px] leading-snug text-muted">
-                  Tally also keeps one copy from each of the last {AUTO_DAYS} days, taken at the first save of that day. Tap a day to
-                  restore that copy. The list comes from the folder, so it shows up again after a reinstall.
+                  Tally also keeps one copy from each of the last {AUTO_DAYS} days, taken at the first save of that day. Each copy
+                  holds your items and the last month of sales. Tap a day to restore that copy. The list comes from the folder, so it
+                  shows up again after a reinstall.
                 </p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {days.map((day) => (
@@ -403,6 +405,7 @@ export function SettingsView({ notify }: { notify: Notify }) {
                   {pending.state.sales.length.toLocaleString()} sales
                   {pending.exportedAt ? ` from ${dateLabel(pending.exportedAt)}` : ''}. Your current items, sales, store name and
                   currency will be replaced.
+                  {pending.dayCopy ? ' A day copy holds the last month of sales only, so your older sales stay on this phone.' : ''}
                 </p>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button size="sm" variant="danger" onClick={applyBackup}>

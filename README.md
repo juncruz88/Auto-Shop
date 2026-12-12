@@ -36,14 +36,19 @@ reset phone needs no folder hunt. It shows the same confirmation as a picked
 file and replaces nothing until you confirm. Tally also keeps one copy from
 each of the last seven days (`tally-auto-2026-12-12.json`), written at the
 first save of that day, and the Settings page lists them so an older day can be
-restored the same way. The list is read from the folder by date name, not from
+restored the same way. A day copy holds every item and setting, but only the
+last 31 days of sales, so it stays small however long the shop trades. A
+restore from a day copy keeps the sales already on the phone, so an older month
+is never taken away. The list is read from the folder by date name, not from
 the app's memory, so the copies are still there after a reinstall. A bad state
 on one day cannot erase the days before it. The trim reads every day file in
 the folder, so a copy the phone refused to delete is tried again at the next
-save, however old it is. Space: a 2,000 item shop with no
-sales is 0.4 MB a copy, so 3 MB for seven; a year of 20 sales a day makes each
-copy 3 MB and the seven 21 MB; an unusually busy year of 60 sales a day makes
-them 8 MB each and 58 MB for the seven.
+save, however old it is. Space, for a 2,000 item shop: a copy is 0.3 MB with
+no sales, 0.4 MB with 20 sales a day and 0.6 MB with 60 sales a day, because
+only the last 31 days of sales go in. That is 2.3 to 4.2 MB for the seven, where
+the one file holds every sale (0.3 MB, 1.4 MB and 3.4 MB in the same three
+cases). Copies written by an older Tally hold every sale, and the next save of
+their day does not rewrite them: they go one by one as the week moves on.
 **Restore from backup** reads it back, shows what the file holds and replaces
 this device's data only after you confirm. Restoring keeps the store name and
 currency from the file, so both phones read the same way.
