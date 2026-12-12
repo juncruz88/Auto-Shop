@@ -187,6 +187,7 @@ main{padding:12px 14px 96px}
 .tx .no{font-variant-numeric:tabular-nums;color:var(--muted);width:44px;flex:none}
 .tx .when{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#374151}
 .tx .amt{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tx li.pay .when,.tx li.pay .amt{color:var(--amber)}
 .ledger{list-style:none;margin:0;padding:0}
 .ledger li{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:12.5px;font-variant-numeric:tabular-nums}
 .ledger li:last-child{border-bottom:0}
@@ -353,14 +354,14 @@ main{padding:12px 14px 96px}
       </div>
 
       <div class="card">
-        <h3>Transactions</h3>
+        <h3>Sales &amp; utang payments</h3>
         <ul class="tx" id="txList"></ul>
         <button class="btn ghost" id="voidLastBtn" style="width:100%;margin-top:10px" hidden>Void last sale</button>
       </div>
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.20</p>
+        <p class="muted" id="appVersion">Version 1.21</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -1402,6 +1403,7 @@ main{padding:12px 14px 96px}
   function renderReports() {
     var from = rangeStart(reportRange);
     var list = sales.filter(function (s) { return s.ts >= from; });
+    var pays = credits.filter(function (e) { return e.type === "paid" && e.ts >= from; });
 
     var total = list.reduce(function (a, s) { return a + s.total; }, 0);
     var items = list.reduce(function (a, s) { return a + s.qty; }, 0);
@@ -1409,13 +1411,13 @@ main{padding:12px 14px 96px}
 
     el("reportCards").innerHTML =
       stat("Sales", money(total)) +
-      stat("Transactions", String(list.length)) +
+      stat("Transactions", String(list.length + pays.length)) +
       stat("Items sold", String(items)) +
       stat("Avg. sale", money(avg));
 
     renderChart();
     renderTop(list);
-    renderTx(list);
+    renderTx(list, pays);
     renderLastBackup();
     loadAutoFiles();
     loadPrivateCopies();
@@ -1468,20 +1470,32 @@ main{padding:12px 14px 96px}
     }).join("");
   }
 
-  function renderTx(list) {
+  // Sales and utang payments in one list, newest first.
+  function renderTx(list, pays) {
     var vb = el("voidLastBtn");
     if (vb) vb.hidden = !sales.length;
-    var rows = list.slice().reverse().slice(0, 40);
+
+    var rows = list.map(function (s) {
+      return { ts: s.ts, html:
+        "<li><span class=\"no\">#" + padNo(s.no) + "</span>" +
+          '<span class="when">' + fmtDateTime(s.ts) + " \u00B7 " + s.qty + " item" + (s.qty === 1 ? "" : "s") +
+            (s.credit ? " \u00B7 utang " + esc(s.credit) : "") + "</span>" +
+          '<span class="amt">' + money(s.total) + "</span></li>" };
+    });
+    (pays || []).forEach(function (e) {
+      rows.push({ ts: e.ts, html:
+        '<li class="pay"><span class="no">\u2014</span>' +
+          '<span class="when">' + fmtDateTime(e.ts) + " \u00B7 utang payment \u00B7 " + esc(e.name) + "</span>" +
+          '<span class="amt">' + money(e.amount) + "</span></li>" });
+    });
+
+    rows.sort(function (a, b) { return a.ts - b.ts; }).reverse();
+    rows = rows.slice(0, 40);
     if (!rows.length) {
       el("txList").innerHTML = '<li class="muted">No transactions in this period.</li>';
       return;
     }
-    el("txList").innerHTML = rows.map(function (s) {
-      return "<li><span class=\"no\">#" + padNo(s.no) + "</span>" +
-        '<span class="when">' + fmtDateTime(s.ts) + " \u00B7 " + s.qty + " item" + (s.qty === 1 ? "" : "s") +
-          (s.credit ? " \u00B7 utang " + esc(s.credit) : "") + "</span>" +
-        '<span class="amt">' + money(s.total) + "</span></li>";
-    }).join("");
+    el("txList").innerHTML = rows.map(function (r) { return r.html; }).join("");
   }
 
   /* ---------------------------------------------------------------- backup */
@@ -1791,20 +1805,38 @@ main{padding:12px 14px 96px}
   }
 
   function exportCsv() {
-    if (!sales.length) { toast("No sales to export yet"); return; }
-    var rows = [["Order", "Date", "Time", "Item", "Barcode", "Qty", "Unit price", "Line total", "Sale total", "Cash received", "Change"]];
+    if (!sales.length && !credits.length) { toast("No sales to export yet"); return; }
+    var rows = [["Order", "Date", "Time", "Item", "Barcode", "Qty", "Unit price", "Line total", "Sale total", "Cash received", "Change", "Type"]];
+    var out = [];
+
     sales.forEach(function (s) {
       var d = new Date(s.ts);
       var date = d.toLocaleDateString("en-CA");
       var time = d.toLocaleTimeString("en-GB", { hour12: false });
       s.items.forEach(function (it) {
-        rows.push([
+        out.push({ ts: s.ts, row: [
           padNo(s.no), date, time, it.name, it.barcode || "",
           it.qty, (it.price / 100).toFixed(2), ((it.price * it.qty) / 100).toFixed(2),
-          (s.total / 100).toFixed(2), (s.received / 100).toFixed(2), (s.change / 100).toFixed(2)
-        ]);
+          (s.total / 100).toFixed(2), (s.received / 100).toFixed(2), (s.change / 100).toFixed(2),
+          "Sale"
+        ] });
       });
     });
+
+    // Each utang payment is money in, so it sits in the cash received column.
+    credits.forEach(function (e) {
+      if (e.type !== "paid") return;
+      var d = new Date(e.ts);
+      out.push({ ts: e.ts, row: [
+        "", d.toLocaleDateString("en-CA"), d.toLocaleTimeString("en-GB", { hour12: false }),
+        "Utang payment \u00B7 " + e.name, "", "", "", (e.amount / 100).toFixed(2), "",
+        (e.amount / 100).toFixed(2), "0.00", "Utang payment"
+      ] });
+    });
+
+    out.sort(function (a, b) { return a.ts - b.ts; });
+    out.forEach(function (x) { rows.push(x.row); });
+
     var csv = rows.map(function (r) { return r.map(csvCell).join(","); }).join("\r\n");
     if (download("tindahan-sales-" + todayStr() + ".csv", "\uFEFF" + csv, "text/csv;charset=utf-8")) {
       toast(inApp() ? "Sales saved to Downloads" : "Sales exported");
