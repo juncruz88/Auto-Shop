@@ -27,7 +27,7 @@ function PeriodTable({
 }) {
   return (
     <div role="group" aria-label={title}>
-      <div className="card-head">
+      <div className="card-head head-stack">
         <h3>{title}</h3>
         <span className="muted">
           {prettyDate(totals.from)} – {prettyDate(totals.to)}
@@ -252,7 +252,7 @@ export default function Payments() {
       </div>
 
       <section className="card">
-        <div className="card-head">
+        <div className="card-head head-stack">
           <h2>Receipts by period</h2>
           <span className="muted">Check these against the bank and GCash records</span>
         </div>

@@ -2077,18 +2077,42 @@ textarea {
     padding-right: 8px;
   }
 
-  /* Four money columns need the room: 4 px padding lets them fit a phone card. */
+  /* Four money columns need the room: the space between them comes from one
+   left padding on each column, so no pair of words touches on a phone. */
   .table.compact th,
   .table.compact td {
-    padding-left: 4px;
-    padding-right: 4px;
+    padding-left: 0;
+    padding-right: 0;
   }
 
-  /* The last money column keeps a little air on its left, or its figures and
-   header word touch the column before them on a narrow phone. */
+  .table.compact th:first-child,
+  .table.compact td:first-child {
+    padding-left: 3px;
+  }
+
+  .table.compact th + th,
+  .table.compact td + td {
+    padding-left: 7px;
+  }
+
+  /* A smaller figure size leaves room for the gap between the four columns. */
+  .table.compact .amount {
+    font-size: 13px;
+  }
+
+  /* The last money column keeps a little more air on its left, or its figures
+   and header word touch the column before them. */
   .table.compact th:last-child,
   .table.compact td:last-child {
     padding-left: 8px;
+  }
+
+  /* A phone card puts its note or date under the title, so the title holds
+   one line and the date holds one line. */
+  .head-stack {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
   }
 
   .card {
@@ -2105,12 +2129,6 @@ textarea {
   .table.compact th {
     font-size: 10.5px;
     letter-spacing: 0.02em;
-  }
-
-  .table.compact th,
-  .table.compact td {
-    padding-left: 2px;
-    padding-right: 2px;
   }
 }
 
