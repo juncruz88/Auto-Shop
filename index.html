@@ -1276,10 +1276,10 @@ function renderSaveInfo(){
         lines.push('It does not update when you change data.');
       }
     }
-    /* the print area is a workbook name, and a save does not move it, so say what it still points at */
+    /* a new sheet name goes into the print area name, but its cells do not move, so say what it still covers */
     const want=cleanSheetName($('#saveSheet')?$('#saveSheet').value:(state.sheetName||state.name));
     const renamed=finalSheetName(fb,want)!==fb.origName;
-    if(fb.print) lines.push(renamed?'The print area still names the old sheet.':'The print area still covers the old cells.');
+    if(fb.print) lines.push('The print area still covers the old cells.');
     /* a new name breaks only the sheet links, not the table name */
     if(renamed&&(fb.crossLinks||fb.crossNames))
       lines.push('A new sheet name breaks the '+(fb.crossLinks&&fb.crossNames?'formulas and names':fb.crossLinks?'formulas':'names')+'.');
@@ -1537,6 +1537,22 @@ function renameSheet(xml,rid,name){
     ? m.replace(/\bname="[^"]*"/,'name="'+xlsxEsc(name)+'"')
     : m.replace('<sheet','<sheet name="'+xlsxEsc(name)+'"'));
 }
+/* a sheet name inside a formula or a name needs quotes unless it is one plain word */
+function nameRef(name){
+  return /^[A-Za-z_][A-Za-z0-9_.]*$/.test(name)?name:"'"+name.replace(/'/g,"''")+"'";
+}
+/* a print area keeps working only if the new sheet name goes into it: Clean!$A$1 or 'Clean 2'!$A$1 */
+function renamePrintArea(xml,at,from,to){
+  const ref=nameRef(to).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return String(xml||'').replace(/<definedName\b([^>]*)>([\s\S]*?)<\/definedName>/g,(all,attrs,body)=>{
+    const name=/name="([^"]*)"/.exec(attrs), local=/localSheetId="(\d+)"/.exec(attrs);
+    if(!name||!local||Number(local[1])!==at||!/^(?:_xlnm\.)?Print_Area$/i.test(name[1])) return all;
+    /* the sheet part of each range takes the new name, and the cells stay as they are */
+    const next=body.replace(/(?:'((?:[^']|'')+)'|([A-Za-z_][A-Za-z0-9_.]*))!/g,
+      (m,q,n)=>(q===undefined?n:q.replace(/''/g,"'"))===from?ref+'!':m);
+    return '<definedName'+attrs+'>'+next+'</definedName>';
+  });
+}
 /* a link target becomes a part name, with ".." resolved against the folder that holds it */
 function partPath(dir,target){
   if(!target||/^[a-z]+:/i.test(target)) return '';
@@ -1593,7 +1609,9 @@ function xlsxKeep(zipRef,fb,headers,body,total,types,wantName,sumAt){
   if(fb.origName!==finalName){
     const rid=sheetRelId(zipRef,fb.path), wb=zipRef.text('xl/workbook.xml');
     if(rid&&wb){
-      const next=renameSheet(wb,rid,finalName);
+      let next=renameSheet(wb,rid,finalName);
+      /* the print area text holds the old sheet name, so it gets the new one; it is numbered like the sheets, as names are */
+      if(fb.print) next=renamePrintArea(next,fb.names.indexOf(fb.origName),fb.origName,finalName);
       if(next!==wb) swap.set('xl/workbook.xml',enc.encode(next));
     }
   }
