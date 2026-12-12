@@ -1416,44 +1416,98 @@ function showCell(v){
   if(/^-?\d+(\.\d+)?$/.test(s)) return Number(s).toLocaleString(undefined,{maximumFractionDigits:2});
   return s.length>18?'“'+s.slice(0,18)+'…”':'“'+s+'”';
 }
-async function verifySaved(blob,sheetName){
-  const {headers,body,total,types,sumAt,srcs}=matrix();
-  const want=[headers.slice(),...body.map(r=>r.map((v,i)=>
-    types[i]&&types[i].kind==='num'?(safeNumber(v)??v):v)),...(total?[total.slice()]:[])];
-  let sheet;
-  try{
-    const book=openXlsx(new Uint8Array(await blob.arrayBuffer()));
-    const i=book.sheetNames.indexOf(cleanSheetName(sheetName));
-    sheet=book.read(i<0?0:i);
-  }catch(e){
-    return 'The file could not be read back. Open it and check it.';
-  }
-  const rows=sheet.rows;
-  if(rows.length!==want.length)
-    return 'The file has '+fmt0(rows.length)+' rows and the preview has '+fmt0(want.length)+'.';
-  /* a wrong total is the worst result, so it comes first */
-  if(total&&sumAt>=0){
-    const got=rows[rows.length-1][sumAt]??'';
-    if(!(got!==''&&Number(got)===total[sumAt]))
-      return 'The saved total is '+showCell(got)+' and the preview shows '+showCell(total[sumAt])+'.';
-  }
-  /* a column keeps its own number format and width only when the source had one */
-  for(let i=0;i<srcs.length;i++){
-    const orig=srcs[i], fb=state.fromBook;
-    const fmt=types[i]&&types[i].kind==='num'&&fb&&fb.fmt?fb.fmt[orig]||0:0;
-    if(fmt&&sheet.fmt[i]!==fmt) return 'The “'+headers[i]+'” column lost its number format.';
-    const w=fb&&fb.width?fb.width[orig]||0:0;
-    if(w>0&&!(Math.abs((sheet.width[i]||0)-w)<0.02)) return 'The “'+headers[i]+'” column lost its width.';
-  }
+/* the preview rows as the preview shows them. `real` turns a number column into real numbers,
+   the way the .xlsx writer does; the .csv writer keeps every value as it shows. */
+function wantRows(m,real){
+  const {headers,body,total,types}=m;
+  return [headers.slice(),...body.map(r=>r.map((v,i)=>
+    real&&types[i]&&types[i].kind==='num'?(safeNumber(v)??v):v)),...(total?[total.slice()]:[])];
+}
+/* a wrong box count or total is worth its own words; both checks start with them */
+function countDiff(rows,want){
+  if(rows.length===want.length) return '';
+  return 'The file has '+fmt0(rows.length)+' rows and the preview has '+fmt0(want.length)+'.';
+}
+/* a wrong total is the worst result, so a saved file is tried for it first */
+function totalDiff(rows,total,sumAt){
+  if(!total||sumAt<0) return '';
+  const got=(rows[rows.length-1]||[])[sumAt]??'';
+  if(got!==''&&Number(got)===total[sumAt]) return '';
+  return 'The saved total is '+showCell(got)+' and the preview shows '+showCell(total[sumAt])+'.';
+}
+/* the first cell that differs, as a short message; the header row gives the column names */
+function rowDiff(want,rows){
+  const top=want[0];
   for(let r=0;r<want.length;r++){
     const got=rows[r]||[];
     for(let c=0;c<want[r].length;c++){
       const w=want[r][c], g=got[c]??'';
-      if(typeof w==='number'?(g===''||Number(g)!==w):String(w??'')!==g)
-        return 'Row '+fmt0(r+1)+' of “'+headers[c]+'” is '+showCell(w)+' but the file shows '+showCell(g)+'.';
+      const same=typeof w==='number'?g!==''&&Number(g)===w:String(w??'')===g;
+      if(!same)
+        return 'Row '+fmt0(r+1)+' of “'+top[c]+'” is '+showCell(w)+' but the file shows '+showCell(g)+'.';
     }
   }
   return '';
+}
+async function verifySaved(blob,sheetName){
+  /* the preview and the workbook facts are read once, before the wait on the file,
+     so a change made during the check cannot mix two states */
+  const m=matrix(), fb=state.fromBook;
+  const {headers,types,srcs}=m;
+  const want=wantRows(m,true);
+  const noRead='The file could not be read back. Open it and check it.';
+  let sheet;
+  try{
+    const book=openXlsx(new Uint8Array(await blob.arrayBuffer()));
+    const i=book.sheetNames.indexOf(cleanSheetName(sheetName));
+    /* the first sheet can belong to another name, so a missing name stops the check */
+    if(i<0) return noRead;
+    sheet=book.read(i);
+  }catch(e){
+    return noRead;
+  }
+  const rows=sheet.rows;
+  const bad=countDiff(rows,want)||totalDiff(rows,m.total,m.sumAt);
+  if(bad) return bad;
+  /* a column keeps its own number format and width only when the source had one */
+  for(let i=0;i<srcs.length;i++){
+    const o=srcs[i];
+    const fmt=types[i]?.kind==='num'&&fb?.fmt?fb.fmt[o]||0:0;
+    if(fmt&&sheet.fmt[i]!==fmt) return 'The “'+headers[i]+'” column lost its number format.';
+    const w=fb?.width?.[o]||0;
+    if(w&&Math.abs((sheet.width[i]||0)-w)>=0.02) return 'The “'+headers[i]+'” column lost its width.';
+  }
+  return rowDiff(want,rows);
+}
+/* a .csv is plain text, so the file is read back at once and no wait is needed */
+function csvRows(text){
+  const s=String(text).replace(/^\uFEFF/,'');
+  const rows=[];let row=[],cell='',q=false;
+  for(let i=0;i<s.length;i++){
+    const ch=s[i];
+    if(q){
+      if(ch!=='"'){cell+=ch;continue;}
+      if(s[i+1]==='"'){cell+='"';i++;} else q=false;
+    }
+    else if(ch==='"') q=true;
+    else if(ch===','){row.push(cell);cell='';}
+    else if(ch==='\n'){row.push(cell);rows.push(row);row=[];cell='';}
+    else if(ch!=='\r') cell+=ch;
+  }
+  if(cell!==''||row.length){row.push(cell);rows.push(row);}
+  return rows;
+}
+/* the .csv is compared with the preview; a wrong number or total is named, with what to check */
+function verifyCsv(text){
+  const m=matrix();
+  const want=wantRows(m,false);
+  const rows=csvRows(text);
+  const count=countDiff(rows,want);
+  if(count) return count+' Check the file before you use it.';
+  const total=totalDiff(rows,m.total,m.sumAt);
+  if(total) return total+' Check the total before you use the file.';
+  const bad=rowDiff(want,rows);
+  return bad?bad+' Check that row before you use the file.':'';
 }
 
 /* real .xlsx: zip with stored entries, inline strings, bold header and total */
@@ -2162,7 +2216,14 @@ $('#xlsxBtn').onclick=async()=>{
 $('#csvBtn').onclick=()=>{
   const name=cleanFileName($('#saveName').value);
   state.name=name;
-  download(new Blob([csvText()],{type:'text/csv;charset=utf-8'}),name+'.csv');
+  const text=csvText();
+  download(new Blob([text],{type:'text/csv;charset=utf-8'}),name+'.csv');
+  const st=$('#saveStatus');
+  st.classList.remove('err');
+  /* the text we wrote is read back, so a wrong number or total is named here */
+  const bad=verifyCsv(text);
+  if(bad){ st.textContent+=' · '+bad; st.classList.add('err'); }
+  else st.textContent+=' · it matches the preview';
 };
 
 /* ---------- chosen rows: drop or keep ---------- */
