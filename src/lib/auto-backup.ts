@@ -33,25 +33,27 @@ function remember(saved: AutoSaved) {
   }
 }
 
-/** Writes the whole shop to the one file, with no picker. True when it landed. */
-export async function autoSave(state: StoreState): Promise<boolean> {
+/** Writes the whole shop to the one file, with no picker. Null when it did not land. */
+export async function autoSave(state: StoreState): Promise<AutoSaved | null> {
   const saved = await saveQuiet(AUTO_BACKUP_NAME, writeBackup(state), 'application/json')
-  if (!saved.ok) return false
-  remember({ at: Date.now(), where: saved.where })
-  return true
+  if (!saved.ok) return null
+  const stamp: AutoSaved = { at: Date.now(), where: saved.where }
+  remember(stamp)
+  return stamp
 }
 
 /**
  * Saves the shop by itself: when the app opens, within a minute of a change,
- * right after each sale, and when the app is hidden or closed. Other changes
+ * right after each sale, and when the app leaves the screen. Other changes
  * wait ten minutes between saves. A failed save waits ten minutes before the
- * minute timer tries again, so a blocked folder is not asked on every minute.
+ * minute timer tries again, so a blocked folder is not asked every minute.
  */
 export function useAutoBackup(state: StoreState) {
   const latest = useRef(state)
   latest.current = state
-  // The shop already on the phone, so a second save waits for a real change.
-  const written = useRef<string | null>(null)
+  // The state already on the phone. Every change makes a new object, so this
+  // test costs nothing, however many items the shop holds.
+  const written = useRef<StoreState | null>(null)
   // The newest sale already saved, so a new one is written at once.
   const savedSale = useRef(state.sales[0]?.id ?? null)
   const retryAt = useRef(0)
@@ -71,9 +73,7 @@ export function useAutoBackup(state: StoreState) {
       // overwrite the real backup this feature exists for.
       const real = now.items.some((item) => !item.demo) || now.sales.some((sale) => !sale.demo)
       if (!real) return
-      // The backup carries a time stamp, so the shop alone tells whether it moved.
-      const shop = JSON.stringify(now)
-      if (shop === written.current) return
+      if (now === written.current) return
       // A new sale goes to the file at once, so a close cannot lose it.
       const newest = now.sales[0]?.id ?? null
       if (newest !== null && newest !== savedSale.current) force = true
@@ -81,11 +81,10 @@ export function useAutoBackup(state: StoreState) {
       const last = lastAutoSave()
       if (!force && last && Date.now() - last.at < AUTO_EVERY) return
       busy.current = true
-      const ok = await autoSave(now)
+      const seen = await autoSave(now)
       busy.current = false
-      if (stopped) return
-      if (ok) {
-        written.current = shop
+      if (seen) {
+        written.current = now
         savedSale.current = newest
       } else {
         retryAt.current = Date.now() + AUTO_EVERY
@@ -95,12 +94,10 @@ export function useAutoBackup(state: StoreState) {
     const hidden = () => {
       if (document.visibilityState === 'hidden') void tick(true)
     }
-    const closed = () => void tick(true)
 
     void tick()
     const timer = window.setInterval(() => void tick(), 60_000)
     document.addEventListener('visibilitychange', hidden)
-    window.addEventListener('pagehide', closed)
     // The phone's own "left the screen" event. Android sends it when the app
     // pauses, so Home and a close from the recent list both save.
     void App.addListener('appStateChange', ({ isActive }) => {
@@ -111,7 +108,7 @@ export function useAutoBackup(state: StoreState) {
         else removeApp = () => void handle.remove()
       })
       .catch(() => {
-        // A phone without this plugin falls back to the page events above.
+        // A phone without this plugin still saves through the page event.
       })
     kick.current = (force) => void tick(force)
     return () => {
@@ -119,7 +116,6 @@ export function useAutoBackup(state: StoreState) {
       kick.current = () => {}
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', hidden)
-      window.removeEventListener('pagehide', closed)
       removeApp?.()
     }
   }, [])
