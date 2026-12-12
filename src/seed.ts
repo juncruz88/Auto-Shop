@@ -216,8 +216,8 @@ export function seedState(): AppState {
       TAX_RATE,
     ).total;
 
-  // The customer paid #1039 by GCash with ₱40 too much, so the shop paid it back.
-  const overpaid = 40;
+  // The customer paid #1039 by GCash with ₱1,200 too much, so the shop paid it back.
+  const overpaid = 1200;
   const refund: CreditMove = {
     id: 'move-1',
     fromJobId: 'job-1039',
