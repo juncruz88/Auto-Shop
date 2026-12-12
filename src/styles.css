@@ -2084,6 +2084,13 @@ textarea {
     padding-right: 4px;
   }
 
+  /* The last money column keeps a little air on its left, or its figures and
+   header word touch the column before them on a narrow phone. */
+  .table.compact th:last-child,
+  .table.compact td:last-child {
+    padding-left: 8px;
+  }
+
   .card {
     padding: 16px;
   }
