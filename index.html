@@ -436,29 +436,13 @@ function sheetColumns(xml,styles,dateStyles){
     if(!(w>0)||/^(1|true)$/i.test(c.getAttribute('hidden')||'')) continue;
     for(let i=min;i<=max&&i<=200;i++) if(i>0) out.width[i-1]=w;
   }
-  const sdoc=new DOMParser().parseFromString(styles||'','application/xml');
-  const xfs=sdoc.getElementsByTagName('cellXfs')[0];
-  const fmtOf=[];
-  if(xfs) for(const xf of xfs.getElementsByTagName('xf')) fmtOf.push(+xf.getAttribute('numFmtId')||0);
-  /* one vote per cell, and the format used most in a column wins; a header cell usually holds none */
-  const votes=[];
-  for(const row of doc.getElementsByTagName('row')){
-    for(const c of row.children){
-      if(c.nodeName!=='c') continue;
-      const st=+c.getAttribute('s')||0;
-      /* a date column keeps the app's own date format, so its format is no help here */
-      if((dateStyles||[])[st]) continue;
-      const id=fmtOf[st]||0;
-      if(!id||id===49) continue;
-      const i=colNumber(c.getAttribute('r'));
-      const m=votes[i]||(votes[i]=new Map());
-      m.set(id,(m.get(id)||0)+1);
-    }
-  }
-  for(let i=0;i<votes.length;i++){
-    let best=0,n=0;
-    if(votes[i]) for(const [id,k] of votes[i]) if(k>n){best=id;n=k;}
-    if(best) out.fmt[i]=best;
+  const xfs=new DOMParser().parseFromString(styles||'','application/xml').getElementsByTagName('cellXfs')[0];
+  const fmtOf=xfs?[...xfs.getElementsByTagName('xf')].map(x=>+x.getAttribute('numFmtId')||0):[];
+  /* the first cell of a column with a format names it: a header cell holds none, and a date is read as a date */
+  for(const c of doc.getElementsByTagName('c')){
+    const st=+c.getAttribute('s')||0, id=fmtOf[st]||0, i=colNumber(c.getAttribute('r')||'');
+    if(out.fmt[i]||!id||id===49||(dateStyles||[])[st]) continue;
+    out.fmt[i]=id;
   }
   return out;
 }
@@ -1299,7 +1283,12 @@ function renderSaveInfo(){
       :others>1?'The other '+others+' sheets are copied unchanged.'
       :'This file has one sheet.');
     lines.push('The cleaned sheet keeps its place.');
-    lines.push('Columns keep their width and number format.');
+    /* claim a kept width or format only when the source has one for a column that is written */
+    const keptCols=visible().map(c=>c.orig);
+    const hasW=keptCols.some(o=>fb.width&&fb.width[o]>0);
+    const hasF=keptCols.some(o=>fb.fmt&&fb.fmt[o]&&kindAt(o)==='num');
+    if(hasW||hasF) lines.push(hasW&&hasF?'Columns keep their width and number format.'
+      :hasW?'Columns keep their width.':'Number columns keep their format.');
     const want=cleanSheetName($('#saveSheet').value);
     const finalName=finalSheetName(fb,want), renamed=finalName!==fb.origName;
     /* the name sits on its own line: a long name would break in two at phone width */
@@ -1680,13 +1669,12 @@ function finalSheetName(fb,wantName){
 /* copy every part of the source file and swap only the sheet that was cleaned */
 function xlsxKeep(zipRef,fb,headers,body,total,types,wantName,sumAt,srcs){
   const enc=new TextEncoder();
-  /* the source width and number format of each written column; a column with neither keeps the app's own */
-  const width=(srcs||[]).map(o=>fb.width&&fb.width[o]);
-  const fmt=(srcs||[]).map((o,i)=>types[i]&&types[i].kind==='num'&&fb.fmt?fb.fmt[o]||0:0);
-  const src={width,fmt};
+  /* the source width and number format of each written column; nothing means the app's own */
+  const src={width:(srcs||[]).map(o=>fb.width&&fb.width[o]),
+    fmt:(srcs||[]).map((o,i)=>types[i]&&types[i].kind==='num'?(fb.fmt&&fb.fmt[o])||0:0)};
   let styles=null;
   try{
-    styles=addStyles(zipRef.text('xl/styles.xml'),[...new Set(fmt.filter(Boolean))]);
+    styles=addStyles(zipRef.text('xl/styles.xml'),[...new Set(src.fmt.filter(Boolean))]);
   }catch(err){
     styles=null;
   }
