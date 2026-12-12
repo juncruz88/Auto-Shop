@@ -1238,8 +1238,7 @@ function renderSaveInfo(){
       :others>1?'The other '+others+' sheets are copied unchanged.'
       :'This file has one sheet.');
     lines.push('The cleaned sheet keeps its place.');
-    /* the name in the box, after a clash with another sheet, is the name the saved file gets */
-    const want=cleanSheetName($('#saveSheet')?$('#saveSheet').value:(state.sheetName||state.name));
+    const want=cleanSheetName($('#saveSheet').value);
     const finalName=finalSheetName(fb,want), renamed=finalName!==fb.origName;
     if(renamed) lines.push('The cleaned sheet is named “'+finalName+'”.');
     /* the kept table's total row may still hold a formula, so the line only covers the other formulas */
