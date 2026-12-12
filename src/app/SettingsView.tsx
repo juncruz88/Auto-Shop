@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 
 import { Button } from '../components/Button'
 import { Field, TextInput } from '../components/Field'
-import { AUTO_BACKUP_NAME, AUTO_DAYS, autoDayName, keptDays, lastAutoSave, manualSaveLanded } from '../lib/auto-backup'
-import { isNativeApp, readQuietFile, saveTextFile, testFolderSave } from '../lib/save-file'
+import { AUTO_BACKUP_NAME, AUTO_DAYS, autoDayName, daysIn, lastAutoSave, manualSaveLanded } from '../lib/auto-backup'
+import { isNativeApp, listQuietNames, readQuietFile, saveTextFile, testFolderSave } from '../lib/save-file'
 import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, salesByMonth, timeLabel, type SalesMonth } from '../lib/format'
 import { readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
 import type { Notify } from '../lib/toast'
@@ -22,17 +22,29 @@ export function SettingsView({ notify }: { notify: Notify }) {
   const [saving, setSaving] = useState<string | null>(null)
   const [savingBackup, setSavingBackup] = useState(false)
   const [readingAuto, setReadingAuto] = useState(false)
+  // One copy per day, newest first: read from the folder each time this page opens.
+  const [days, setDays] = useState<string[]>([])
   const restoreInput = useRef<HTMLInputElement>(null)
   const salesInput = useRef<HTMLInputElement>(null)
   const months = useMemo(() => salesByMonth(state.sales), [state.sales])
   // Undefined in a browser, where there is no automatic phone backup.
   const auto = isNativeApp() ? lastAutoSave() : undefined
-  // One copy per day, newest first. Only the phone writes these.
-  const days = isNativeApp() ? keptDays() : []
 
   useEffect(() => {
     setName(state.settings.storeName)
   }, [state.settings.storeName])
+
+  // The folder is the record, so the days show up again after a reinstall.
+  useEffect(() => {
+    if (!isNativeApp()) return
+    let live = true
+    void listQuietNames().then((names) => {
+      if (live) setDays(daysIn(names))
+    })
+    return () => {
+      live = false
+    }
+  }, [])
 
   // The flag comes first, so a normal build drops this block and its buttons.
   const testBuild = __TALLY_TEST__ && isNativeApp()
@@ -347,7 +359,7 @@ export function SettingsView({ notify }: { notify: Notify }) {
               <div className="mt-2">
                 <p className="text-[11.5px] leading-snug text-muted">
                   Tally also keeps one copy from each of the last {AUTO_DAYS} days, taken at the first save of that day. Tap a day to
-                  restore that copy.
+                  restore that copy. The list comes from the folder, so it shows up again after a reinstall.
                 </p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {days.map((day) => (

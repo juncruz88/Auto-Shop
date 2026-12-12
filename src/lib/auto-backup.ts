@@ -1,7 +1,7 @@
 import { App } from '@capacitor/app'
 import { useEffect, useRef } from 'react'
 
-import { isNativeApp, PICKED_FOLDER, removeQuietFile, saveQuiet, type SavedFile } from './save-file'
+import { isNativeApp, listQuietNames, PICKED_FOLDER, removeQuietFile, saveQuiet, type SavedFile } from './save-file'
 import { writeBackup } from './storage'
 import type { StoreState } from './types'
 
@@ -12,7 +12,6 @@ export const AUTO_EVERY = 10 * 60 * 1000
 /** One daily copy is kept for each of this many days, so a bad state cannot erase a week. */
 export const AUTO_DAYS = 7
 const KEY = 'tally:auto-backup'
-const DAYS_KEY = 'tally:auto-days'
 
 /** Set while the hook is mounted, so a manual backup can wake it up. */
 let wake: (() => void) | null = null
@@ -60,23 +59,23 @@ function remember(saved: AutoSaved) {
 
 /* --------------------------------------------------------------- daily copies */
 
-/** The days whose copy is on the phone, newest first. */
-export function keptDays(): string[] {
-  try {
-    const raw = localStorage.getItem(DAYS_KEY)
-    const list: unknown = raw ? JSON.parse(raw) : []
-    return Array.isArray(list) ? list.filter((day): day is string => typeof day === 'string') : []
-  } catch {
-    return []
-  }
+/** The day of a daily copy name, or null for any other file. */
+export function dayOf(name: string): string | null {
+  const hit = /^tally-auto-(\d{4}-\d{2}-\d{2})\.json$/.exec(name)
+  return hit ? hit[1] : null
 }
 
-function rememberDays(days: string[]) {
-  try {
-    localStorage.setItem(DAYS_KEY, JSON.stringify(days))
-  } catch {
-    // The files on the phone are what matter.
+/**
+ * The days whose copy is in these file names, newest first. The folder holds the
+ * record, so a reinstalled app finds the copies it wrote before.
+ */
+export function daysIn(names: string[]): string[] {
+  const days = new Set<string>()
+  for (const name of names) {
+    const day = dayOf(name)
+    if (day) days.add(day)
   }
+  return [...days].sort().reverse().slice(0, AUTO_DAYS)
 }
 
 /**
@@ -87,13 +86,13 @@ function rememberDays(days: string[]) {
  */
 async function keepDay(text: string) {
   const day = dayKey()
-  const days = keptDays()
-  if (days[0] === day) return
+  // The folder is the record, so a reinstall keeps the week that is there.
+  const days = daysIn(await listQuietNames())
+  if (days.includes(day)) return
   const saved = await saveQuiet(autoDayName(day), text, 'application/json')
   if (!saved.ok) return
   const older = days.filter((each) => each !== day)
   for (const gone of older.slice(AUTO_DAYS - 1)) await removeQuietFile(autoDayName(gone))
-  rememberDays([day, ...older].slice(0, AUTO_DAYS))
 }
 
 /** Writes the whole shop to the one file, with no picker. Null when it did not land. */

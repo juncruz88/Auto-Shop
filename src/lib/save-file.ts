@@ -28,6 +28,8 @@ type FolderSave = {
   readQuiet(options: { name: string }): Promise<{ data: string }>
   /** Removes a file from the remembered folder only, with no picker. */
   removeQuiet(options: { name: string }): Promise<void>
+  /** The names of the files in the remembered folder only, with no picker. */
+  listQuiet(): Promise<{ names: string[] }>
 }
 
 const FolderSave = registerPlugin<FolderSave>('FolderSave')
@@ -122,6 +124,29 @@ export async function removeQuietFile(name: string): Promise<void> {
   } catch {
     // No folder is picked yet, or the file is already gone.
   }
+}
+
+/**
+ * The names of the JSON files Tally can see: the Documents folder and the folder
+ * already picked, together. Nothing is remembered in the app, so the folder is
+ * the record and a reinstalled app still finds the files it wrote before.
+ */
+export async function listQuietNames(): Promise<string[]> {
+  const names = new Set<string>()
+  try {
+    const { Filesystem, Directory } = await import('@capacitor/filesystem')
+    const list = await Filesystem.readdir({ path: '', directory: Directory.Documents })
+    for (const file of list.files) names.add(file.name)
+  } catch {
+    // The phone blocks that folder, which is why the picker exists.
+  }
+  try {
+    const list = await FolderSave.listQuiet()
+    for (const name of list?.names ?? []) names.add(name)
+  } catch {
+    // No folder is picked yet.
+  }
+  return [...names].filter((name) => name.toLowerCase().endsWith('.json'))
 }
 
 /** Test build only: saves tally-test.json into the picked folder, with one step broken. */

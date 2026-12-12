@@ -11,6 +11,7 @@ import android.provider.DocumentsContract;
 
 import androidx.activity.result.ActivityResult;
 
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -158,6 +159,39 @@ public class FolderSavePlugin extends Plugin {
             call.resolve();
         } catch (Exception error) {
             call.reject("That file could not be removed.");
+        }
+    }
+
+    /**
+     * The names of the files in the remembered folder, so the app can find its
+     * own old copies after a reinstall. No permission is asked for: the save that
+     * wrote them kept the folder open.
+     */
+    @PluginMethod
+    public void listQuiet(PluginCall call) {
+        JSArray names = new JSArray();
+        String folder = prefs().getString("uri", null);
+        if (folder == null) {
+            call.resolve(new JSObject().put("names", names));
+            return;
+        }
+        ContentResolver resolver = getContext().getContentResolver();
+        try {
+            Uri tree = Uri.parse(folder);
+            Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getDocumentId(parent));
+            String[] columns = { DocumentsContract.Document.COLUMN_DISPLAY_NAME };
+            try (Cursor cursor = resolver.query(children, columns, null, null, null)) {
+                while (cursor != null && cursor.moveToNext()) {
+                    String name = cursor.getString(0);
+                    if (name != null) {
+                        names.put(name);
+                    }
+                }
+            }
+            call.resolve(new JSObject().put("names", names));
+        } catch (Exception error) {
+            call.reject("That folder could not be read.");
         }
     }
 
