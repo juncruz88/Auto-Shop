@@ -63,6 +63,25 @@ public class FolderSavePlugin extends Plugin {
         startActivityForResult(call, intent, "folderPicked");
     }
 
+    /** A background save: the remembered folder only, so no picker opens. */
+    @PluginMethod
+    public void saveQuiet(PluginCall call) {
+        if (call.getString("name") == null || call.getString("data") == null) {
+            call.reject("The file needs a name and some text.");
+            return;
+        }
+        String folder = prefs().getString("uri", null);
+        if (folder == null) {
+            call.reject("No folder is picked yet.");
+            return;
+        }
+        if (!write(Uri.parse(folder), "", call)) {
+            call.reject("That folder did not take the file.");
+            return;
+        }
+        call.resolve();
+    }
+
     @ActivityCallback
     private void folderPicked(PluginCall call, ActivityResult result) {
         if (call == null) {

@@ -15,24 +15,32 @@ export type SavedFile = { ok: true; where: string | null } | { ok: false; error:
 /** Only a test build sends this. "empty" writes no text; "swap" has no new file to move. */
 type FailAt = 'empty' | 'swap'
 
+type Write = { name: string; data: string; type: string }
+
 type FolderSave = {
-  save(options: { name: string; data: string; type: string; failAt?: FailAt }): Promise<void>
+  save(options: Write & { failAt?: FailAt }): Promise<void>
+  /** The remembered folder only: no picker, so a background save can use it. */
+  saveQuiet(options: Write): Promise<void>
 }
 
 const FolderSave = registerPlugin<FolderSave>('FolderSave')
 
 export const isNativeApp = () => Capacitor.isNativePlatform()
 
-async function folderSave(name: string, data: string, type: string, failAt?: FailAt): Promise<SavedFile> {
+async function attempt(send: () => Promise<void>, where: string): Promise<SavedFile> {
   try {
-    await FolderSave.save({ name, data, type, failAt })
-    return { ok: true, where: 'folder you picked' }
+    await send()
+    return { ok: true, where }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
   }
 }
 
-async function saveNative(name: string, contents: string, type: string): Promise<SavedFile> {
+const folderSave = (name: string, data: string, type: string, failAt?: FailAt) =>
+  attempt(() => FolderSave.save({ name, data, type, failAt }), 'folder you picked')
+
+/** Writes into the phone's own Documents folder; false when the phone blocks it. */
+async function writeDocuments(name: string, contents: string): Promise<boolean> {
   const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem')
   try {
     await Filesystem.writeFile({
@@ -44,11 +52,25 @@ async function saveNative(name: string, contents: string, type: string): Promise
     })
     // A write that reports success but leaves no bytes is not a saved file.
     const stat = await Filesystem.stat({ path: name, directory: Directory.Documents })
-    if (stat.size) return { ok: true, where: 'Documents folder' }
+    return Boolean(stat.size)
   } catch {
-    // The phone blocks this folder, so the user picks one below.
+    return false
   }
+}
+
+async function saveNative(name: string, contents: string, type: string): Promise<SavedFile> {
+  if (await writeDocuments(name, contents)) return { ok: true, where: 'Documents folder' }
   return folderSave(name, contents, type)
+}
+
+/**
+ * A save with nobody watching: the Documents folder, then the folder already
+ * picked. It never opens the picker, so on a phone with no picked folder and a
+ * blocked Documents folder it reports an error instead.
+ */
+export async function saveQuiet(name: string, contents: string, type: string): Promise<SavedFile> {
+  if (await writeDocuments(name, contents)) return { ok: true, where: 'Documents folder' }
+  return attempt(() => FolderSave.saveQuiet({ name, data: contents, type }), 'folder you picked')
 }
 
 /** Test build only: saves tally-test.json into the picked folder, with one step broken. */

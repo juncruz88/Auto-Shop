@@ -3,8 +3,9 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 
 import { Button } from '../components/Button'
 import { Field, TextInput } from '../components/Field'
+import { AUTO_BACKUP_NAME, lastAutoSave } from '../lib/auto-backup'
 import { isNativeApp, saveTextFile, testFolderSave } from '../lib/save-file'
-import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, salesByMonth, type SalesMonth } from '../lib/format'
+import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, salesByMonth, timeLabel, type SalesMonth } from '../lib/format'
 import { readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
 import type { Notify } from '../lib/toast'
 import { PageHeading } from './SellView'
@@ -23,6 +24,8 @@ export function SettingsView({ notify }: { notify: Notify }) {
   const restoreInput = useRef<HTMLInputElement>(null)
   const salesInput = useRef<HTMLInputElement>(null)
   const months = useMemo(() => salesByMonth(state.sales), [state.sales])
+  // Undefined in a browser, where there is no automatic phone backup.
+  const auto = isNativeApp() ? lastAutoSave() : undefined
 
   useEffect(() => {
     setName(state.settings.storeName)
@@ -294,6 +297,14 @@ export function SettingsView({ notify }: { notify: Notify }) {
               className="hidden"
               onChange={pickBackup}
             />
+
+            {auto !== undefined && (
+              <p className="mt-2 text-[11.5px] leading-snug text-muted">
+                Tally also saves the whole shop by itself to <b>{AUTO_BACKUP_NAME}</b>, at most every 10 minutes. If the app is reset,
+                restore that file here.{' '}
+                {auto ? `Last saved ${dateLabel(auto.at)} at ${timeLabel(auto.at)}.` : 'Not saved yet.'}
+              </p>
+            )}
 
             {testBuild && (
               <div className="mt-3 rounded-[12px] bg-shell px-3 py-3">

@@ -162,6 +162,9 @@ them into the Android project without invoking Gradle.
   phone's Documents folder with a size check, the folder the user picks when the
   phone blocks that one, or a browser download. It never leaves a quiet copy
   that the Files app cannot show.
+- `src/lib/auto-backup.ts` — writes `tally-auto-backup.json` to the phone by
+  itself, at most every ten minutes and never through the picker, to the
+  Documents folder or the folder already picked.
 - `src/lib/store.tsx` — the React store built on those files: validation (unique
   barcodes, 2,000-item cap), checkout, undo, archive, demo-data removal.
 - `src/lib/format.ts` — money formatting, period maths (`day`/`month`/`year`)

@@ -9,6 +9,7 @@ import { SellView } from './app/SellView'
 import { SettingsView } from './app/SettingsView'
 import { SaveBanner } from './components/SaveBanner'
 import { Toast, type ToastData } from './components/Toast'
+import { useAutoBackup } from './lib/auto-backup'
 import { MAX_ITEMS, periodFor, round2, stockLevel, summarize } from './lib/format'
 import { useStore } from './lib/store'
 import type { CartLine, Item } from './lib/types'
@@ -26,6 +27,7 @@ type Editing = { id?: string; barcode?: string } | null
 
 export function App() {
   const { state, actions, money } = useStore()
+  useAutoBackup(state)
   const [tab, setTab] = useState<Tab>('sell')
   const [cart, setCart] = useState<CartLine[]>([])
   const [toast, setToast] = useState<ToastData | null>(null)
