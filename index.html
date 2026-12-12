@@ -716,15 +716,13 @@ function num(v){
    stays text, and so does 1.2.3. One mark with three digits after it groups thousands: 1.250 is 1250. */
 function textNumber(v){
   const s=String(v??'').trim().replace(MONEY_RE,'');
-  if(!/\d/.test(s)) return null;
-  if(/[^\d.,\s()+-]/.test(s)) return null;           /* letters and other signs stay text */
+  /* text such as INV-1043, and text with no digit, stays text */
+  if(/[^\d.,\s()+-]/.test(s)||!/\d/.test(s)) return null;
   if(/^[\s()+-]*0\d/.test(s)) return null;           /* 007 is a code */
   const d=s.replace(/[^\d.,]/g,'');
-  const at=Math.max(d.lastIndexOf(','),d.lastIndexOf('.'));
-  /* one kind of mark, three digits after it: it groups thousands, so drop it before the read */
-  const thousands=(d.indexOf(',')<0||d.indexOf('.')<0)&&at>=0
-    &&d.length-at-1===3&&d.split(d[at]).length===2;
-  const n=num(thousands?s.replace(d[at],''):s);
+  /* one mark three digits from the end groups thousands, so drop it before the read */
+  const mark=d[d.length-4], thousands=(mark==='.'||mark===',')&&d.split(mark).length===2;
+  const n=num(thousands?s.replace(mark,''):s);
   return isNaN(n)?null:n;
 }
 /* a number Excel can hold without changing it; anything else stays text so IDs keep their zeros */
@@ -1216,16 +1214,15 @@ function render(){
   const span=tableSpan(body,total);
   const keepT=state.fromBook?keepTable(state.fromBook.tableList,headers):null;
   /* the file gets the body and the total row under it, so count both */
-  const written=body.length+(total?1:0);
+  const written=body.length+(total?1:0), count=fmt0(written);
   saveFacts={written,hidden:state.rows.length-kept,inside:span.inside,
     room:span.room,live:!!(keepT&&liveSum(keepT,headers,sumAt,span))};
   /* the pill shows the same count as the save note below it */
-  $('#rowCount').textContent=fmt0(written)+' rows';
+  $('#rowCount').textContent=count+' rows';
   const notes=[];
   if(state.rows.length!==kept) notes.push(fmt0(state.rows.length-kept)+' of '+fmt0(state.rows.length)+' rows are hidden by the filters.');
-  notes.push(body.length>PREVIEW_MAX
-    ? 'Showing the first '+Math.min(PREVIEW_MAX,body.length)+' rows. All '+fmt0(written)+' rows go into the saved file.'
-    : 'All '+fmt0(written)+' rows go into the saved file.');
+  notes.push((body.length>PREVIEW_MAX?'Showing the first '+Math.min(PREVIEW_MAX,body.length)+' rows. ':'')
+    +'All '+count+' rows go into the saved file.');
   const sc=state.sortCol>=0?state.meta[state.sortCol]:null;
   if(sc&&kindAt(state.sortCol)==='date'&&sc.bad)
     notes.push(fmt0(sc.bad)+' value'+(sc.bad===1?'':'s')+' in “'+colTitle(state.sortCol)+'” '
@@ -2145,14 +2142,13 @@ $('#cleanBtn').onclick=()=>{
     if(!next){ st.textContent='There is no next column to join.'; return; }
   }
   /* read the text numbers first, so a run with nothing to change does not fill the undo list */
-  let nums=null;
-  if(act==='number'){
-    nums=state.rows.map(r=>typeof r[col]==='number'?null:textNumber(r[col]));
-    if(nums.every(v=>v===null)){ st.textContent='No text numbers in “'+colTitle(col)+'”.'; return; }
-  }
+  const nums=act==='number'
+    ? state.rows.map(r=>typeof r[col]==='number'?null:textNumber(r[col]))
+    : null;
+  if(nums&&nums.every(v=>v===null)){ st.textContent='No text numbers in “'+colTitle(col)+'”.'; return; }
   pushUndo();
   let msg='';
-  if(act==='number'){
+  if(nums){
     const n=nums.filter(v=>v!==null).length;
     state.rows=state.rows.map((r,i)=>nums[i]===null?r:r.map((v,j)=>j===col?nums[i]:v));
     msg=fmt0(n)+' text number'+(n===1?'':'s')+' made real in “'+colTitle(col)+'”';
