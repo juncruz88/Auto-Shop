@@ -1,3 +1,4 @@
+import { App } from '@capacitor/app'
 import { useEffect, useRef } from 'react'
 
 import { isNativeApp, saveQuiet } from './save-file'
@@ -57,6 +58,7 @@ export function useAutoBackup(state: StoreState) {
   useEffect(() => {
     if (!isNativeApp()) return
     let stopped = false
+    let removeApp: (() => void) | undefined
 
     const tick = async (force = false) => {
       if (stopped || busy.current || Date.now() < retryAt.current) return
@@ -87,11 +89,24 @@ export function useAutoBackup(state: StoreState) {
     const timer = window.setInterval(() => void tick(), 60_000)
     document.addEventListener('visibilitychange', hidden)
     window.addEventListener('pagehide', closed)
+    // The phone's own "left the screen" event. Android sends it when the app
+    // pauses, so Home and a close from the recent list both save.
+    void App.addListener('appStateChange', ({ isActive }) => {
+      if (!isActive) void tick(true)
+    })
+      .then((handle) => {
+        if (stopped) void handle.remove()
+        else removeApp = () => void handle.remove()
+      })
+      .catch(() => {
+        // A phone without this plugin falls back to the page events above.
+      })
     return () => {
       stopped = true
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', hidden)
       window.removeEventListener('pagehide', closed)
+      removeApp?.()
     }
   }, [])
 }

@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@capacitor/android": "7",
+    "@capacitor/app": "7",
     "@capacitor/core": "7",
     "@capacitor/filesystem": "7",
     "hono": "^4.13.0",
