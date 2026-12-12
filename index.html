@@ -424,6 +424,44 @@ function readDateStyles(xml){
   }
   return flags;
 }
+/* what the source sheet says about each column: its width, and the number format of its numbers.
+   The saved sheet keeps both, so an amount column still looks like money. */
+function sheetColumns(xml,styles,dateStyles){
+  const out={width:[],fmt:[]};
+  const doc=new DOMParser().parseFromString(xml,'application/xml');
+  for(const c of doc.getElementsByTagName('col')){
+    const min=+c.getAttribute('min')||0, max=+c.getAttribute('max')||min;
+    const w=+c.getAttribute('width')||0;
+    /* a hidden column or a zero width stays out: the cleaned sheet shows its columns */
+    if(!(w>0)||/^(1|true)$/i.test(c.getAttribute('hidden')||'')) continue;
+    for(let i=min;i<=max&&i<=200;i++) if(i>0) out.width[i-1]=w;
+  }
+  const sdoc=new DOMParser().parseFromString(styles||'','application/xml');
+  const xfs=sdoc.getElementsByTagName('cellXfs')[0];
+  const fmtOf=[];
+  if(xfs) for(const xf of xfs.getElementsByTagName('xf')) fmtOf.push(+xf.getAttribute('numFmtId')||0);
+  /* one vote per cell, and the format used most in a column wins; a header cell usually holds none */
+  const votes=[];
+  for(const row of doc.getElementsByTagName('row')){
+    for(const c of row.children){
+      if(c.nodeName!=='c') continue;
+      const st=+c.getAttribute('s')||0;
+      /* a date column keeps the app's own date format, so its format is no help here */
+      if((dateStyles||[])[st]) continue;
+      const id=fmtOf[st]||0;
+      if(!id||id===49) continue;
+      const i=colNumber(c.getAttribute('r'));
+      const m=votes[i]||(votes[i]=new Map());
+      m.set(id,(m.get(id)||0)+1);
+    }
+  }
+  for(let i=0;i<votes.length;i++){
+    let best=0,n=0;
+    if(votes[i]) for(const [id,k] of votes[i]) if(k>n){best=id;n=k;}
+    if(best) out.fmt[i]=best;
+  }
+  return out;
+}
 /* `off` is the serial of 1970-01-01: 25569 in Excel's 1900 date system, 24107 in the 1904 one Macs use */
 function serialToDate(n,off){
   if(n<0||(n===0&&off!==24107)) return '';
@@ -669,6 +707,7 @@ function openXlsx(buf){
       const xml=zip.text(path);
       const rows=sheetRows(xml,shared,dateStyles,dateOff);
       if(!rows.length) throw new Error('Sheet is empty');
+      const cols=sheetColumns(xml,zip.text('xl/styles.xml'),dateStyles);
       /* the link file of this sheet tells what sits on top of its cells */
       const cut=path.lastIndexOf('/')+1;
       const rels=zip.text(path.slice(0,cut)+'_rels/'+path.slice(cut)+'.rels')||'';
@@ -677,7 +716,7 @@ function openXlsx(buf){
       if(lk.forms.some(f=>f.length)) extra.formulas=true;
       const tables=tableInfo(zip,path,rels);
       const hit=scanLinks(lk,i,sheets[i].name,tables.map(t=>t.name));
-      return {rows,...hit,tableList:tables,
+      return {rows,...hit,tableList:tables,width:cols.width,fmt:cols.fmt,
         comments:/\/(comments|threadedComment)"/.test(rels),
         drawings:/<drawing\b/.test(xml),
         links:/<hyperlinks[\s>]/.test(xml),
@@ -1180,7 +1219,8 @@ function matrix(){
     row.total=true; row.count=n;
     total=row;
   }
-  return {headers:cols.map(c=>c.title),body,total,types:cols.map(c=>typeAt(c.orig)),sumAt};
+  return {headers:cols.map(c=>c.title),body,total,types:cols.map(c=>typeAt(c.orig)),sumAt,
+    srcs:cols.map(c=>c.orig)};
 }
 
 /* ---------- preview ---------- */
@@ -1259,6 +1299,7 @@ function renderSaveInfo(){
       :others>1?'The other '+others+' sheets are copied unchanged.'
       :'This file has one sheet.');
     lines.push('The cleaned sheet keeps its place.');
+    lines.push('Columns keep their width and number format.');
     const want=cleanSheetName($('#saveSheet').value);
     const finalName=finalSheetName(fb,want), renamed=finalName!==fb.origName;
     /* the name sits on its own line: a long name would break in two at phone width */
@@ -1327,7 +1368,7 @@ function renderSaveInfo(){
   /* a CSV has no colours or formats to lose, so this list appears only for a workbook */
   const lost=[];
   if(fb){
-    lost.push('colours, borders and other formats');
+    lost.push('colours, borders and fonts');
     if(fb.comments) lost.push('comments');
     if(fb.drawings) lost.push('pictures and drawings');
     if(fb.links) lost.push('hyperlinks');
@@ -1434,7 +1475,7 @@ function xlsxEsc(s){
 }
 /* `base` is how many cell styles the file already has, so our styles sit after them.
    A null `base` means the file's styles could not take our styles: write plain cells then. */
-function sheetXml(headers,body,total,types,base,tableRid,live){
+function sheetXml(headers,body,total,types,base,tableRid,live,src){
   const styled=typeof base==='number';
   const sb=styled?base:0;
   const rows=[headers.slice(),...body.map(r=>{
@@ -1448,11 +1489,19 @@ function sheetXml(headers,body,total,types,base,tableRid,live){
   })];
   if(total) rows.push(total.slice());
   const intCol=headers.map((_,i)=>rows.every(r=>typeof r[i]!=='number'||Number.isInteger(r[i])));
+  /* a column keeps the width of the source column, so the saved sheet still looks like the one loaded */
   const widths=headers.map((h,i)=>{
+    if(src&&src.width&&src.width[i]>0) return Math.min(120,Math.round(src.width[i]*100)/100);
     let w=String(h).length;
     for(const r of rows.slice(0,300)) w=Math.max(w,String(r[i]??'').length);
     return Math.min(42,Math.max(9,w+2));
   });
+  /* the number format of the source column when it has one, else money or a whole number */
+  const numStyle=(ci,bold)=>{
+    const f=src&&src.fmt?src.fmt[ci]:0;
+    const pair=f&&src.xf?src.xf.get(f):null;
+    return pair?pair[bold?1:0]:sb+(bold?(intCol[ci]?5:4):(intCol[ci]?3:2));
+  };
   let x='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     +'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
     +'<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
@@ -1472,7 +1521,7 @@ function sheetXml(headers,body,total,types,base,tableRid,live){
         }
       }
       if(typeof v==='number'){
-        const style=styled?' s="'+(sb+(bold?(intCol[ci]?5:4):(intCol[ci]?3:2)))+'"':'';
+        const style=styled?' s="'+numStyle(ci,bold)+'"':'';
         /* the table's total row adds the data up, and keeps the value so a reader sees a number */
         const f=live&&ri===rows.length-1&&ci===live.at?'<f>'+xlsxEsc(live.formula)+'</f>':'';
         x+='<c r="'+ref+'"'+style+'>'+f+'<v>'+v+'</v></c>';
@@ -1498,7 +1547,7 @@ function cleanFileName(s){
 }
 /* ---------- keep the other sheets of the source workbook ---------- */
 /* add one bold font, three date formats and nine cell styles after the ones the file already has */
-function addStyles(xml){
+function addStyles(xml,ids){
   if(!xml) return null;
   let out=xml;
   const fHead=/<fonts\b[^>]*>/.exec(out);
@@ -1538,11 +1587,18 @@ function addStyles(xml){
   const base=(cx[2].match(/<xf\b/g)||[]).length;
   /* plain, bold, money, whole money, bold money, bold whole money, date, date and time, date time and seconds */
   const shapes=[[0,0],[0,bold],[4,0],[3,0],[4,bold],[3,bold],[d1,0],[d2,0],[d3,0]];
+  /* a source number format gets its own style, plain and bold, so a money column still looks like money */
+  const at=new Map();
+  for(const id of ids||[]) if(id&&!at.has(id)){
+    const first=base+shapes.length;
+    shapes.push([id,0],[id,bold]);
+    at.set(id,[first,first+1]);
+  }
   const xfs=shapes.map(s=>'<xf numFmtId="'+s[0]+'" fontId="'+s[1]+'" fillId="0" borderId="0" xfId="0"'
     +(s[0]?' applyNumberFormat="1"':'')+(s[1]?' applyFont="1"':'')+'/>').join('');
   const attrs=cx[1].replace(/\bcount="\d+"/,'').trim();
   out=out.replace(cx[0],'<cellXfs'+(attrs?' '+attrs:'')+' count="'+(base+shapes.length)+'">'+cx[2]+xfs+'</cellXfs>');
-  return {xml:out,base};
+  return {xml:out,base,at};
 }
 function sheetRelId(zipRef,path){
   const rel=zipRef.text('xl/_rels/workbook.xml.rels');
@@ -1622,14 +1678,19 @@ function finalSheetName(fb,wantName){
   return finalName;
 }
 /* copy every part of the source file and swap only the sheet that was cleaned */
-function xlsxKeep(zipRef,fb,headers,body,total,types,wantName,sumAt){
+function xlsxKeep(zipRef,fb,headers,body,total,types,wantName,sumAt,srcs){
   const enc=new TextEncoder();
+  /* the source width and number format of each written column; a column with neither keeps the app's own */
+  const width=(srcs||[]).map(o=>fb.width&&fb.width[o]);
+  const fmt=(srcs||[]).map((o,i)=>types[i]&&types[i].kind==='num'&&fb.fmt?fb.fmt[o]||0:0);
+  const src={width,fmt};
   let styles=null;
   try{
-    styles=addStyles(zipRef.text('xl/styles.xml'));
+    styles=addStyles(zipRef.text('xl/styles.xml'),[...new Set(fmt.filter(Boolean))]);
   }catch(err){
     styles=null;
   }
+  if(styles) src.xf=styles.at;
   /* when the styles cannot be patched, the sheet is written without our styles instead of pointing at style numbers the file lacks */
   const base=styles?styles.base:null;
   const swap=new Map();
@@ -1684,7 +1745,7 @@ function xlsxKeep(zipRef,fb,headers,body,total,types,wantName,sumAt){
   const parts=[];
   for(const name of zipRef.names()){
     if(dropParts.has(name)) continue;
-    if(name===fb.path){ parts.push({name,data:enc.encode(sheetXml(headers,body,total,types,base,keepRid,live))}); continue; }
+    if(name===fb.path){ parts.push({name,data:enc.encode(sheetXml(headers,body,total,types,base,keepRid,live,src))}); continue; }
     if(swap.has(name)){ parts.push({name,data:swap.get(name)}); continue; }
     const en=zipRef.entry(name);
     if(en) parts.push({name,data:en.data,method:en.method,crc:en.crc,usize:en.usize});
@@ -1692,11 +1753,11 @@ function xlsxKeep(zipRef,fb,headers,body,total,types,wantName,sumAt){
   return zip(parts);
 }
 function xlsxBlob(sheetName){
-  const {headers,body,total,types,sumAt}=matrix();
+  const {headers,body,total,types,sumAt,srcs}=matrix();
   const enc=new TextEncoder();
   const fb=state.fromBook, zipRef=state.book&&state.book.zip;
   if(fb&&fb.path&&zipRef&&zipRef.has(fb.path))
-    return xlsxKeep(zipRef,fb,headers,body,total,types,cleanSheetName(sheetName||state.name),sumAt);
+    return xlsxKeep(zipRef,fb,headers,body,total,types,cleanSheetName(sheetName||state.name),sumAt,srcs);
   const files=[
     {name:'[Content_Types].xml',xml:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
       +'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
@@ -1784,10 +1845,10 @@ function openSheet(i){
   const book=state.book;
   if(!book) return;
   try{
-    const {rows,comments,drawings,links,rules,formats,merges,tables,tableList,crossLinks,crossNames,tableUse,print,tab}=book.read(i);
+    const {rows,comments,drawings,links,rules,formats,merges,tables,tableList,crossLinks,crossNames,tableUse,print,tab,width,fmt}=book.read(i);
     state.fromBook={sheets:book.sheetNames.length,formulas:!!(book.extra&&book.extra.formulas),
       path:book.paths&&book.paths[i],origName:book.sheetNames[i]||'',names:book.sheetNames.slice(),
-      comments,drawings,links,rules,formats,merges,tables,tableList,crossLinks,crossNames,tableUse,print,tab};
+      comments,drawings,links,rules,formats,merges,tables,tableList,crossLinks,crossNames,tableUse,print,tab,width,fmt};
     state.sheetName=book.sheetNames[i]||'';
     state.addBase=null; state.addBook=null;
     $('#addSheetWrap').hidden=true;
