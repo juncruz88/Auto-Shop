@@ -3,8 +3,8 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 
 import { Button } from '../components/Button'
 import { Field, TextInput } from '../components/Field'
-import { AUTO_BACKUP_NAME, autoSaveAgain, lastAutoSave } from '../lib/auto-backup'
-import { isNativeApp, PICKED_FOLDER, saveTextFile, testFolderSave } from '../lib/save-file'
+import { AUTO_BACKUP_NAME, lastAutoSave, manualSaveLanded } from '../lib/auto-backup'
+import { isNativeApp, saveTextFile, testFolderSave } from '../lib/save-file'
 import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, salesByMonth, timeLabel, type SalesMonth } from '../lib/format'
 import { readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
 import type { Notify } from '../lib/toast'
@@ -53,8 +53,7 @@ export function SettingsView({ notify }: { notify: Notify }) {
       notify(`Not saved. ${saved.error}`, undefined, 'error')
       return
     }
-    // A folder just picked is used by the automatic backup at once.
-    if (saved.where === PICKED_FOLDER) autoSaveAgain()
+    manualSaveLanded(saved)
     notify(
       `Backup saved${saved.where ? ` in the ${saved.where}` : ''} — ${state.items.length.toLocaleString()} items and ${state.sales.length.toLocaleString()} sales`,
     )

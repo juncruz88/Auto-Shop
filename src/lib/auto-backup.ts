@@ -1,7 +1,7 @@
 import { App } from '@capacitor/app'
 import { useEffect, useRef } from 'react'
 
-import { isNativeApp, saveQuiet } from './save-file'
+import { isNativeApp, PICKED_FOLDER, saveQuiet, type SavedFile } from './save-file'
 import { writeBackup } from './storage'
 import type { StoreState } from './types'
 
@@ -15,11 +15,12 @@ const KEY = 'tally:auto-backup'
 let wake: (() => void) | null = null
 
 /**
- * Tries the automatic backup again now. Called when a manual backup lands, so
- * a folder the user just picked is used at once instead of after ten minutes.
+ * Both manual backup buttons call this after a save. A save into a folder the
+ * user just picked wakes the automatic backup at once, so that folder is used
+ * without a ten minute wait. Any other save leaves it alone.
  */
-export function autoSaveAgain() {
-  wake?.()
+export function manualSaveLanded(saved: SavedFile) {
+  if (saved.ok && saved.where === PICKED_FOLDER) wake?.()
 }
 
 export type AutoSaved = { at: number; where: string | null }
@@ -113,17 +114,14 @@ export function useAutoBackup(state: StoreState) {
       }
     }
 
-    const hidden = () => {
-      if (document.visibilityState === 'hidden') void tick(true)
-    }
     const wakeMe = () => void tick(true)
     wake = wakeMe
 
     void tick()
     const timer = window.setInterval(() => void tick(), 60_000)
-    document.addEventListener('visibilitychange', hidden)
     // The phone's own "left the screen" event. Android sends it when the app
-    // pauses, so Home and a close from the recent list both save.
+    // pauses, so Home and a close from the recent list both save. The page
+    // hides at the same moment, so a second listener would only repeat it.
     void App.addListener('appStateChange', ({ isActive }) => {
       if (!isActive) void tick(true)
     })
@@ -132,7 +130,7 @@ export function useAutoBackup(state: StoreState) {
         else removeApp = () => void handle.remove()
       })
       .catch(() => {
-        // A phone without this plugin still saves through the page event.
+        // A phone without this plugin still saves on the minute timer.
       })
     kick.current = (force) => void tick(force)
     return () => {
@@ -140,7 +138,6 @@ export function useAutoBackup(state: StoreState) {
       kick.current = () => {}
       if (wake === wakeMe) wake = null
       window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', hidden)
       removeApp?.()
     }
   }, [])
