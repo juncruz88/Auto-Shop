@@ -360,7 +360,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.18</p>
+        <p class="muted" id="appVersion">Version 1.19</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -726,21 +726,16 @@ main{padding:12px 14px 96px}
 
   function creditOptions() {
     var map = {};
-    credits.forEach(function (e) { map[e.key || creditKey(e.name)] = e.name; });
+    credits.forEach(function (e) { map[e.key] = e.name; });
     return Object.keys(map).map(function (k) { return map[k]; }).sort()
       .map(function (n) { return '<option value="' + esc(n) + '"></option>'; }).join("");
   }
 
-  function newCreditId() {
-    return "U-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 5);
-  }
-
   function normalizeCredits(list) {
     if (!Array.isArray(list)) return [];
-    return list.filter(function (e) { return e && typeof e === "object"; }).map(function (e, i) {
+    return list.filter(function (e) { return e && typeof e === "object"; }).map(function (e) {
       var name = String(e.name || "").trim();
       return {
-        id: String(e.id || ("U-" + (i + 1) + "-" + Math.random().toString(36).slice(2, 6))),
         ts: Number(e.ts) || Date.now(),
         type: e.type === "paid" ? "paid" : "charge",
         name: name || "No name",
@@ -756,24 +751,19 @@ main{padding:12px 14px 96px}
   function creditBalances() {
     var map = {};
     credits.forEach(function (e) {
-      var k = e.key || creditKey(e.name);
-      if (!map[k]) map[k] = { key: k, name: e.name, balance: 0, last: 0 };
-      map[k].name = e.name;
-      map[k].last = e.ts;
-      map[k].balance += e.type === "paid" ? -e.amount : e.amount;
+      var c = map[e.key] || (map[e.key] = { key: e.key, name: e.name, balance: 0, last: 0 });
+      c.name = e.name;
+      c.last = e.ts;
+      c.balance += e.type === "paid" ? -e.amount : e.amount;
     });
     return map;
   }
 
-  function utangCustomers() {
+  function renderUtang() {
     var map = creditBalances();
-    return Object.keys(map).map(function (k) { return map[k]; })
+    var list = Object.keys(map).map(function (k) { return map[k]; })
       .filter(function (c) { return c.balance > 0; })
       .sort(function (a, b) { return b.balance - a.balance; });
-  }
-
-  function renderUtang() {
-    var list = utangCustomers();
     var total = list.reduce(function (a, c) { return a + c.balance; }, 0);
     el("utangStats").innerHTML = stat("Total utang", money(total)) + stat("Customers", String(list.length));
     if (!list.length) {
@@ -791,9 +781,9 @@ main{padding:12px 14px 96px}
   }
 
   function openUtangSheet(key) {
-    var rows = credits.filter(function (e) { return (e.key || creditKey(e.name)) === key; });
-    if (!rows.length) return;
-    var name = rows[rows.length - 1].name;
+    var c = creditBalances()[key];
+    if (!c) return;
+    var rows = credits.filter(function (e) { return e.key === key; });
     var bal = 0;
     var items = rows.map(function (e) {
       bal += e.type === "paid" ? -e.amount : e.amount;
@@ -803,11 +793,11 @@ main{padding:12px 14px 96px}
         "<small>Balance " + money(Math.max(0, bal)) + "</small></span></li>";
     }).reverse().join("");
 
-    openSheet(name,
-      '<div class="due"><span>Utang balance</span><strong>' + money(Math.max(0, bal)) + "</strong></div>" +
+    openSheet(c.name,
+      '<div class="due"><span>Utang balance</span><strong>' + money(Math.max(0, c.balance)) + "</strong></div>" +
       '<ul class="ledger">' + items + "</ul>" +
       '<button class="btn primary big" id="paidBtn" style="width:100%;margin-top:12px"' +
-        (bal > 0 ? "" : " disabled") + ">Mark as paid</button>");
+        (c.balance > 0 ? "" : " disabled") + ">Mark as paid</button>");
 
     el("paidBtn").addEventListener("click", function () { markPaid(key); });
   }
@@ -816,38 +806,30 @@ main{padding:12px 14px 96px}
     var c = creditBalances()[key];
     if (!c || c.balance <= 0) { toast("No utang to mark paid"); return; }
     if (!confirm("Mark " + money(c.balance) + " from " + c.name + " as paid?\n\nThis clears the balance.")) return;
-    credits.push({ id: newCreditId(), ts: Date.now(), type: "paid", name: c.name, key: key, amount: c.balance, saleNo: 0 });
+    credits.push({ ts: Date.now(), type: "paid", name: c.name, key: key, amount: c.balance });
     persistCredits();
     closeSheet();
     renderUtang();
     saveToast("Paid \u00B7 " + money(c.balance) + " cleared");
   }
 
-  function addCreditCharge(no, name, amount, ts) {
-    credits.push({
-      id: newCreditId(), ts: ts || Date.now(), type: "charge",
-      name: String(name).trim(), key: creditKey(name), amount: Math.max(0, amount), saleNo: no
-    });
-    persistCredits();
-  }
-
   // Takes the utang off a sale that is voided. A payment for it is cut back, not lost.
+  // The caller renders the list.
   function dropCreditForSale(sale) {
     var key = creditKey(sale.credit);
-    credits = credits.filter(function (e) { return !(e.saleNo === sale.no && (e.key || creditKey(e.name)) === key); });
+    credits = credits.filter(function (e) { return !(e.saleNo === sale.no && e.key === key); });
+    // The void can push the balance below zero. Cut that off the newest payments.
     var c = creditBalances()[key];
-    while (c && c.balance < 0) {
-      var idx = -1;
-      for (var i = credits.length - 1; i >= 0; i--) {
-        if (credits[i].type === "paid" && (credits[i].key || creditKey(credits[i].name)) === key) { idx = i; break; }
-      }
-      if (idx < 0) break;
-      credits[idx].amount = Math.max(0, credits[idx].amount + c.balance);
-      if (!credits[idx].amount) credits.splice(idx, 1);
-      c = creditBalances()[key];
+    var cut = c ? -c.balance : 0;
+    for (var i = credits.length - 1; i >= 0 && cut > 0; i--) {
+      var e = credits[i];
+      if (e.type !== "paid" || e.key !== key) continue;
+      var part = Math.min(cut, e.amount);
+      e.amount -= part;
+      cut -= part;
+      if (!e.amount) credits.splice(i, 1);
     }
     persistCredits();
-    renderUtang();
   }
 
   /* ---------------------------------------------------------------- sell */
@@ -1194,7 +1176,9 @@ main{padding:12px 14px 96px}
     });
 
     sales.push(sale);
-    if (onCredit) addCreditCharge(sale.no, sale.credit, total, sale.ts);
+    if (onCredit) {
+      credits.push({ ts: sale.ts, type: "charge", name: sale.credit, key: creditKey(sale.credit), amount: total, saleNo: sale.no });
+    }
     cart = [];
     persistAll();
     renderAll();
