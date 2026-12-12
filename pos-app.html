@@ -344,7 +344,7 @@ main{padding:12px 14px 96px}
       <div class="stat-row" id="reportCards"></div>
 
       <div class="card">
-        <h3>Last 7 days</h3>
+        <h3>Cash in &middot; last 7 days</h3>
         <div class="chart" id="chart"></div>
       </div>
 
@@ -361,7 +361,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.24</p>
+        <p class="muted" id="appVersion">Version 1.25</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -1428,12 +1428,15 @@ main{padding:12px 14px 96px}
     loadPrivateCopies();
   }
 
+  // One bar is one day of cash in: paid sales plus utang payments that day.
   function renderChart() {
     var days = [];
     var base = startOfToday();
+    var inDay = function (ts, from) { return ts >= from && ts < from + DAY; };
     for (var i = 6; i >= 0; i--) {
       var from = base - i * DAY;
-      var sum = sales.reduce(function (a, s) { return (s.ts >= from && s.ts < from + DAY) ? a + s.total : a; }, 0);
+      var sum = sales.reduce(function (a, s) { return inDay(s.ts, from) ? a + (s.credit ? 0 : s.total) : a; }, 0) +
+        credits.reduce(function (a, e) { return (e.type === "paid" && inDay(e.ts, from)) ? a + e.amount : a; }, 0);
       days.push({ d: new Date(from), sum: sum });
     }
     var max = Math.max.apply(null, days.map(function (d) { return d.sum; }).concat([1]));
