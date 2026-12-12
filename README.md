@@ -150,7 +150,10 @@ them into the Android project without invoking Gradle.
 ## Where things live
 
 - `android/app/src/main/java/com/tally/store/FolderSavePlugin.java` — the phone's
-  folder picker, used when the Documents folder is blocked.
+  folder picker, used when the Documents folder is blocked. A build made with
+  `VITE_TALLY_TEST=1` (`VITE_TALLY_TEST=1 bun run android:sync`) adds two buttons
+  in Settings that force a failed save, so the failure paths can be checked on a
+  phone. A normal build leaves them out.
 - `src/lib/types.ts` — item, sale, settings and cart shapes.
 - `src/lib/storage.ts` — the files on the phone: one shop file, one file per
   month of sales, the spare copy behind each, the JSON backup pair and the

@@ -12,7 +12,9 @@ import { downloadFile } from './download'
  */
 export type SavedFile = { ok: true; where: string | null } | { ok: false; error: string }
 
-type FolderSave = { save(options: { name: string; data: string; type: string }): Promise<void> }
+type FolderSave = {
+  save(options: { name: string; data: string; type: string; failAt?: 'write' | 'rename' }): Promise<void>
+}
 
 const FolderSave = registerPlugin<FolderSave>('FolderSave')
 
@@ -36,6 +38,16 @@ async function saveNative(name: string, contents: string, type: string): Promise
   }
   try {
     await FolderSave.save({ name, data: contents, type })
+    return { ok: true, where: 'folder you picked' }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/** Test build only: saves tally-test.json into the picked folder, with one step forced to fail. */
+export async function testFolderSave(failAt?: 'write' | 'rename'): Promise<SavedFile> {
+  try {
+    await FolderSave.save({ name: 'tally-test.json', data: '{"test":1}', type: 'application/json', failAt })
     return { ok: true, where: 'folder you picked' }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }

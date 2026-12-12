@@ -20,3 +20,6 @@ tally.apk
 # APK signing key and its password: project secrets only, never the repository
 android/tally-signing.jks
 android/keystore.properties
+
+# Test build of the APK (VITE_TALLY_TEST=1)
+tally-test.apk

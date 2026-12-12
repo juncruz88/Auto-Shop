@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 
 import { Button } from '../components/Button'
 import { Field, TextInput } from '../components/Field'
-import { isNativeApp, saveTextFile } from '../lib/save-file'
+import { isNativeApp, saveTextFile, testFolderSave } from '../lib/save-file'
 import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, salesByMonth, type SalesMonth } from '../lib/format'
 import { readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
 import type { Notify } from '../lib/toast'
@@ -28,6 +28,8 @@ export function SettingsView({ notify }: { notify: Notify }) {
     setName(state.settings.storeName)
   }, [state.settings.storeName])
 
+  // Only a build made with VITE_TALLY_TEST=1 shows the save tests.
+  const testBuild = isNativeApp() && __TALLY_TEST__
   const dirty = name.trim() !== state.settings.storeName && name.trim().length > 0
   const demoItems = state.items.filter((item) => item.demo).length
   const demoSales = state.sales.filter((sale) => sale.demo).length
@@ -50,6 +52,26 @@ export function SettingsView({ notify }: { notify: Notify }) {
     }
     notify(
       `Backup saved${saved.where ? ` in the ${saved.where}` : ''} — ${state.items.length.toLocaleString()} items and ${state.sales.length.toLocaleString()} sales`,
+    )
+  }
+
+  /**
+   * Test build only. Saves tally-test.json twice into the picked folder: once to
+   * make the old file, then once with a step forced to fail.
+   */
+  const runSaveTest = async (failAt: 'write' | 'rename') => {
+    const seed = await testFolderSave()
+    if (!seed.ok) {
+      notify(`Not saved. ${seed.error}`, undefined, 'error')
+      return
+    }
+    const second = await testFolderSave(failAt)
+    notify(
+      second.ok
+        ? 'That save should have failed, but it went through.'
+        : 'Refused on purpose. Open the folder: tally-test.json should still be there, with no .part or .old file.',
+      undefined,
+      second.ok ? 'error' : undefined,
     )
   }
 
@@ -274,6 +296,24 @@ export function SettingsView({ notify }: { notify: Notify }) {
               className="hidden"
               onChange={pickBackup}
             />
+
+            {testBuild && (
+              <div className="mt-3 rounded-[12px] bg-shell px-3 py-3">
+                <p className="text-[12px] font-semibold">Test build: the picked-folder save</p>
+                <p className="mt-0.5 text-[11.5px] leading-snug text-muted">
+                  Each button writes tally-test.json twice into the folder you picked. The second save fails on purpose. Check the
+                  folder, then tap the other button.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => runSaveTest('rename')}>
+                    Test a refused rename
+                  </Button>
+                  <Button size="sm" variant="secondary" onClick={() => runSaveTest('write')}>
+                    Test an empty write
+                  </Button>
+                </div>
+              </div>
+            )}
 
             {pending && (
               <div className="mt-3 rounded-[12px] bg-danger-tint px-3 py-3">

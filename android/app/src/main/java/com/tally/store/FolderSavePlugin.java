@@ -88,6 +88,8 @@ public class FolderSavePlugin extends Plugin {
         ContentResolver resolver = getContext().getContentResolver();
         String name = call.getString("name");
         byte[] bytes = call.getString("data").getBytes(StandardCharsets.UTF_8);
+        // Only the test build sends this, to check the failure paths on a phone.
+        String failAt = call.getString("failAt", "");
         try {
             Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
             clear(resolver, tree, parent, name);
@@ -97,33 +99,41 @@ public class FolderSavePlugin extends Plugin {
                 return false;
             }
             try (OutputStream out = resolver.openOutputStream(fresh)) {
-                out.write(bytes);
+                if (!"write".equals(failAt)) {
+                    out.write(bytes);
+                }
             }
             if (storedSize(resolver, fresh) == 0) {
                 drop(resolver, fresh);
                 return false;
             }
-            return swap(resolver, tree, parent, fresh, name);
+            return swap(resolver, tree, parent, fresh, name, "rename".equals(failAt));
         } catch (Exception error) {
             return false;
         }
     }
 
-    /** Puts the new file in place of the old one, and puts the old one back if that fails. */
-    private boolean swap(ContentResolver resolver, Uri tree, Uri parent, Uri fresh, String name) {
+    /**
+     * Puts the new file in place of the old one, and puts the old one back if that
+     * fails. The test build passes "refuse", to make the swap fail on a phone.
+     */
+    private boolean swap(ContentResolver resolver, Uri tree, Uri parent, Uri fresh, String name, boolean refuse) {
         Uri old = find(resolver, tree, parent, name);
         if (old == null) {
-            return rename(resolver, fresh, name);
+            return !refuse && rename(resolver, fresh, name);
         }
         // Step the old file aside, so it can go back under its own name.
         if (!rename(resolver, old, name + OLD)) {
             return false;
         }
-        if (rename(resolver, fresh, name)) {
+        if (!refuse && rename(resolver, fresh, name)) {
             drop(resolver, old);
             return true;
         }
-        rename(resolver, old, name);
+        if (rename(resolver, old, name)) {
+            // The old file is back, so the half-written copy can go.
+            drop(resolver, fresh);
+        }
         return false;
     }
 
