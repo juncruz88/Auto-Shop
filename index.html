@@ -1240,7 +1240,8 @@ function renderSaveInfo(){
     lines.push('The cleaned sheet keeps its place.');
     const want=cleanSheetName($('#saveSheet').value);
     const finalName=finalSheetName(fb,want), renamed=finalName!==fb.origName;
-    if(renamed) lines.push('The cleaned sheet is named “'+finalName+'”.');
+    /* the name sits on its own line: a long name would break in two at phone width */
+    if(renamed) lines.push('The cleaned sheet is named:', '“'+finalName+'”');
     /* the kept table's total row may still hold a formula, so the line only covers the other formulas */
     if(fb.formulas) lines.push(saveFacts&&saveFacts.live
       ?'Its other formulas become the values you see.'
