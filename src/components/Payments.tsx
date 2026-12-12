@@ -39,16 +39,21 @@ function PeriodTable({
             <tr>
               <th>Method</th>
               <th className="right">Receipts</th>
-              <th className="right">Refunds</th>
+              <th className="right refund-col">Refunds</th>
               <th className="right">Net</th>
             </tr>
           </thead>
           <tbody>
             {totals.byMethod.map((method) => (
               <tr key={method.id}>
-                <td>{method.label}</td>
+                <td>
+                  {method.label}
+                  {method.refunds > 0 && (
+                    <span className="phone-note">Refunds -{money(method.refunds)}</span>
+                  )}
+                </td>
                 <td className="right amount">{money(method.receipts)}</td>
-                <td className="right amount">
+                <td className="right amount refund-col">
                   {method.refunds > 0 ? `-${money(method.refunds)}` : <span className="muted">—</span>}
                 </td>
                 <td className="right amount">{money(method.net)}</td>
@@ -57,11 +62,14 @@ function PeriodTable({
             <tr>
               <td>
                 <strong>Total</strong>
+                {totals.refunds > 0 && (
+                  <span className="phone-note">Refunds -{money(totals.refunds)}</span>
+                )}
               </td>
               <td className="right amount">
                 <strong>{money(totals.receipts)}</strong>
               </td>
-              <td className="right amount">
+              <td className="right amount refund-col">
                 <strong>
                   {totals.refunds > 0 ? `-${money(totals.refunds)}` : money(0)}
                 </strong>

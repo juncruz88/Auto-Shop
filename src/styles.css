@@ -584,6 +584,11 @@ textarea {
   padding: 6px 8px 9px;
 }
 
+/* A small second line in a table cell. It shows on a phone only. */
+.phone-note {
+  display: none;
+}
+
 .cell-title {
   display: block;
   font-weight: 550;
@@ -2130,14 +2135,18 @@ textarea {
     font-size: 10.5px;
     letter-spacing: 0.02em;
   }
+}
 
-  /* The period tables use the card width, so the longest method name stays on
-   one line. The card keeps a small edge on each side of the table. */
+/* The period tables have four columns and big money figures. On a phone the
+   refunds move to a small line under the method name, so every figure keeps
+   one line and no figure can push the table past the card. */
+@media (max-width: 400px) {
   .period-block .table-wrap {
     margin-left: -12px;
     margin-right: -12px;
   }
 
+  .period-block .table.compact th:first-child,
   .period-block .table.compact td:first-child {
     white-space: nowrap;
   }
@@ -2159,6 +2168,19 @@ textarea {
   .period-block .table.compact th:last-child,
   .period-block .table.compact td:last-child {
     padding-left: 7px;
+  }
+
+  .period-block .table.compact .refund-col {
+    display: none;
+  }
+
+  .period-block .table.compact .phone-note {
+    display: block;
+    margin-top: 2px;
+    font-size: 11px;
+    font-weight: 400;
+    color: var(--ink-soft);
+    white-space: normal;
   }
 }
 

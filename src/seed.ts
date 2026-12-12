@@ -2,6 +2,7 @@ import type {
   AppState,
   Appointment,
   CatalogItem,
+  CreditMove,
   Customer,
   Job,
   LineItem,
@@ -215,11 +216,24 @@ export function seedState(): AppState {
       TAX_RATE,
     ).total;
 
+  // The customer paid #1039 by GCash with ₱40 too much, so the shop paid it back.
+  const overpaid = 40;
+  const refund: CreditMove = {
+    id: 'move-1',
+    fromJobId: 'job-1039',
+    amount: overpaid,
+    kind: 'refund',
+    method: 'gcash',
+    reference: 'GC-8841207',
+    date: addDays(0),
+    createdAt: daysAgo(0),
+  };
+
   const payments: Payment[] = [
     {
       id: 'pay-1',
       jobId: 'job-1039',
-      amount: totalOf('job-1039'),
+      amount: totalOf('job-1039') + overpaid,
       method: 'gcash',
       reference: 'GC-8841203',
       date: addDays(-4),
@@ -320,7 +334,7 @@ export function seedState(): AppState {
     items,
     jobs,
     payments,
-    creditMoves: [],
+    creditMoves: [refund],
     dayCloses: [],
     appointments,
     settings: { shopName: 'Ridgeline Auto Service', currency: 'PHP' },
