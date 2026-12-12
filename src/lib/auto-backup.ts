@@ -6,7 +6,7 @@ import type { StoreState } from './types'
 
 /** One file, overwritten each time, so the newest shop is easy to find and restore. */
 export const AUTO_BACKUP_NAME = 'tally-auto-backup.json'
-/** At most one automatic save in this long, however busy the shop is. */
+/** At most one timed save in this long, however busy the shop is. */
 export const AUTO_EVERY = 10 * 60 * 1000
 const KEY = 'tally:auto-backup'
 
@@ -41,8 +41,9 @@ export async function autoSave(state: StoreState): Promise<boolean> {
 }
 
 /**
- * Saves the shop by itself: when the app opens, then within a minute of a
- * change, but never twice inside ten minutes. A failed save waits ten minutes
+ * Saves the shop by itself: when the app opens, within a minute of a change,
+ * but never twice inside ten minutes. Hiding the app or closing it saves at
+ * once, so the last sales are not missed. A failed save waits ten minutes
  * before it tries again, so a blocked folder is not asked on every minute.
  */
 export function useAutoBackup(state: StoreState) {
@@ -51,14 +52,15 @@ export function useAutoBackup(state: StoreState) {
   // The shop already on the phone, so a second save waits for a real change.
   const written = useRef<string | null>(null)
   const retryAt = useRef(0)
+  const busy = useRef(false)
 
   useEffect(() => {
     if (!isNativeApp()) return
     let stopped = false
 
-    const tick = async () => {
+    const tick = async (force = false) => {
+      if (stopped || busy.current || Date.now() < retryAt.current) return
       const now = latest.current
-      if (stopped || Date.now() < retryAt.current) return
       // A fresh or reset app starts with sample data only. Saving it would
       // overwrite the real backup this feature exists for.
       const real = now.items.some((item) => !item.demo) || now.sales.some((sale) => !sale.demo)
@@ -67,19 +69,29 @@ export function useAutoBackup(state: StoreState) {
       const shop = JSON.stringify(now)
       if (shop === written.current) return
       const last = lastAutoSave()
-      if (last && Date.now() - last.at < AUTO_EVERY) return
-      if (await autoSave(now)) {
-        if (!stopped) written.current = shop
-      } else if (!stopped) {
-        retryAt.current = Date.now() + AUTO_EVERY
-      }
+      if (!force && last && Date.now() - last.at < AUTO_EVERY) return
+      busy.current = true
+      const ok = await autoSave(now)
+      busy.current = false
+      if (stopped) return
+      if (ok) written.current = shop
+      else retryAt.current = Date.now() + AUTO_EVERY
     }
+
+    const hidden = () => {
+      if (document.visibilityState === 'hidden') void tick(true)
+    }
+    const closed = () => void tick(true)
 
     void tick()
     const timer = window.setInterval(() => void tick(), 60_000)
+    document.addEventListener('visibilitychange', hidden)
+    window.addEventListener('pagehide', closed)
     return () => {
       stopped = true
       window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', hidden)
+      window.removeEventListener('pagehide', closed)
     }
   }, [])
 }

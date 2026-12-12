@@ -300,9 +300,16 @@ export function SettingsView({ notify }: { notify: Notify }) {
 
             {auto !== undefined && (
               <p className="mt-2 text-[11.5px] leading-snug text-muted">
-                Tally also saves the whole shop by itself to <b>{AUTO_BACKUP_NAME}</b>, at most every 10 minutes. If the app is reset,
-                restore that file here.{' '}
-                {auto ? `Last saved ${dateLabel(auto.at)} at ${timeLabel(auto.at)}.` : 'Not saved yet.'}
+                Tally also saves the whole shop by itself to <b>{AUTO_BACKUP_NAME}</b>, at most every 10 minutes and when you leave the
+                app. If the app is reset, restore that file here.{' '}
+                {auto ? (
+                  `Last saved ${dateLabel(auto.at)} at ${timeLabel(auto.at)}.`
+                ) : (
+                  <>
+                    Not saved yet. If your phone blocks the Documents folder, tap <b>Download backup</b> once and pick a folder. Tally
+                    keeps the automatic backup in that folder from then on.
+                  </>
+                )}
               </p>
             )}
 
