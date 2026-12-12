@@ -59,7 +59,10 @@ export function useAutoBackup(state: StoreState) {
     const tick = async () => {
       const now = latest.current
       if (stopped || Date.now() < retryAt.current) return
-      if (now.items.length === 0 && now.sales.length === 0) return
+      // A fresh or reset app starts with sample data only. Saving it would
+      // overwrite the real backup this feature exists for.
+      const real = now.items.some((item) => !item.demo) || now.sales.some((sale) => !sale.demo)
+      if (!real) return
       // The backup carries a time stamp, so the shop alone tells whether it moved.
       const shop = JSON.stringify(now)
       if (shop === written.current) return
