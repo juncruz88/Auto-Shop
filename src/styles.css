@@ -2130,6 +2130,36 @@ textarea {
     font-size: 10.5px;
     letter-spacing: 0.02em;
   }
+
+  /* The period tables use the card width, so the longest method name stays on
+   one line. The card keeps a small edge on each side of the table. */
+  .period-block .table-wrap {
+    margin-left: -12px;
+    margin-right: -12px;
+  }
+
+  .period-block .table.compact td:first-child {
+    white-space: nowrap;
+  }
+
+  .period-block .table.compact .amount {
+    font-size: 12px;
+  }
+
+  .period-block .table.compact th {
+    font-size: 10px;
+    letter-spacing: 0.01em;
+  }
+
+  .period-block .table.compact th + th,
+  .period-block .table.compact td + td {
+    padding-left: 6px;
+  }
+
+  .period-block .table.compact th:last-child,
+  .period-block .table.compact td:last-child {
+    padding-left: 7px;
+  }
 }
 
 @media (max-width: 520px) {

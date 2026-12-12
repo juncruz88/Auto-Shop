@@ -26,7 +26,7 @@ function PeriodTable({
   money: (value: number) => string;
 }) {
   return (
-    <div role="group" aria-label={title}>
+    <div role="group" aria-label={title} className="period-block">
       <div className="card-head head-stack">
         <h3>{title}</h3>
         <span className="muted">
