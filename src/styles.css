@@ -2184,6 +2184,23 @@ textarea {
   }
 }
 
+/* A small phone: one stat card per row, so a big money figure keeps one line
+   inside its card. The two-up rows cut the figure off at the card edge. */
+@media (max-width: 480px) {
+  .stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stat {
+    padding: 14px 16px;
+  }
+
+  .stat-value {
+    font-size: 22px;
+    overflow-wrap: anywhere;
+  }
+}
+
 /* A small phone with a big refund: shrink the money figures a little and trim
    the gaps so the phone note keeps one line and still has room to spare. */
 @media (max-width: 360px) {
