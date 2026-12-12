@@ -254,7 +254,7 @@ export default function Payments() {
       <section className="card">
         <div className="card-head head-stack">
           <h2>Receipts by period</h2>
-          <span className="muted">Check these against the bank and GCash records</span>
+          <span className="muted">Check against bank and GCash records</span>
         </div>
         <div className="grid-2">
           <PeriodTable title="This week" totals={weekTotals} money={money} />
