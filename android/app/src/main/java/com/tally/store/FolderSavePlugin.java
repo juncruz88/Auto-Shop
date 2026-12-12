@@ -11,7 +11,6 @@ import android.provider.DocumentsContract;
 
 import androidx.activity.result.ActivityResult;
 
-import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -41,7 +40,7 @@ public class FolderSavePlugin extends Plugin {
         }
         String folder = prefs().getString("uri", null);
         if (folder != null && write(Uri.parse(folder), call)) {
-            call.resolve(new JSObject());
+            call.resolve();
             return;
         }
         prefs().edit().remove("uri").apply();
@@ -67,9 +66,8 @@ public class FolderSavePlugin extends Plugin {
         }
         Uri tree = data.getData();
         try {
-            getContext()
-                .getContentResolver()
-                .takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            ContentResolver resolver = getContext().getContentResolver();
+            resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
         } catch (SecurityException ignored) {
             // A picker that does not keep the folder open still takes the file now.
         }
@@ -78,7 +76,7 @@ public class FolderSavePlugin extends Plugin {
             return;
         }
         prefs().edit().putString("uri", tree.toString()).apply();
-        call.resolve(new JSObject());
+        call.resolve();
     }
 
     /**
@@ -89,13 +87,11 @@ public class FolderSavePlugin extends Plugin {
     private boolean write(Uri tree, PluginCall call) {
         ContentResolver resolver = getContext().getContentResolver();
         String name = call.getString("name");
-        String type = call.getString("type", "application/octet-stream");
         byte[] bytes = call.getString("data").getBytes(StandardCharsets.UTF_8);
         try {
             Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
-            // Clear what an earlier failed save may have left behind.
-            remove(resolver, tree, parent, name + PART);
-            remove(resolver, tree, parent, name + OLD);
+            clear(resolver, tree, parent, name);
+            String type = call.getString("type", "application/octet-stream");
             Uri fresh = DocumentsContract.createDocument(resolver, parent, type, name + PART);
             if (fresh == null) {
                 return false;
@@ -104,27 +100,31 @@ public class FolderSavePlugin extends Plugin {
                 out.write(bytes);
             }
             if (storedSize(resolver, fresh) == 0) {
-                DocumentsContract.deleteDocument(resolver, fresh);
+                drop(resolver, fresh);
                 return false;
             }
-            Uri old = find(resolver, tree, parent, name);
-            // Step the old file aside, so the new file can take its name.
-            if (old != null && DocumentsContract.renameDocument(resolver, old, name + OLD) == null) {
-                return false;
-            }
-            if (DocumentsContract.renameDocument(resolver, fresh, name) == null) {
-                if (old != null) {
-                    DocumentsContract.renameDocument(resolver, old, name);
-                }
-                return false;
-            }
-            if (old != null) {
-                DocumentsContract.deleteDocument(resolver, old);
-            }
-            return true;
+            return swap(resolver, tree, parent, fresh, name);
         } catch (Exception error) {
             return false;
         }
+    }
+
+    /** Puts the new file in place of the old one, and puts the old one back if that fails. */
+    private boolean swap(ContentResolver resolver, Uri tree, Uri parent, Uri fresh, String name) {
+        Uri old = find(resolver, tree, parent, name);
+        if (old == null) {
+            return rename(resolver, fresh, name);
+        }
+        // Step the old file aside, so it can go back under its own name.
+        if (!rename(resolver, old, name + OLD)) {
+            return false;
+        }
+        if (rename(resolver, fresh, name)) {
+            drop(resolver, old);
+            return true;
+        }
+        rename(resolver, old, name);
+        return false;
     }
 
     /** The stored size, or -1 when the folder does not report one. */
@@ -154,15 +154,31 @@ public class FolderSavePlugin extends Plugin {
         return null;
     }
 
-    private void remove(ContentResolver resolver, Uri tree, Uri parent, String name) {
-        Uri file = find(resolver, tree, parent, name);
-        if (file == null) {
-            return;
+    private boolean rename(ContentResolver resolver, Uri file, String name) {
+        try {
+            return DocumentsContract.renameDocument(resolver, file, name) != null;
+        } catch (Exception error) {
+            return false;
         }
+    }
+
+    private void drop(ContentResolver resolver, Uri file) {
         try {
             DocumentsContract.deleteDocument(resolver, file);
         } catch (Exception ignored) {
-            // A leftover that cannot be removed is renamed past by the save below.
+            // A file that cannot be removed is stepped past by the next save.
+        }
+    }
+
+    /** Removes the half-written files an earlier failed save left behind. */
+    private void clear(ContentResolver resolver, Uri tree, Uri parent, String name) {
+        Uri part = find(resolver, tree, parent, name + PART);
+        if (part != null) {
+            drop(resolver, part);
+        }
+        Uri old = find(resolver, tree, parent, name + OLD);
+        if (old != null) {
+            drop(resolver, old);
         }
     }
 
