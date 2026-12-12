@@ -87,9 +87,10 @@ public class FolderSavePlugin extends Plugin {
     private boolean write(Uri tree, PluginCall call) {
         ContentResolver resolver = getContext().getContentResolver();
         String name = call.getString("name");
-        byte[] bytes = call.getString("data").getBytes(StandardCharsets.UTF_8);
-        // Only the test build sends this, to check the failure paths on a phone.
-        String failAt = call.getString("failAt", "");
+        // Only a test build sends this. "write" leaves the file empty and
+        // "rename" removes it, so the swap has no file to move.
+        String fail = call.getString("failAt", "");
+        byte[] bytes = "write".equals(fail) ? new byte[0] : call.getString("data").getBytes(StandardCharsets.UTF_8);
         try {
             Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
             clear(resolver, tree, parent, name);
@@ -99,15 +100,16 @@ public class FolderSavePlugin extends Plugin {
                 return false;
             }
             try (OutputStream out = resolver.openOutputStream(fresh)) {
-                if (!"write".equals(failAt)) {
-                    out.write(bytes);
-                }
+                out.write(bytes);
             }
             if (storedSize(resolver, fresh) == 0) {
                 drop(resolver, fresh);
                 return false;
             }
-            return swap(resolver, tree, parent, fresh, name, "rename".equals(failAt));
+            if ("rename".equals(fail)) {
+                drop(resolver, fresh);
+            }
+            return swap(resolver, tree, parent, fresh, name);
         } catch (Exception error) {
             return false;
         }
@@ -115,18 +117,18 @@ public class FolderSavePlugin extends Plugin {
 
     /**
      * Puts the new file in place of the old one, and puts the old one back if that
-     * fails. The test build passes "refuse", to make the swap fail on a phone.
+     * fails.
      */
-    private boolean swap(ContentResolver resolver, Uri tree, Uri parent, Uri fresh, String name, boolean refuse) {
+    private boolean swap(ContentResolver resolver, Uri tree, Uri parent, Uri fresh, String name) {
         Uri old = find(resolver, tree, parent, name);
         if (old == null) {
-            return !refuse && rename(resolver, fresh, name);
+            return rename(resolver, fresh, name);
         }
         // Step the old file aside, so it can go back under its own name.
         if (!rename(resolver, old, name + OLD)) {
             return false;
         }
-        if (!refuse && rename(resolver, fresh, name)) {
+        if (rename(resolver, fresh, name)) {
             drop(resolver, old);
             return true;
         }

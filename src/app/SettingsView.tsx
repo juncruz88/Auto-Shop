@@ -28,8 +28,8 @@ export function SettingsView({ notify }: { notify: Notify }) {
     setName(state.settings.storeName)
   }, [state.settings.storeName])
 
-  // Only a build made with VITE_TALLY_TEST=1 shows the save tests.
-  const testBuild = isNativeApp() && __TALLY_TEST__
+  // The flag comes first, so a normal build drops this block and its buttons.
+  const testBuild = __TALLY_TEST__ && isNativeApp()
   const dirty = name.trim() !== state.settings.storeName && name.trim().length > 0
   const demoItems = state.items.filter((item) => item.demo).length
   const demoSales = state.sales.filter((sale) => sale.demo).length
@@ -66,13 +66,11 @@ export function SettingsView({ notify }: { notify: Notify }) {
       return
     }
     const second = await testFolderSave(failAt)
-    notify(
-      second.ok
-        ? 'That save should have failed, but it went through.'
-        : 'Refused on purpose. Open the folder: tally-test.json should still be there, with no .part or .old file.',
-      undefined,
-      second.ok ? 'error' : undefined,
-    )
+    if (second.ok) {
+      notify('That save should have failed, but it went through.', undefined, 'error')
+      return
+    }
+    notify('Failed on purpose. tally-test.json is still there — no .part and no .old file.')
   }
 
   const pickBackup = async (event: ChangeEvent<HTMLInputElement>) => {

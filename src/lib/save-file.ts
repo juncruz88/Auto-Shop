@@ -12,13 +12,25 @@ import { downloadFile } from './download'
  */
 export type SavedFile = { ok: true; where: string | null } | { ok: false; error: string }
 
+/** Only a test build sends this, to force one step of the save to fail. */
+type FailAt = 'write' | 'rename'
+
 type FolderSave = {
-  save(options: { name: string; data: string; type: string; failAt?: 'write' | 'rename' }): Promise<void>
+  save(options: { name: string; data: string; type: string; failAt?: FailAt }): Promise<void>
 }
 
 const FolderSave = registerPlugin<FolderSave>('FolderSave')
 
 export const isNativeApp = () => Capacitor.isNativePlatform()
+
+async function folderSave(name: string, data: string, type: string, failAt?: FailAt): Promise<SavedFile> {
+  try {
+    await FolderSave.save({ name, data, type, failAt })
+    return { ok: true, where: 'folder you picked' }
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
 
 async function saveNative(name: string, contents: string, type: string): Promise<SavedFile> {
   const { Filesystem, Directory, Encoding } = await import('@capacitor/filesystem')
@@ -36,23 +48,12 @@ async function saveNative(name: string, contents: string, type: string): Promise
   } catch {
     // The phone blocks this folder, so the user picks one below.
   }
-  try {
-    await FolderSave.save({ name, data: contents, type })
-    return { ok: true, where: 'folder you picked' }
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) }
-  }
+  return folderSave(name, contents, type)
 }
 
 /** Test build only: saves tally-test.json into the picked folder, with one step forced to fail. */
-export async function testFolderSave(failAt?: 'write' | 'rename'): Promise<SavedFile> {
-  try {
-    await FolderSave.save({ name: 'tally-test.json', data: '{"test":1}', type: 'application/json', failAt })
-    return { ok: true, where: 'folder you picked' }
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) }
-  }
-}
+export const testFolderSave = (failAt?: FailAt) => folderSave('tally-test.json', '{"test":1}', 'application/json', failAt)
+
 
 export async function saveTextFile(name: string, contents: string, type: string): Promise<SavedFile> {
   if (isNativeApp()) return saveNative(name, contents, type)
