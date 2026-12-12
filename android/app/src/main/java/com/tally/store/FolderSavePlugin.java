@@ -39,9 +39,18 @@ public class FolderSavePlugin extends Plugin {
             return;
         }
         String folder = prefs().getString("uri", null);
-        if (folder != null && write(Uri.parse(folder), call)) {
-            call.resolve();
-            return;
+        // Only a test build sends this. A failed test save keeps its folder, so
+        // one tap needs one pick.
+        String fail = call.getString("failAt", "");
+        if (folder != null) {
+            if (write(Uri.parse(folder), call)) {
+                call.resolve();
+                return;
+            }
+            if (!fail.isEmpty()) {
+                call.reject("The test save failed on purpose.");
+                return;
+            }
         }
         prefs().edit().remove("uri").apply();
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
