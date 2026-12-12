@@ -1219,7 +1219,8 @@ function render(){
   const written=body.length+(total?1:0);
   saveFacts={written,hidden:state.rows.length-kept,inside:span.inside,
     room:span.room,live:!!(keepT&&liveSum(keepT,headers,sumAt,span))};
-  $('#rowCount').textContent=fmt0(kept)+' rows';
+  /* the pill shows the same count as the save note below it */
+  $('#rowCount').textContent=fmt0(written)+' rows';
   const notes=[];
   if(state.rows.length!==kept) notes.push(fmt0(state.rows.length-kept)+' of '+fmt0(state.rows.length)+' rows are hidden by the filters.');
   notes.push(body.length>PREVIEW_MAX
@@ -2087,7 +2088,7 @@ function applyPicked(keepOnly){
   state.picked=new Set();
   analyze(); renderCols(); renderControls(); render();
   $('#colStatus').textContent='Removed '+fmt0(drop.size)+' row'+(drop.size===1?'':'s')
-    +' · Undo is available';
+    +' ·\u00A0Undo is available';
 }
 $('#dropPickedBtn').onclick=()=>applyPicked(false);
 $('#keepPickedBtn').onclick=()=>applyPicked(true);
@@ -2192,7 +2193,7 @@ $('#cleanBtn').onclick=()=>{
     msg='Joined “'+t2+'” into “'+colTitle(col)+'”';
   }
   analyze(); renderCols(); renderControls(); render();
-  st.textContent=msg+' · Undo is available';
+  st.textContent=msg+' ·\u00A0Undo is available';
 };
 $('#dedupeBtn').onclick=()=>{
   const st=$('#cleanStatus');
@@ -2209,7 +2210,7 @@ $('#dedupeBtn').onclick=()=>{
   state.rows=keep;
   state.picked=new Set();
   analyze(); renderCols(); renderControls(); render();
-  st.textContent='Removed '+fmt0(removed)+' duplicate row'+(removed===1?'':'s')+' · Undo is available';
+  st.textContent='Removed '+fmt0(removed)+' duplicate row'+(removed===1?'':'s')+' ·\u00A0Undo is available';
 };
 
 /* ---------- settings as a file ---------- */
