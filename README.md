@@ -165,7 +165,8 @@ them into the Android project without invoking Gradle.
 - `src/lib/auto-backup.ts` — writes `tally-auto-backup.json` to the phone by
   itself, right after a sale, when the app leaves the screen, and at least every
   ten minutes. It never opens the picker: the file goes to the Documents folder
-  or the folder already picked.
+  or the folder already picked. After a failed save it waits ten minutes, but a
+  manual backup that lands in a picked folder wakes it at once.
 - `src/lib/store.tsx` — the React store built on those files: validation (unique
   barcodes, 2,000-item cap), checkout, undo, archive, demo-data removal.
 - `src/lib/format.ts` — money formatting, period maths (`day`/`month`/`year`)

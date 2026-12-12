@@ -25,6 +25,9 @@ type FolderSave = {
 
 const FolderSave = registerPlugin<FolderSave>('FolderSave')
 
+/** The answer for a save that went into the folder the user picked with the phone's picker. */
+export const PICKED_FOLDER = 'folder you picked'
+
 export const isNativeApp = () => Capacitor.isNativePlatform()
 
 async function attempt(send: () => Promise<void>, where: string): Promise<SavedFile> {
@@ -37,7 +40,7 @@ async function attempt(send: () => Promise<void>, where: string): Promise<SavedF
 }
 
 const folderSave = (name: string, data: string, type: string, failAt?: FailAt) =>
-  attempt(() => FolderSave.save({ name, data, type, failAt }), 'folder you picked')
+  attempt(() => FolderSave.save({ name, data, type, failAt }), PICKED_FOLDER)
 
 /** Writes into the phone's own Documents folder; false when the phone blocks it. */
 async function writeDocuments(name: string, contents: string): Promise<boolean> {
@@ -70,7 +73,7 @@ async function saveNative(name: string, contents: string, type: string): Promise
  */
 export async function saveQuiet(name: string, contents: string, type: string): Promise<SavedFile> {
   if (await writeDocuments(name, contents)) return { ok: true, where: 'Documents folder' }
-  return attempt(() => FolderSave.saveQuiet({ name, data: contents, type }), 'folder you picked')
+  return attempt(() => FolderSave.saveQuiet({ name, data: contents, type }), PICKED_FOLDER)
 }
 
 /** Test build only: saves tally-test.json into the picked folder, with one step broken. */

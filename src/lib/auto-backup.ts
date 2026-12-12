@@ -11,6 +11,17 @@ export const AUTO_BACKUP_NAME = 'tally-auto-backup.json'
 export const AUTO_EVERY = 10 * 60 * 1000
 const KEY = 'tally:auto-backup'
 
+/** Set while the hook is mounted, so a manual backup can wake it up. */
+let wake: (() => void) | null = null
+
+/**
+ * Tries the automatic backup again now. Called when a manual backup lands, so
+ * a folder the user just picked is used at once instead of after ten minutes.
+ */
+export function autoSaveAgain() {
+  wake?.()
+}
+
 export type AutoSaved = { at: number; where: string | null }
 
 /** The last automatic save that landed, or null. */
@@ -94,6 +105,8 @@ export function useAutoBackup(state: StoreState) {
     const hidden = () => {
       if (document.visibilityState === 'hidden') void tick(true)
     }
+    const wakeMe = () => void tick(true)
+    wake = wakeMe
 
     void tick()
     const timer = window.setInterval(() => void tick(), 60_000)
@@ -114,6 +127,7 @@ export function useAutoBackup(state: StoreState) {
     return () => {
       stopped = true
       kick.current = () => {}
+      if (wake === wakeMe) wake = null
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', hidden)
       removeApp?.()
