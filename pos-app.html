@@ -159,6 +159,11 @@ main{padding:12px 14px 96px}
 .badge{font-size:9.5px;letter-spacing:.03em;padding:2px 7px;border-radius:999px;background:var(--brand-soft);color:var(--brand-dark);white-space:nowrap}
 .badge.low{background:#fef3c7;color:#92400e}
 .badge.out{background:var(--danger-soft);color:var(--danger)}
+.low{list-style:none;margin:-2px 0 0;padding:0}
+.low li{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
+.low li:first-child{border-top:0}
+.low .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:600}
+.low .lf{font-size:11px;color:var(--muted);white-space:nowrap}
 
 /* reports */
 .chips{display:flex;gap:6px;overflow-x:auto;padding:2px 0 4px;-webkit-overflow-scrolling:touch}
@@ -325,6 +330,11 @@ main{padding:12px 14px 96px}
         <button class="btn primary" id="addProductBtn">+ New</button>
       </div>
       <div class="stat-row" id="invStats"></div>
+      <div class="card" id="lowCard" hidden>
+        <h3 id="lowTitle"></h3>
+        <ul class="low" id="lowList"></ul>
+        <p class="muted" id="lowNote"></p>
+      </div>
       <ul class="inv" id="invList"></ul>
     </section>
 
@@ -375,7 +385,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.30</p>
+        <p class="muted" id="appVersion">Version 1.31</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -457,6 +467,7 @@ main{padding:12px 14px 96px}
   var APP_ID = "tindahan-pos";
   var SCHEMA = 1;
   var LOW_STOCK = 5;
+  var FULL_STOCK = 10;
   var DAY = 86400000;
 
   var SEED = [
@@ -1307,6 +1318,18 @@ main{padding:12px 14px 96px}
       stat("Stock value", money(value)) +
       stat("Low stock", String(low)) +
       stat("Out of stock", String(out));
+
+    // Items at or below the low mark, most urgent first, with the amount to reorder.
+    var need = products.filter(function (p) { return p.stock <= LOW_STOCK; })
+      .sort(function (a, b) { return a.stock - b.stock || a.name.localeCompare(b.name); });
+    el("lowCard").hidden = !need.length;
+    el("lowTitle").textContent = "To reorder \u00B7 " + count(need.length, "item");
+    el("lowNote").textContent = "The number brings stock back to " + FULL_STOCK + ".";
+    el("lowList").innerHTML = need.map(function (p) {
+      return '<li><span class="nm">' + esc(p.name) + "</span>" +
+        '<span class="lf">' + (p.stock > 0 ? p.stock + " left" : "Out") + "</span>" +
+        '<span class="badge ' + (p.stock > 0 ? "low" : "out") + '">+ ' + (FULL_STOCK - p.stock) + "</span></li>";
+    }).join("");
 
     if (!list.length) {
       el("invList").innerHTML = '<li class="empty"><h3>No products</h3><p>Tap “+ New” to add one.</p></li>';
