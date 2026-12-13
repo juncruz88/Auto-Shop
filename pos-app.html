@@ -386,7 +386,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.35</p>
+        <p class="muted" id="appVersion">Version 1.36</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -864,7 +864,6 @@ main{padding:12px 14px 96px}
     el("utangStats").innerHTML = stat("Total utang", money(total)) + stat("Customers", String(list.length));
     if (!list.length) {
       el("utangList").innerHTML = '<li class="empty"><h3>No utang</h3><p>On Sell, tap Charge and choose Utang to put a sale on credit.</p></li>';
-      fitMoney();
       return;
     }
     el("utangList").innerHTML = list.map(function (c) {
@@ -875,7 +874,6 @@ main{padding:12px 14px 96px}
           '<span class="badge low">Utang</span></div>' +
       "</button></li>";
     }).join("");
-    fitMoney();
   }
 
   function openUtangSheet(key) {
@@ -919,6 +917,7 @@ main{padding:12px 14px 96px}
     credits.push({ ts: Date.now(), type: "paid", name: c.name, key: key, amount: amount });
     persistCredits();
     renderUtang();
+    fitMoney();
     if (amount < c.balance) {
       openUtangSheet(key);
       saveToast("Paid " + money(amount) + " \u00B7 " + money(c.balance - amount) + " left");
@@ -966,6 +965,7 @@ main{padding:12px 14px 96px}
     persistCart();
     renderCart();
     renderToday();
+    fitMoney();
     return true;
   }
 
@@ -981,6 +981,7 @@ main{padding:12px 14px 96px}
     }
     persistCart();
     renderCart();
+    fitMoney();
   }
 
   function renderCart() {
@@ -1012,14 +1013,12 @@ main{padding:12px 14px 96px}
     el("barCount").textContent = n + (n === 1 ? " item" : " items");
     el("barTotal").textContent = money(cartTotal());
     el("chargeBtn").disabled = n === 0;
-    fitMoney();
   }
 
   function renderToday() {
     var from = startOfToday();
     var sum = sales.reduce(function (a, s) { return s.ts >= from ? a + s.total : a; }, 0);
     el("todayTotal").textContent = money(sum);
-    fitMoney();
   }
 
   /* ---------------------------------------------------------------- scanning */
@@ -1186,18 +1185,19 @@ main{padding:12px 14px 96px}
         box.className = "change-box";
         box.innerHTML = "<span>Change</span><strong>" + money(0) + "</strong>";
         btn.disabled = true;
-        return;
-      }
-      var diff = received - due();
-      if (diff < 0) {
-        box.className = "change-box short";
-        box.innerHTML = "<span>Short</span><strong>" + money(-diff) + "</strong>";
-        btn.disabled = true;
       } else {
-        box.className = "change-box ok";
-        box.innerHTML = "<span>Change</span><strong>" + money(diff) + "</strong>";
-        btn.disabled = false;
+        var diff = received - due();
+        if (diff < 0) {
+          box.className = "change-box short";
+          box.innerHTML = "<span>Short</span><strong>" + money(-diff) + "</strong>";
+          btn.disabled = true;
+        } else {
+          box.className = "change-box ok";
+          box.innerHTML = "<span>Change</span><strong>" + money(diff) + "</strong>";
+          btn.disabled = false;
+        }
       }
+      // One measure per change of the cash or the discount, not one per render.
       fitMoney(el("sheetBody"));
     }
 
@@ -1210,7 +1210,6 @@ main{padding:12px 14px 96px}
       el("cashChips").innerHTML = '<button type="button" data-cash="' + (d / 100).toFixed(2) + '">Exact</button>' +
         chips.map(function (c) { return '<button type="button" data-cash="' + (c / 100).toFixed(2) + '">' + pesoShort(c) + "</button>"; }).join("");
       update();
-      fitMoney(el("sheetBody"));
     }
 
     el("discChips").addEventListener("click", function (e) {
@@ -1393,7 +1392,6 @@ main{padding:12px 14px 96px}
 
     if (!list.length) {
       el("invList").innerHTML = '<li class="empty"><h3>No products</h3><p>Tap “+ New” to add one.</p></li>';
-      fitMoney();
       return;
     }
 
@@ -1407,7 +1405,6 @@ main{padding:12px 14px 96px}
           '<span class="' + cls + '">' + label + "</span></div>" +
       "</button></li>";
     }).join("");
-    fitMoney();
   }
 
   function ean13Check(d12) {
@@ -1493,6 +1490,7 @@ main{padding:12px 14px 96px}
       closeSheet();
       renderInventory();
       renderCart();
+      fitMoney();
       saveToast(p ? "Product updated" : "Product added");
     });
 
@@ -1506,6 +1504,7 @@ main{padding:12px 14px 96px}
         closeSheet();
         renderInventory();
         renderCart();
+        fitMoney();
         saveToast("Product deleted");
       });
     }
@@ -1583,7 +1582,6 @@ main{padding:12px 14px 96px}
     renderLastBackup();
     loadAutoFiles();
     loadPrivateCopies();
-    fitMoney();
   }
 
   // One bar is one day of cash in, by the same rule as the card.
@@ -2456,6 +2454,7 @@ main{padding:12px 14px 96px}
     if (name === "stock") renderInventory();
     if (name === "utang") renderUtang();
     if (name === "report") renderReports();
+    fitMoney();
   }
 
   function renderAll() {
@@ -2466,6 +2465,7 @@ main{padding:12px 14px 96px}
     if (currentTab === "report") renderReports();
     renderLastBackup();
     renderUndo();
+    fitMoney();
   }
 
   /* ---------------------------------------------------------------- events */
@@ -2543,6 +2543,7 @@ main{padding:12px 14px 96px}
         x.setAttribute("aria-pressed", x === b ? "true" : "false");
       });
       renderReports();
+      fitMoney();
     });
 
     el("backupBtn").addEventListener("click", exportBackup);
