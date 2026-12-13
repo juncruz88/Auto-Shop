@@ -4,7 +4,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Button } from '../components/Button'
 import { IconButton } from '../components/IconButton'
 import { SearchField } from '../components/SearchField'
-import { cleanCode, periodFor, summarize } from '../lib/format'
+import { cleanCode, figureFit, periodFor, summarize } from '../lib/format'
 import { useStore } from '../lib/store'
 import type { Notify } from '../lib/toast'
 import type { CartLine, Item } from '../lib/types'
@@ -243,7 +243,9 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
         <aside className="hidden md:block">
           <div className="card sticky top-6 p-5">
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Amount due</p>
-            <p className="mt-1 text-[32px] leading-none font-semibold tabular-nums">{money(total)}</p>
+            <p className={`mt-1 leading-none font-semibold break-all tabular-nums ${figureFit(money(total), 'hero')}`}>
+              {money(total)}
+            </p>
             <p className="mt-1 text-[12px] text-muted">
               {units} {units === 1 ? 'item' : 'items'} · {lines.length} {lines.length === 1 ? 'line' : 'lines'}
             </p>
@@ -267,7 +269,9 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
               <p className="text-[11px] text-muted">
                 {units} {units === 1 ? 'item' : 'items'}
               </p>
-              <p className="text-[19px] leading-tight font-semibold tabular-nums">{money(total)}</p>
+              <p className={`leading-tight font-semibold break-all tabular-nums ${figureFit(money(total), 'bar')}`}>
+                {money(total)}
+              </p>
             </div>
             <Button variant="primary" size="lg" onClick={onCharge}>
               Charge

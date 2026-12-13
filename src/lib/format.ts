@@ -54,41 +54,44 @@ export const round2 = (n: number) => Math.round(n * 100) / 100
 
 /**
  * Font-size classes that keep one money figure whole on a narrow phone.
- * A longer figure steps down, so no digit is cut off with "…".
+ * Two steps per kind: a short figure gets the big size, a long one the small
+ * size. Each max is where the measured text still fits the box at 320 px.
  * The class names stay literal so the stylesheet keeps them.
  */
 const FIGURE_FIT = {
-  /** KPI card on a phone. Over 12 characters the card takes the whole row. */
+  /** Card on a phone: half a row is 108 px, the whole row is 249 px. */
   kpi: [
-    [9, 'text-[18px] sm:text-[21px]'],
-    [12, 'text-[15px] sm:text-[21px]'],
-    [15, 'text-[18px] sm:text-[19px]'],
-    [18, 'text-[16px] sm:text-[17px]'],
-    [Infinity, 'text-[14px] sm:text-[15px]'],
+    [10, 'text-[18px] sm:text-[21px]'],
+    [Infinity, 'text-[18px] sm:text-[17px]'],
   ],
-  /** Card total, ~256 px wide at 320 px. */
+  /** Card total, 256 px wide at 320 px. */
   total: [
-    [9, 'text-[27px] sm:text-[30px]'],
-    [13, 'text-[24px] sm:text-[30px]'],
-    [16, 'text-[22px] sm:text-[26px]'],
-    [20, 'text-[18px] sm:text-[22px]'],
-    [Infinity, 'text-[15px] sm:text-[19px]'],
+    [17, 'text-[27px] sm:text-[30px]'],
+    [Infinity, 'text-[20px] sm:text-[24px]'],
   ],
-  /** Sheet total on the dark rail, ~248 px wide at 320 px. */
+  /** Sheet total on the dark rail, 248 px wide at 320 px. */
   hero: [
-    [9, 'text-[30px] sm:text-[30px]'],
-    [12, 'text-[26px] sm:text-[30px]'],
-    [16, 'text-[22px] sm:text-[28px]'],
-    [20, 'text-[17px] sm:text-[24px]'],
-    [Infinity, 'text-[15px] sm:text-[20px]'],
+    [15, 'text-[30px]'],
+    [Infinity, 'text-[20px] sm:text-[24px]'],
+  ],
+  /** Basket total in the phone's charge bar, 168 px wide at 320 px. */
+  bar: [
+    [15, 'text-[19px]'],
+    [Infinity, 'text-[15px]'],
   ],
 } as const
 
-export function figureFit(text: string, kind: 'kpi' | 'total' | 'hero' = 'kpi') {
+/** Longest figure that still fits half a KPI card. */
+const KPI_HALF = FIGURE_FIT.kpi[0][0]
+
+export function figureFit(text: string, kind: 'kpi' | 'total' | 'hero' | 'bar' = 'kpi') {
   const len = text.trim().length
   const step = FIGURE_FIT[kind].find(([max]) => len <= max) ?? FIGURE_FIT[kind][0]
   return step[1]
 }
+
+/** True when a KPI figure needs the whole row, not half of it. */
+export const figureWide = (text: string) => text.trim().length > KPI_HALF
 
 /* ---------------------------------------------------------------- periods */
 

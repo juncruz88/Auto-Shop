@@ -10,6 +10,7 @@ import {
   isCurrentPeriod,
   buckets,
   figureFit,
+  figureWide,
   percentChange,
   periodFor,
   previousPeriod,
@@ -250,7 +251,7 @@ function Kpi({
 }) {
   /** A long figure takes the whole row and steps down, so no digit is lost. */
   const size = figureFit(value)
-  const wide = value.length > 12
+  const wide = figureWide(value)
 
   return (
     <div className={`card px-3 py-3 sm:px-4 ${wide ? 'col-span-2 sm:col-span-1' : ''} ${strong ? 'bg-rail text-white outline-rail' : ''}`}>
