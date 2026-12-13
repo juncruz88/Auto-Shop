@@ -34,6 +34,7 @@ textarea{width:100%;min-height:86px;margin:9px 0;padding:10px;border:1px solid v
 textarea:focus,select:focus,input:focus{outline:2px solid #99f6e4;outline-offset:1px}
 .status{color:var(--mut);font-size:12.5px}
 .status.err{color:#b42318}
+.status .now{white-space:nowrap}
 .cols{list-style:none;margin:0;padding:0;display:grid;gap:7px}
 .cols li{display:grid;grid-template-columns:auto auto 1fr auto;gap:9px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:7px 9px;background:#fff}
 .cols li.off{background:#fafafa}
@@ -2021,7 +2022,8 @@ $('#file').onchange=async e=>{
       if(rows.length<2) throw new Error('no rows');
       state.bookName=f.name.replace(/\.[^.]+$/,'');
       useRaw(rows,state.bookName);
-      status.textContent+=' · CSV read as '+csv.enc;
+      status.textContent+=' · ';
+      status.insertAdjacentHTML('beforeend','<span class="now">CSV read as '+csv.enc+'</span>');
     }
   }catch(err){
     status.textContent=READ_ERROR[err.message]
@@ -2089,7 +2091,8 @@ $('#addFile').onchange=async e=>{
     }else{
       const csv=decodeCsv(bytes);
       applyAdd(parseCSV(csv.text));
-      st.textContent+=' · CSV read as '+csv.enc;
+      st.textContent+=' · ';
+      st.insertAdjacentHTML('beforeend','<span class="now">CSV read as '+csv.enc+'</span>');
     }
   }catch(err){
     st.textContent='That file could not be added ('+(err.message||'unknown error')+').';
