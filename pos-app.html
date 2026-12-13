@@ -386,7 +386,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.36</p>
+        <p class="muted" id="appVersion">Version 1.37</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -1103,6 +1103,13 @@ main{padding:12px 14px 96px}
   }
 
   /* ---------------------------------------------------------------- checkout */
+  // The quick cash chips for an amount due.
+  function cashChipsHtml(due) {
+    var chips = [2000, 5000, 10000, 20000, 50000, 100000].filter(function (c) { return c >= due; }).slice(0, 5);
+    return '<button type="button" data-cash="' + (due / 100).toFixed(2) + '">Exact</button>' +
+      chips.map(function (c) { return '<button type="button" data-cash="' + (c / 100).toFixed(2) + '">' + pesoShort(c) + "</button>"; }).join("");
+  }
+
   function openCheckout() {
     if (!cart.length) return;
     var subtotal = cartTotal();
@@ -1124,12 +1131,12 @@ main{padding:12px 14px 96px}
         '<div class="cash-in"><span>\u20B1</span>' +
           '<input id="discIn" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" aria-label="Custom peso discount">' +
         "</div></div>" +
-      '<div class="disc-line" id="discLine" hidden><span>Less discount</span><strong id="discAmt">' + money(0) + "</strong></div>" +
+      '<div class="disc-line" id="discLine" hidden><span>Less discount</span><strong id="discAmt">\u2212' + money(0) + "</strong></div>" +
       '<label class="field" id="cashField"><span>Cash received</span>' +
         '<div class="cash-in"><span>\u20B1</span>' +
           '<input id="cashIn" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00">' +
         "</div></label>" +
-      '<div class="chips cash" id="cashChips"></div>' +
+      '<div class="chips cash" id="cashChips">' + cashChipsHtml(subtotal) + "</div>" +
       '<div class="change-box" id="changeBox"><span>Change</span><strong>' + money(0) + "</strong></div>" +
       '<div id="utangBox" hidden>' +
         '<label class="field"><span>Customer name</span>' +
@@ -1206,9 +1213,7 @@ main{padding:12px 14px 96px}
       el("dueVal").textContent = money(d);
       el("discLine").hidden = discount <= 0;
       el("discAmt").textContent = "\u2212" + money(discount);
-      var chips = [2000, 5000, 10000, 20000, 50000, 100000].filter(function (c) { return c >= d; }).slice(0, 5);
-      el("cashChips").innerHTML = '<button type="button" data-cash="' + (d / 100).toFixed(2) + '">Exact</button>' +
-        chips.map(function (c) { return '<button type="button" data-cash="' + (c / 100).toFixed(2) + '">' + pesoShort(c) + "</button>"; }).join("");
+      el("cashChips").innerHTML = cashChipsHtml(d);
       update();
     }
 
@@ -1248,6 +1253,7 @@ main{padding:12px 14px 96px}
     el("utangName").addEventListener("input", function () {
       if (mode === "utang") btn.disabled = !el("utangName").value.trim();
     });
+    // The sheet is already right from its HTML, so it gets one fit: in openSheet.
     el("cancelPay").addEventListener("click", closeSheet);
     btn.addEventListener("click", function () {
       if (mode === "utang") {
@@ -1258,8 +1264,6 @@ main{padding:12px 14px 96px}
         completeSale(toCents(cashIn.value), discount);
       }
     });
-
-    paint();
   }
 
   function completeSale(received, discount, creditName) {
@@ -2533,7 +2537,11 @@ main{padding:12px 14px 96px}
       if (b) openUtangSheet(b.getAttribute("data-cust"));
     });
 
-    el("countIn").addEventListener("input", renderClose);
+    el("countIn").addEventListener("input", function () {
+      renderClose();
+      // The result can be a long figure: measure that one box, not the whole page.
+      fitMoney(el("closeBox"));
+    });
 
     el("rangeChips").addEventListener("click", function (e) {
       var b = e.target.closest("[data-range]");
