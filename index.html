@@ -258,11 +258,8 @@ function sniff(text){
 }
 /* a bank export can use the older Windows encoding; read UTF-8 first, then fall back */
 function decodeCsv(bytes){
-  try{ return new TextDecoder('utf-8',{fatal:true}).decode(bytes); }
-  catch(e){
-    try{ return new TextDecoder('windows-1252').decode(bytes); }
-    catch(e2){ return new TextDecoder('iso-8859-1').decode(bytes); }
-  }
+  try{ return {text:new TextDecoder('utf-8',{fatal:true}).decode(bytes),enc:'UTF-8'}; }
+  catch(e){ return {text:new TextDecoder('windows-1252').decode(bytes),enc:'windows-1252'}; }
 }
 function parseCSV(text){
   text=text.replace(/^\uFEFF/,'');
@@ -2019,10 +2016,12 @@ $('#file').onchange=async e=>{
       fillSheets(book);
       openSheet(0);
     }else{
-      const rows=parseCSV(decodeCsv(bytes));
+      const csv=decodeCsv(bytes);
+      const rows=parseCSV(csv.text);
       if(rows.length<2) throw new Error('no rows');
       state.bookName=f.name.replace(/\.[^.]+$/,'');
       useRaw(rows,state.bookName);
+      status.textContent+=' · CSV read as '+csv.enc;
     }
   }catch(err){
     status.textContent=READ_ERROR[err.message]
@@ -2088,7 +2087,9 @@ $('#addFile').onchange=async e=>{
       $('#addSheetWrap').hidden=book.sheetNames.length<2;
       applyAdd(book.read(0).rows);
     }else{
-      applyAdd(parseCSV(decodeCsv(bytes)));
+      const csv=decodeCsv(bytes);
+      applyAdd(parseCSV(csv.text));
+      st.textContent+=' · CSV read as '+csv.enc;
     }
   }catch(err){
     st.textContent='That file could not be added ('+(err.message||'unknown error')+').';
