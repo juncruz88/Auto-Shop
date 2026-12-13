@@ -1328,6 +1328,255 @@ textarea {
   margin-left: auto;
 }
 
+/* ---------- Invoice and receipt ---------- */
+
+/* The way in from a saved work order. */
+.invoice-open-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+/* The page the customer reads, on screen and on paper. */
+.invoice-paper {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px 16px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.invoice-shop {
+  padding-bottom: 10px;
+  margin-bottom: 14px;
+  border-bottom: 2px solid var(--ink);
+}
+
+.invoice-shop strong {
+  display: block;
+  font-size: 17px;
+}
+
+.invoice-shop span {
+  display: block;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.invoice-doc-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.invoice-title {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.invoice-doc-meta {
+  color: var(--ink-soft);
+  font-size: 12px;
+  text-align: right;
+}
+
+.invoice-party {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 14px;
+  margin-bottom: 14px;
+}
+
+.invoice-field {
+  min-width: 0;
+}
+
+.invoice-label {
+  display: block;
+  font-size: 10.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.invoice-field b {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.invoice-lines {
+  border-top: 1px solid var(--line);
+  margin-bottom: 12px;
+}
+
+.invoice-line {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid #f0f3f6;
+}
+
+.invoice-line-main {
+  min-width: 0;
+}
+
+.invoice-line-name {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.invoice-line-meta {
+  display: block;
+  color: var(--ink-faint);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.invoice-line-amount {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.invoice-totals {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-width: 100%;
+  margin-left: auto;
+}
+
+.invoice-total-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+.invoice-total-row span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.invoice-total-row b {
+  flex: none;
+  white-space: nowrap;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.invoice-grand {
+  margin-top: 3px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.invoice-due b {
+  color: #b42318;
+}
+
+.invoice-credit b {
+  color: #067647;
+}
+
+.invoice-payments {
+  margin-top: 14px;
+}
+
+.invoice-payments h4 {
+  margin: 0 0 4px;
+  font-size: 11px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.invoice-thanks {
+  margin-top: 14px;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.invoice-notice {
+  margin-top: 10px;
+}
+
+.invoice-foot-note {
+  max-width: 280px;
+}
+
+@media (max-width: 520px) {
+  .invoice-paper {
+    padding: 14px 12px;
+  }
+
+  .invoice-open-row .btn {
+    width: 100%;
+  }
+
+  .invoice-party {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .invoice-totals {
+    width: 100%;
+  }
+
+  .invoice-foot-note {
+    max-width: none;
+  }
+}
+
+/* The copy the print dialog prints. It never shows on the page itself. */
+.print-sheet {
+  display: none;
+}
+
+@media print {
+  body > *:not(.print-sheet) {
+    display: none !important;
+  }
+
+  .print-sheet {
+    display: block;
+  }
+
+  .print-sheet .invoice-paper {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    font-size: 12pt;
+  }
+
+  .print-sheet .invoice-line,
+  .print-sheet .invoice-total-row {
+    break-inside: avoid;
+  }
+}
+
 /* ---------- Responsive ---------- */
 
 @media (max-width: 1080px) {

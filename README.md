@@ -75,6 +75,16 @@ The **Cash-up** tab counts the drawer and closes the trading day. Enter the cash
 
 A closed day is frozen: receipts and refunds dated that day cannot be added, edited or deleted, and a work order holding money from that day cannot be deleted until the day is reopened. Reopening asks for the word `REOPEN` and releases the lock, but keeps the count, variance and note on record. Locking the day again adds a fresh count beside the earlier ones, so the history still shows what was originally counted.
 
+## Invoice and receipt
+
+Open a saved work order and tap **Invoice / receipt**. It shows the shop name, address and phone
+from Settings, the customer and vehicle, every labor and part line, the totals, the payments and the
+balance. A work order that is paid in full reads as a receipt.
+
+**Print / Save as PDF** sends the page to the phone's print dialog, where the same dialog can save a
+PDF instead of printing. **Share** sends the amounts as text to Viber, Messages or any app that
+shares. The Android app prints through the system print service, which Android 5 and newer have.
+
 ## Automatic backups
 
 On Android, every automatic snapshot is also written to `Downloads/Ridgeline Auto Shop` and the newest 10 are kept. These files are outside the app's private data, so they remain after clearing the app's storage; the Settings page lists them for restore. Android 10 and newer uses MediaStore and needs no storage permission. Android 6–9 asks for the legacy storage permission the first time it saves to shared Downloads and falls back to IndexedDB if permission is denied.

@@ -458,9 +458,15 @@ function dayClosesFrom(input: unknown[]): { items: DayClose[]; skipped: number }
 
 function settingsFrom(value: unknown, fallback: ShopSettings): ShopSettings {
   const entry = isObject(value) ? value : {};
+  // A backup made before the invoice header existed has no address or phone,
+  // so the open shop keeps its own rather than losing it in a restore.
+  const address = cleanText(entry.address, 200) || fallback.address || '';
+  const phone = cleanText(entry.phone, 40) || fallback.phone || '';
   return {
     shopName: cleanText(entry.shopName, 60) || fallback.shopName,
     currency: oneOf(entry.currency, CURRENCY_CODES, fallback.currency),
+    ...(address ? { address } : {}),
+    ...(phone ? { phone } : {}),
   };
 }
 

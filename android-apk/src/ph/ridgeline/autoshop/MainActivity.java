@@ -2,11 +2,15 @@ package ph.ridgeline.autoshop;
 
 import android.Manifest;
 import android.app.Activity;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.print.PrintAttributes;
+import android.print.PrintDocumentAdapter;
+import android.print.PrintManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
@@ -227,7 +231,7 @@ public class MainActivity extends Activity {
                 == PackageManager.PERMISSION_GRANTED;
     }
 
-    /** Opens the latest GitHub Release in the system browser. */
+    /** Opens the latest GitHub Release in the system browser, prints and shares. */
     private class AppBridge {
         @JavascriptInterface
         public void openReleases() {
@@ -236,6 +240,47 @@ public class MainActivity extends Activity {
                     startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES_URL)));
                 } catch (Exception error) {
                     toast("Could not open the releases page");
+                }
+            });
+        }
+
+        /** Shows the invoice in the Android print dialog, which can save a PDF. */
+        @JavascriptInterface
+        public void printInvoice(final String html) {
+            runOnUiThread(() -> {
+                final WebView printer = new WebView(MainActivity.this);
+                printer.getSettings().setJavaScriptEnabled(false);
+                printer.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public void onPageFinished(WebView view, String url) {
+                        PrintManager manager =
+                                (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                        if (manager == null) {
+                            toast("This phone cannot print");
+                            return;
+                        }
+                        PrintDocumentAdapter adapter =
+                                view.createPrintDocumentAdapter("invoice");
+                        manager.print("invoice", adapter,
+                                new PrintAttributes.Builder().build());
+                    }
+                });
+                printer.loadDataWithBaseURL(null, html, "text/html", "utf-8", null);
+            });
+        }
+
+        /** Hands the invoice text to Viber, Messages or any app that can share. */
+        @JavascriptInterface
+        public void shareText(final String title, final String text) {
+            runOnUiThread(() -> {
+                Intent intent = new Intent(Intent.ACTION_SEND);
+                intent.setType("text/plain");
+                intent.putExtra(Intent.EXTRA_SUBJECT, title);
+                intent.putExtra(Intent.EXTRA_TEXT, text);
+                try {
+                    startActivity(Intent.createChooser(intent, "Share the invoice"));
+                } catch (Exception error) {
+                    toast("No app can share this");
                 }
             });
         }

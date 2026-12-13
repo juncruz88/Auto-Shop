@@ -56,6 +56,8 @@ export default function Settings() {
   const offDevice = useBackupHealth();
   const [shopName, setShopName] = useState(state.settings.shopName);
   const [currency, setCurrency] = useState(state.settings.currency);
+  const [address, setAddress] = useState(state.settings.address ?? '');
+  const [phone, setPhone] = useState(state.settings.phone ?? '');
   const [taxPercentInput, setTaxPercentInput] = useState(() => rateInput(state.taxRate));
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -88,6 +90,8 @@ export default function Settings() {
   const dirty =
     shopName.trim() !== state.settings.shopName ||
     currency !== state.settings.currency ||
+    address.trim() !== (state.settings.address ?? '') ||
+    phone.trim() !== (state.settings.phone ?? '') ||
     nextTaxRate !== state.taxRate;
   // A replace drops the money records and the counts, so each past Cash-up day
   // and each closed day it rewrites is named in the question. The words come
@@ -210,10 +214,17 @@ export default function Settings() {
     const name = shopName.trim() || 'My Auto Shop';
     dispatch({
       type: 'settings/save',
-      settings: { shopName: name, currency },
+      settings: {
+        shopName: name,
+        currency,
+        ...(address.trim() ? { address: address.trim() } : {}),
+        ...(phone.trim() ? { phone: phone.trim() } : {}),
+      },
       taxRate: nextTaxRate,
     });
     setShopName(name);
+    setAddress(address.trim());
+    setPhone(phone.trim());
     setTaxPercentInput(rateInput(nextTaxRate));
     flash('Shop details saved.');
   }
@@ -332,7 +343,7 @@ export default function Settings() {
     <div className="page">
       <PageHeader
         title="Shop settings"
-        subtitle="The name, currency, tax rate and backups used by this shop."
+        subtitle="The name, address, phone, currency, tax rate and backups used by this shop."
       />
       {notice ? (
         <p className="page-status" role="status">
@@ -366,6 +377,27 @@ export default function Settings() {
                 </option>
               ))}
             </select>
+          </Field>
+          <Field
+            label="Address"
+            className="span-2"
+            hint="Shown at the top of an invoice or receipt. Leave it blank to hide it."
+          >
+            <input
+              value={address}
+              onChange={(event) => setAddress(event.target.value)}
+              placeholder="Street, barangay, city"
+              maxLength={200}
+            />
+          </Field>
+          <Field label="Phone" hint="Shown under the address on an invoice.">
+            <input
+              type="tel"
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+              placeholder="0917 000 0000"
+              maxLength={40}
+            />
           </Field>
           <Field
             label="Tax rate (%)"

@@ -22,6 +22,7 @@ import {
 import { Button, Field, Modal } from './ui';
 import ScanModal from './ScanModal';
 import PaymentModal from './PaymentModal';
+import InvoiceModal from './InvoiceModal';
 
 /** A tax rate as a percentage typed into the field: 0.0825 → "8.25". */
 function rateText(rate: number): string {
@@ -63,6 +64,7 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
   const [lineText, setLineText] = useState<Record<string, { qty?: string; price?: string }>>({});
   const [scanning, setScanning] = useState(false);
   const [paying, setPaying] = useState(false);
+  const [invoicing, setInvoicing] = useState(false);
   const [custom, setCustom] = useState({
     kind: 'labor' as 'labor' | 'part',
     description: '',
@@ -270,6 +272,14 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
         </>
       }
     >
+      {savedJob ? (
+        <div className="invoice-open-row">
+          <span className="muted">Give the customer a copy of this work order.</span>
+          <Button variant="secondary" size="sm" onClick={() => setInvoicing(true)}>
+            Invoice / receipt
+          </Button>
+        </div>
+      ) : null}
       <div className="form-grid cols-2">
         <Field label="Customer">
           <select value={form.customerId} onChange={(event) => chooseCustomer(event.target.value)}>
@@ -637,6 +647,9 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
       {scanning ? <ScanModal onClose={() => setScanning(false)} onPick={addItemLine} /> : null}
       {paying && savedJob ? (
         <PaymentModal job={savedJob} onClose={() => setPaying(false)} />
+      ) : null}
+      {invoicing && savedJob ? (
+        <InvoiceModal job={savedJob} onClose={() => setInvoicing(false)} />
       ) : null}
     </Modal>
   );

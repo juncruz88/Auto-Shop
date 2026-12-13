@@ -17,6 +17,9 @@ export type Tone = 'slate' | 'blue' | 'amber' | 'green' | 'red' | 'orange';
 export interface ShopSettings {
   shopName: string;
   currency: string;
+  /** Shown under the name at the top of an invoice or receipt. */
+  address?: string;
+  phone?: string;
 }
 
 export interface Customer {
