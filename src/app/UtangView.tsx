@@ -222,7 +222,7 @@ function PaySheet({
             <div>
               <p className="text-[11.5px] font-semibold text-ink-2">What they paid</p>
               <ul className="mt-1 divide-y divide-line overflow-hidden rounded-[10px] ring-1 ring-line">
-                {account.payments.slice(0, 12).map((payment) => {
+                {account.payments.map((payment) => {
                   const asking = removeId === payment.id
                   return (
                     <li key={payment.id} className="flex items-center gap-1.5 px-3 py-2 text-[12.5px]">
