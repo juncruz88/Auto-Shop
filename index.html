@@ -1109,7 +1109,8 @@ function renderControls(){
     +state.cols.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
   cc.value=keepCol&&state.cols.some(c=>c.orig===+keepCol)?keepCol:'-1';
   /* the two money columns: a guess from the titles, and the lists for any table */
-  const pick=re=>visible.find(c=>re.test(c.title.trim().replace(/[\s._\/-]+/g,' ')));
+  const pick=re=>visible.find(c=>kindAt(c.orig)==='num'&&!NOT_MONEY.test(c.title)
+    &&re.test(c.title.trim().replace(/[\s._\/-]+/g,' ')));
   let guessOut=pick(OUT_TITLE), guessIn=pick(IN_TITLE);
   /* one title that names both sides ("Debit/Credit") picks neither */
   if(guessOut&&guessIn&&guessOut===guessIn) guessOut=guessIn=null;
@@ -1131,6 +1132,9 @@ function renderControls(){
    "Debit", "Amount Debited", "Withdrawal", "Money out", and the other side the same way */
 const OUT_TITLE=/\b(?:debits?|debited|dr|withdrawals?|withdrew|money\s*out|cash\s*out|paid\s*out|payments?\s*out|amount\s*out|outgoing|outflow)\b/i;
 const IN_TITLE=/\b(?:credits?|credited|cr|deposits?|lodgements?|money\s*in|cash\s*in|paid\s*in|payments?\s*in|amount\s*in|incoming|inflow)\b/i;
+/* a name that holds a word such as these is not money, even when its cells are numbers:
+   "Credit Terms" with 30, 60 and 90 in it, or "Payment method" */
+const NOT_MONEY=/\b(?:terms?|methods?|days?|limits?|periods?|rates?|counts?|numbers?|refs?|references?|dates?|types?|status)\b/i;
 /* a bank export can end with "TOTAL", "End of statement", or repeat its title row after a page break.
    Such a line holds very few cells and no date, and its words say it is a summary. */
 const JUNK_WORD=/^(grand\s+)?totals?$|^sub\s*-?totals?$|^page\b|^continued$|^cont\.$|^end of (statement|report|file|list|account)\b|^(opening|closing|ending|beginning|starting|available|running)\s+balance$|^balance\s+(forward|carried|c\/f|b\/f|b\/d)$|^statement\s+(period|date|summary|from)$|^prepared by\b|^generated (on|by)\b|^printed (on|by)\b|^no transactions\b|^nothing follows\b|^summary$/i;
