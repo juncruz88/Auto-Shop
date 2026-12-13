@@ -399,17 +399,27 @@ export function SettingsView({ notify }: { notify: Notify }) {
 
             {pending && (
               <div className="mt-3 rounded-[12px] bg-danger-tint px-3 py-3">
-                <p className="text-[12.5px] font-semibold text-danger">Replace everything on this device?</p>
-                <p className="mt-0.5 text-[11.5px] leading-snug text-danger">
-                  This backup holds {pending.state.items.length.toLocaleString()} items and{' '}
-                  {pending.state.sales.length.toLocaleString()} sales
-                  {pending.exportedAt ? ` from ${dateLabel(pending.exportedAt)}` : ''}. Your current items, sales, store name and
-                  currency will be replaced.
-                  {pending.dayCopy ? ' A day copy holds the last month of sales only, so your older sales stay on this phone.' : ''}
+                <p className="text-[12.5px] font-semibold text-danger">
+                  {pending.dayCopy ? 'Restore this day copy?' : 'Replace everything on this device?'}
                 </p>
+                {pending.dayCopy ? (
+                  <p className="mt-0.5 text-[11.5px] leading-snug text-danger">
+                    This day copy holds {pending.state.items.length.toLocaleString()} items and{' '}
+                    {pending.state.sales.length.toLocaleString()} sales
+                    {pending.exportedAt ? ` from ${dateLabel(pending.exportedAt)}` : ''}. Your items, store name and currency will be
+                    replaced. The sales on this phone stay, and the sales in this copy are added to them.
+                  </p>
+                ) : (
+                  <p className="mt-0.5 text-[11.5px] leading-snug text-danger">
+                    This backup holds {pending.state.items.length.toLocaleString()} items and{' '}
+                    {pending.state.sales.length.toLocaleString()} sales
+                    {pending.exportedAt ? ` from ${dateLabel(pending.exportedAt)}` : ''}. Your current items, sales, store name and
+                    currency will be replaced.
+                  </p>
+                )}
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button size="sm" variant="danger" onClick={applyBackup}>
-                    Replace my data
+                    {pending.dayCopy ? 'Restore this copy' : 'Replace my data'}
                   </Button>
                   <Button size="sm" variant="ghost" onClick={() => setPending(null)}>
                     Cancel
