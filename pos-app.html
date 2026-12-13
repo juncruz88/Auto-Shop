@@ -386,7 +386,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.33</p>
+        <p class="muted" id="appVersion">Version 1.34</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -594,6 +594,23 @@ main{padding:12px 14px 96px}
 
   function stat(label, value) {
     return '<div class="stat"><span>' + esc(label) + "</span><strong>" + esc(value) + "</strong></div>";
+  }
+
+  // A long total shrinks to fit its card (16px in the CSS) down to 11px.
+  function fitStats() {
+    var vals = document.querySelectorAll(".stat strong");
+    var range = document.createRange();
+    for (var i = 0; i < vals.length; i++) {
+      var v = vals[i], size = 16;
+      v.style.fontSize = "";
+      if (!v.clientWidth) continue;
+      range.selectNodeContents(v);
+      // Keep 2 px of slack, so rounding can never cut the last digit.
+      while (size > 11 && range.getBoundingClientRect().width > v.clientWidth - 2) {
+        size -= 1;
+        v.style.fontSize = size + "px";
+      }
+    }
   }
 
   /* ---------------------------------------------------------------- storage */
@@ -811,6 +828,7 @@ main{padding:12px 14px 96px}
       .sort(function (a, b) { return b.balance - a.balance; });
     var total = list.reduce(function (a, c) { return a + c.balance; }, 0);
     el("utangStats").innerHTML = stat("Total utang", money(total)) + stat("Customers", String(list.length));
+    fitStats();
     if (!list.length) {
       el("utangList").innerHTML = '<li class="empty"><h3>No utang</h3><p>On Sell, tap Charge and choose Utang to put a sale on credit.</p></li>';
       return;
@@ -1321,6 +1339,7 @@ main{padding:12px 14px 96px}
       stat("Stock value", money(value)) +
       stat("Low stock", String(low)) +
       stat("Out of stock", String(out));
+    fitStats();
 
     // Items at or below the low mark, most urgent first, with the amount to reorder.
     var need = products.filter(function (p) { return p.stock <= LOW_STOCK; })
@@ -1516,6 +1535,7 @@ main{padding:12px 14px 96px}
       stat("Transactions", String(list.length + pays.length)) +
       stat("Items sold", String(items)) +
       stat("Avg. sale", money(avg));
+    fitStats();
 
     renderChart();
     renderClose();
@@ -2412,6 +2432,8 @@ main{padding:12px 14px 96px}
     Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (b) {
       b.addEventListener("click", function () { setTab(b.getAttribute("data-tab")); });
     });
+
+    window.addEventListener("resize", fitStats);
 
     var scanInput = el("scanInput");
     scanInput.addEventListener("input", function () {
