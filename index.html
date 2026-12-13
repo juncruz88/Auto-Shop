@@ -872,6 +872,8 @@ function undo(){
   if(!f) return;
   f();
   syncUndo();
+  /* the columns may be back as they were, so a join message is out of date */
+  $('#mergeStatus').textContent='';
   $('#colStatus').textContent='Last change undone. '+$('#colStatus').textContent;
 }
 function syncUndo(){ const b=$('#undoBtn'); if(b) b.disabled=!undoStack.length; }
@@ -993,6 +995,8 @@ function loadTable(headers,rows,label){
   state.picked=new Set();
   undoStack=[]; syncUndo();
   $('#cleanStatus').textContent='';
+  /* an old join message belongs to the last file, so start clean */
+  $('#mergeStatus').textContent='';
   analyze();
   /* a bank export usually carries such lines, so drop them at once; the tick box can undo it */
   state.f.junk=state.rows.some(r=>junkRow(r,state.headers));
@@ -1004,6 +1008,8 @@ function loadTable(headers,rows,label){
   state.sortDir='asc';
   state.sumCol=money!==undefined?money:(nums.length?nums[nums.length-1]:-1);
   state.recipeApplied=applyRecipe();
+  /* a new file starts from the guess, not from the columns of the last file */
+  $('#outCol').value=''; $('#inCol').value='';
   ['colsCard','sortCard','previewCard','saveCard'].forEach(id=>$('#'+id).hidden=false);
   $('#saveName').value=state.name;
   $('#saveSheet').value=state.sheetName||state.name;
@@ -1091,7 +1097,6 @@ function renderControls(){
   $('#fDrop').checked=state.f.drop;
   $('#fDrop').disabled=state.sumCol<0;
   $('#fJunk').checked=state.f.junk;
-  /* offer to join two money columns only while both are on show and named like a bank export */
   grpSel.disabled=state.sumCol<0;
   const sc=state.sortCol>=0?typeAt(state.sortCol):null;
   $('#dateHint').textContent=sc&&sc.kind==='date'
@@ -1103,25 +1108,29 @@ function renderControls(){
   cc.innerHTML='<option value="-1">All columns</option>'
     +state.cols.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
   cc.value=keepCol&&state.cols.some(c=>c.orig===+keepCol)?keepCol:'-1';
-  /* the two money columns of a bank export: fill both lists and guess from the titles */
-  const pick=re=>state.cols.find(c=>c.on&&re.test(c.title.trim()));
-  const guessOut=pick(OUT_TITLE), guessIn=pick(IN_TITLE);
+  /* the two money columns: a guess from the titles, and the lists for any table */
+  const pick=re=>visible.find(c=>re.test(c.title.trim().replace(/[\s._\/-]+/g,' ')));
+  let guessOut=pick(OUT_TITLE), guessIn=pick(IN_TITLE);
+  /* one title that names both sides ("Debit/Credit") picks neither */
+  if(guessOut&&guessIn&&guessOut===guessIn) guessOut=guessIn=null;
   const fill=(sel,guess)=>{
     const old=sel.value===''?-1:+sel.value;
     sel.innerHTML='<option value="-1">No column</option>'
       +state.cols.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
-    sel.value=String(state.cols.some(c=>c.orig===old)?old:(guess?guess.orig:-1));
+    /* a column that a merge hid gives its place back to the guess */
+    sel.value=String(state.cols.some(c=>c.on&&c.orig===old)?old:(guess?guess.orig:-1));
   };
   fill($('#outCol'),guessOut); fill($('#inCol'),guessIn);
-  /* the offer goes away once the two columns are joined and hidden */
-  const join=!!(guessOut&&guessIn);
+  /* any table with two columns or more can be joined, so the lists are always on show */
+  const join=visible.length>=2;
   $('#mergeWrap').hidden=!join;
   $('#mergeRow').hidden=!join;
 }
 
-/* names a bank export uses for its two money columns, so the app can offer to join them */
-const OUT_TITLE=/^(debit|debits|dr|withdrawal|withdrawals|money out|cash out|paid out|debit amount|amount out)$/i;
-const IN_TITLE=/^(credit|credits|cr|deposit|deposits|money in|cash in|paid in|credit amount|amount in)$/i;
+/* names a bank export uses for its two money columns, so the app can pick them for you:
+   "Debit", "Amount Debited", "Withdrawal", "Money out", and the other side the same way */
+const OUT_TITLE=/\b(?:debits?|debited|dr|withdrawals?|withdrew|money\s*out|cash\s*out|paid\s*out|payments?\s*out|amount\s*out|outgoing|outflow)\b/i;
+const IN_TITLE=/\b(?:credits?|credited|cr|deposits?|lodgements?|money\s*in|cash\s*in|paid\s*in|payments?\s*in|amount\s*in|incoming|inflow)\b/i;
 /* a bank export can end with "TOTAL", "End of statement", or repeat its title row after a page break.
    Such a line holds very few cells and no date, and its words say it is a summary. */
 const JUNK_WORD=/^(grand\s+)?totals?$|^sub\s*-?totals?$|^page\b|^continued$|^cont\.$|^end of (statement|report|file|list|account)\b|^(opening|closing|ending|beginning|starting|available|running)\s+balance$|^balance\s+(forward|carried|c\/f|b\/f|b\/d)$|^statement\s+(period|date|summary|from)$|^prepared by\b|^generated (on|by)\b|^printed (on|by)\b|^no transactions\b|^nothing follows\b|^summary$/i;
@@ -2246,6 +2255,7 @@ $('#resetBtn').onclick=()=>{
   pushUndo();
   state.cols=state.headers.map((t,i)=>({orig:i,title:t,on:true,kind:null}));
   state.recipeApplied=false;
+  $('#mergeStatus').textContent='';
   refresh(); saveRecipe();
 };
 $('#recipeNote').addEventListener('click',e=>{
