@@ -16,6 +16,12 @@ day, month and year back in reports.
   average sale, profit, a revenue-per-hour/day/month chart, best sellers and
   the day's individual sales, each of which can be restored to put its units
   back in stock. Every period can be stepped forward and back.
+- **Utang** — at payment, tap **Utang** instead of cash and type a name. The
+  sale is recorded, the units leave stock and the money goes on that person's
+  list. Each person shows what they took, what they paid and what is still
+  owed. **Pay** takes the cash handed over (the whole balance, a half or any
+  amount) and the balance drops by that much; a wrong payment has an Undo.
+  Names group without their case, so "Nena" and "nena" are one person.
 - **Settings** — rename the store, pick the currency, set the default
   low-stock alert, keep a month of sales as a file, take it off the phone once
   the file is there or load one back, download a full backup, restore one on
@@ -66,12 +72,17 @@ is already in the inventory are skipped and reported before anything is
 saved. The sheet also offers a template CSV to start from, saved the same way
 as the backup.
 
+Utang is kept with the rest of the shop, so it travels in both backups. A
+restore from a day copy keeps the payments made after that day, the same way it
+keeps the newer sales.
+
 Everything is stored in `localStorage`, so there is no account and no server:
 the shop's data lives in the browser on the device that rang it up. Camera
 access needs https (or `localhost`).
 
-The shop keeps two kinds of file. `tally:v1` holds the settings and the item
-list, so it stays the size of the catalogue however long the shop trades. Each
+The shop keeps two kinds of file. `tally:v1` holds the settings, the item list
+and the utang payments, so it stays the size of the catalogue however long the
+shop trades. Each
 month of sales has its own file, `tally:sales:2026-11`, so a sale writes its own
 month and never rewrites the whole history. Every file keeps the text from
 before its newest save as `…:prev`. If a save cannot be read, the app opens that
@@ -172,7 +183,10 @@ them into the Android project without invoking Gradle.
   `VITE_TALLY_TEST=1` (`VITE_TALLY_TEST=1 bun run android:sync`) adds two buttons
   in Settings that force a failed save, so the failure paths can be checked on a
   phone. A normal build leaves them out.
-- `src/lib/types.ts` — item, sale, settings and cart shapes.
+- `src/lib/types.ts` — item, sale, payment, settings and cart shapes.
+- `src/lib/utang.ts` — the utang book: one balance per name, taken from the
+  utang sales minus the payments, so a half payment needs no new record and a
+  payment never rewrites an old sale.
 - `src/lib/storage.ts` — the files on the phone: one shop file, one file per
   month of sales, the spare copy behind each, the JSON backup pair and the
   month-file archive.
@@ -193,8 +207,9 @@ them into the Android project without invoking Gradle.
 - `src/lib/demo.ts` — the sample catalogue and a deterministic year of sales.
 - `src/app/Scanner.tsx` — the camera overlay (native BarcodeDetector where
   available, ZXing otherwise).
-- `src/app/*View.tsx` — the four screens; `src/app/ItemSheet.tsx` adds and
+- `src/app/*View.tsx` — the five screens; `src/app/ItemSheet.tsx` adds and
   edits items, `src/app/ImportSheet.tsx` loads a CSV, and
-  `src/app/ChargeSheet.tsx` takes the cash and shows the change.
+  `src/app/ChargeSheet.tsx` takes the cash and shows the change, or takes the
+  name of the person who owes it.
 - `src/worker/index.ts` — the Worker in front of the static app (health check
   only; sales never leave the device).

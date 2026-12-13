@@ -2,9 +2,9 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { cleanCode, MAX_ITEMS, money, monthOf, round2 } from './format'
 import { createSaver, loadState, uid } from './storage'
-import type { ActionResult, CartLine, Item, ItemInput, Sale, Settings, StoreState } from './types'
+import type { ActionResult, CartLine, Item, ItemInput, Payment, Sale, Settings, StoreState } from './types'
 
-export { mergeSaleLists, readBackup, readSalesArchive, writeBackup, writeSalesArchive, type Backup } from './storage'
+export { mergePayments, mergeSaleLists, readBackup, readSalesArchive, writeBackup, writeSalesArchive, type Backup } from './storage'
 
 export type Actions = {
   addItem: (input: ItemInput) => ActionResult<Item>
@@ -16,8 +16,11 @@ export type Actions = {
   importItems: (rows: ItemInput[]) => { added: number; skipped: number }
   adjustStock: (id: string, delta: number) => void
   /** Records the sale and takes the units out of stock. Null when the cart is empty. */
-  checkout: (cart: CartLine[], received?: number) => Sale | null
+  checkout: (cart: CartLine[], received?: number, customer?: string) => Sale | null
   undoSale: (id: string) => void
+  /** Records money handed over against what a person owes. */
+  recordPayment: (customer: string, amount: number) => ActionResult<Payment>
+  removePayment: (id: string) => void
   /** Takes one month off the phone. Returns how many sales left. */
   archiveSales: (month: string) => number
   /** Puts sales from a month file back. Returns how many were new. */
@@ -157,7 +160,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }))
   }, [])
 
-  const checkout = useCallback((cart: CartLine[], received?: number): Sale | null => {
+  const checkout = useCallback((cart: CartLine[], received?: number, customer?: string): Sale | null => {
     const current = stateRef.current
     const lines: Sale['lines'] = []
     for (const line of cart) {
@@ -175,12 +178,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!lines.length) return null
     const total = round2(lines.reduce((sum, l) => sum + l.price * l.qty, 0))
     const paid = Number.isFinite(received) ? round2(Math.max(0, received as number)) : undefined
+    // An utang sale names who owes it and takes no cash, so it carries no change.
+    const who = (customer ?? '').trim()
     const sale: Sale = {
       id: uid('sale'),
       at: Date.now(),
       lines,
       total,
-      ...(paid === undefined ? {} : { received: paid, change: round2(Math.max(0, paid - total)) }),
+      ...(who ? { customer: who } : {}),
+      ...(paid === undefined || who ? {} : { received: paid, change: round2(Math.max(0, paid - total)) }),
     }
     setState((prev) => ({
       ...prev,
@@ -208,8 +214,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  const archiveSales = useCallback((month: string) => {
-    const archived = stateRef.current.sales.filter((sale) => monthOf(sale.at) === month)
+  const recordPayment = useCallback((customer: string, amount: number): ActionResult<Payment> => {
+    const name = customer.trim()
+    if (!name) return { ok: false, error: 'Type the name of the person who paid.' }
+    const value = round2(amount)
+    if (!(value > 0)) return { ok: false, error: 'Type an amount bigger than zero.' }
+    const payment: Payment = { id: uid('pay'), customer: name, amount: value, at: Date.now() }
+    setState((prev) => ({ ...prev, payments: [payment, ...(prev.payments ?? [])] }))
+    return { ok: true, value: payment }
+  }, [])
+
+  const removePayment = useCallback((id: string) => {
+    setState((prev) => ({ ...prev, payments: (prev.payments ?? []).filter((payment) => payment.id !== id) }))
+  }, [])
+
+  const archiveSales = useCallback((month: string) => {    const archived = stateRef.current.sales.filter((sale) => monthOf(sale.at) === month)
     if (!archived.length) return 0
     setState((prev) => ({ ...prev, sales: prev.sales.filter((sale) => monthOf(sale.at) !== month) }))
     return archived.length
@@ -247,7 +266,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const resetAll = useCallback(() => {
-    setState((prev) => ({ settings: prev.settings, items: [], sales: [], seededDemo: false }))
+    setState((prev) => ({ settings: prev.settings, items: [], sales: [], payments: [], seededDemo: false }))
   }, [])
 
   const replaceAll = useCallback((next: StoreState) => {
@@ -264,6 +283,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       adjustStock,
       checkout,
       undoSale,
+      recordPayment,
+      removePayment,
       archiveSales,
       mergeSales,
       setSettings,
@@ -280,6 +301,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       adjustStock,
       checkout,
       undoSale,
+      recordPayment,
+      removePayment,
       archiveSales,
       mergeSales,
       setSettings,

@@ -37,7 +37,18 @@ export type Sale = {
   received?: number
   /** `received - total`, never below zero. */
   change?: number
+  /** Who owes this sale. Set only for an utang sale, where no cash came in. */
+  customer?: string
   demo?: boolean
+}
+
+/** Money handed over against what a person owes. */
+export type Payment = {
+  id: string
+  /** The name as it was typed; the balance groups names without their case. */
+  customer: string
+  amount: number
+  at: number
 }
 
 export type Settings = {
@@ -52,6 +63,8 @@ export type StoreState = {
   settings: Settings
   items: Item[]
   sales: Sale[]
+  /** Payments against utang sales, newest first. */
+  payments?: Payment[]
   /** True while sample data from the first run is still in the store. */
   seededDemo?: boolean
   /** Bumped when a stored default changes, so older saves can be migrated once. */

@@ -6,7 +6,7 @@ import { Field, TextInput } from '../components/Field'
 import { AUTO_BACKUP_NAME, AUTO_DAYS, autoDayName, daysOnPhone, lastAutoSave, manualSaveLanded } from '../lib/auto-backup'
 import { isNativeApp, readQuietFile, saveTextFile, testFolderSave } from '../lib/save-file'
 import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, salesByMonth, timeLabel, type SalesMonth } from '../lib/format'
-import { mergeSaleLists, readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
+import { mergePayments, mergeSaleLists, readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
 import type { Notify } from '../lib/toast'
 import { PageHeading } from './SellView'
 
@@ -132,9 +132,12 @@ export function SettingsView({ notify }: { notify: Notify }) {
   const applyBackup = () => {
     if (!pending) return
     // A day copy holds one month of sales. The older sales on this phone stay,
-    // so restoring a day never takes a sale away.
+    // and so do the utang payments made after that day.
     const sales = pending.dayCopy ? mergeSaleLists(state.sales, pending.state.sales) : pending.state.sales
-    actions.replaceAll({ ...pending.state, sales })
+    const payments = pending.dayCopy
+      ? mergePayments(state.payments ?? [], pending.state.payments ?? [])
+      : pending.state.payments
+    actions.replaceAll({ ...pending.state, sales, payments })
     notify(`Backup restored — ${pending.state.items.length.toLocaleString()} items and ${sales.length.toLocaleString()} sales`)
     setPending(null)
   }
@@ -307,10 +310,10 @@ export function SettingsView({ notify }: { notify: Notify }) {
                 }
                 actions.resetAll()
                 setConfirmReset(false)
-                notify('All items and sales deleted. Your store name and settings were kept.')
+                notify('All items, sales and utang deleted. Your store name and settings were kept.')
               }}
             >
-              <RotateCcw size={14} /> {confirmReset ? 'Tap again to delete everything' : 'Reset items & sales'}
+              <RotateCcw size={14} /> {confirmReset ? 'Tap again to delete everything' : 'Reset items, sales & utang'}
             </Button>
           </div>
 

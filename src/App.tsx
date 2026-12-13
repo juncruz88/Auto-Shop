@@ -1,4 +1,4 @@
-import { ChartColumn, Package, ScanBarcode, Settings as SettingsIcon } from 'lucide-react'
+import { ChartColumn, Package, ScanBarcode, Settings as SettingsIcon, Wallet } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
 import { ChargeSheet } from './app/ChargeSheet'
@@ -7,17 +7,20 @@ import { ItemSheet } from './app/ItemSheet'
 import { ReportsView } from './app/ReportsView'
 import { SellView } from './app/SellView'
 import { SettingsView } from './app/SettingsView'
+import { UtangView } from './app/UtangView'
 import { SaveBanner } from './components/SaveBanner'
 import { Toast, type ToastData } from './components/Toast'
 import { useAutoBackup } from './lib/auto-backup'
 import { MAX_ITEMS, periodFor, round2, stockLevel, summarize } from './lib/format'
 import { useStore } from './lib/store'
 import type { CartLine, Item } from './lib/types'
+import { stillOwing, utangAccounts } from './lib/utang'
 
 const TABS = [
   { id: 'sell', label: 'Sell', icon: ScanBarcode },
   { id: 'inventory', label: 'Inventory', icon: Package },
   { id: 'reports', label: 'Reports', icon: ChartColumn },
+  { id: 'utang', label: 'Utang', icon: Wallet },
   { id: 'settings', label: 'Settings', icon: SettingsIcon },
 ] as const
 
@@ -54,6 +57,12 @@ export function App() {
     () => state.items.filter((item) => stockLevel(item.stock, item.lowAt) !== 'ok').length,
     [state.items],
   )
+  const owing = useMemo(
+    () => utangAccounts(state.sales, state.payments ?? []).filter(stillOwing),
+    [state.sales, state.payments],
+  )
+  const owingCount = owing.length
+  const debtorNames = useMemo(() => owing.map((account) => account.name), [owing])
   const cartUnits = cart.reduce((sum, line) => sum + line.qty, 0)
   const cartTotal = round2(
     cart.reduce((sum, line) => sum + (state.items.find((item) => item.id === line.itemId)?.price ?? 0) * line.qty, 0),
@@ -104,27 +113,33 @@ export function App() {
   )
 
   const charge = useCallback(
-    (received?: number) => {
-      const sale = actions.checkout(cart, received)
+    (received?: number, customer?: string) => {
+      const sale = actions.checkout(cart, received, customer)
       if (!sale) return
       setCart([])
       setChargeOpen(false)
       const units = sale.lines.reduce((sum, line) => sum + line.qty, 0)
       notify(
-        <>
-          Sale recorded · <b>{money(sale.total)}</b> for {units} {units === 1 ? 'item' : 'items'}
-          {sale.change ? (
-            <>
-              {' '}
-              · change <b>{money(sale.change)}</b>
-            </>
-          ) : null}
-        </>,
+        sale.customer ? (
+          <>
+            Utang recorded · <b>{money(sale.total)}</b> for {units} {units === 1 ? 'item' : 'items'} — <b>{sale.customer}</b>
+          </>
+        ) : (
+          <>
+            Sale recorded · <b>{money(sale.total)}</b> for {units} {units === 1 ? 'item' : 'items'}
+            {sale.change ? (
+              <>
+                {' '}
+                · change <b>{money(sale.change)}</b>
+              </>
+            ) : null}
+          </>
+        ),
         {
           label: 'Undo',
           run: () => {
             actions.undoSale(sale.id)
-            notify('Sale undone — stock put back.')
+            notify(sale.customer ? 'Utang undone — stock put back.' : 'Sale undone — stock put back.')
           },
         },
       )
@@ -154,7 +169,7 @@ export function App() {
         <nav className="space-y-0.5">
           {TABS.map((entry) => {
             const active = tab === entry.id
-            const badge = entry.id === 'sell' ? cartUnits : entry.id === 'inventory' ? lowCount : 0
+            const badge = entry.id === 'sell' ? cartUnits : entry.id === 'inventory' ? lowCount : entry.id === 'utang' ? owingCount : 0
             return (
               <button
                 key={entry.id}
@@ -226,15 +241,16 @@ export function App() {
             )}
             {tab === 'inventory' && <InventoryView onEdit={editItem} onNew={() => newItem()} notify={notify} />}
             {tab === 'reports' && <ReportsView notify={notify} />}
+            {tab === 'utang' && <UtangView notify={notify} />}
             {tab === 'settings' && <SettingsView notify={notify} />}
           </div>
         </main>
 
         {/* Phone tab bar */}
-        <nav className="grid grid-cols-4 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] md:hidden">
+        <nav className="grid grid-cols-5 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] md:hidden">
           {TABS.map((entry) => {
             const active = tab === entry.id
-            const badge = entry.id === 'sell' ? cartUnits : entry.id === 'inventory' ? lowCount : 0
+            const badge = entry.id === 'sell' ? cartUnits : entry.id === 'inventory' ? lowCount : entry.id === 'utang' ? owingCount : 0
             return (
               <button
                 key={entry.id}
@@ -262,6 +278,7 @@ export function App() {
         open={chargeOpen}
         total={cartTotal}
         units={cartUnits}
+        customers={debtorNames}
         onClose={() => setChargeOpen(false)}
         onConfirm={charge}
       />

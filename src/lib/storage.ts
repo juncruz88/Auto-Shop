@@ -1,6 +1,6 @@
 import { demoStore } from './demo'
 import { cleanCode, MAX_ITEMS, monthOf, round2 } from './format'
-import type { ActionResult, Item, Sale, StoreState } from './types'
+import type { ActionResult, Item, Payment, Sale, StoreState } from './types'
 
 /*
   Where the shop lives on the phone.
@@ -106,15 +106,31 @@ function toSale(raw: unknown): Sale | null {
   if (!lines.length) return null
   const total = round2(num(r.total, lines.reduce((sum, l) => sum + l.price * l.qty, 0)))
   const received = r.received === undefined ? NaN : num(r.received, NaN)
+  const customer = text(r.customer).trim()
   return {
     id,
     at,
     lines,
     total,
+    ...(customer ? { customer } : {}),
     ...(Number.isFinite(received) ? { received: round2(received), change: round2(Math.max(0, received - total)) } : {}),
     ...(r.demo === true ? { demo: true as const } : {}),
   }
 }
+
+function toPayment(raw: unknown): Payment | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const id = text(r.id)
+  const customer = text(r.customer).trim()
+  const amount = round2(num(r.amount))
+  const at = num(r.at)
+  if (!id || !customer || !(amount > 0) || !at) return null
+  return { id, customer, amount, at }
+}
+
+const toPayments = (raw: unknown): Payment[] =>
+  Array.isArray(raw) ? raw.map(toPayment).filter((p): p is Payment => p !== null) : []
 
 const toSales = (raw: unknown): Sale[] =>
   Array.isArray(raw) ? raw.map(toSale).filter((s): s is Sale => s !== null) : []
@@ -130,6 +146,7 @@ function normalize(raw: Record<string, unknown>): StoreState {
     },
     items,
     sales: toSales(raw.sales),
+    payments: toPayments(raw.payments),
     seededDemo: raw.seededDemo === true,
     settingsVersion: num(raw.settingsVersion, 0),
   }
@@ -139,6 +156,7 @@ const emptyState = (): StoreState => ({
   settings: { storeName: 'My store', currency: 'PHP', lowStockAt: 5 },
   items: [],
   sales: [],
+  payments: [],
 })
 
 /** Saves made before the shop moved to pesos pick up the new default once. */
@@ -179,6 +197,20 @@ export function mergeSaleLists(...groups: Sale[][]): Sale[] {
       if (seen.has(sale.id)) continue
       seen.add(sale.id)
       out.push(sale)
+    }
+  }
+  return out.sort((a, b) => b.at - a.at)
+}
+
+/** One payment listed twice, e.g. a merge after a restore, comes back once. */
+export function mergePayments(...groups: Payment[][]): Payment[] {
+  const seen = new Set<string>()
+  const out: Payment[] = []
+  for (const group of groups) {
+    for (const payment of group) {
+      if (seen.has(payment.id)) continue
+      seen.add(payment.id)
+      out.push(payment)
     }
   }
   return out.sort((a, b) => b.at - a.at)
@@ -233,11 +265,12 @@ function readMonth(raw: string | null): Sale[] | null {
   }
 }
 
-/** The shop file as it goes to the phone: settings and items, never the sales. */
+/** The shop file as it goes to the phone: settings, items and the utang payments. */
 function shopText(state: StoreState): string {
   return JSON.stringify({
     settings: state.settings,
     items: state.items,
+    ...(state.payments?.length ? { payments: state.payments } : {}),
     ...(state.seededDemo ? { seededDemo: true } : {}),
     settingsVersion: CURRENT_SETTINGS_VERSION,
   })
