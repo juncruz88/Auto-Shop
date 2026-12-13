@@ -1,12 +1,12 @@
-import { Banknote, CircleCheck, Wallet, X } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { ChevronRight, CircleCheck, Wallet, X } from 'lucide-react'
+import { useMemo, useState } from 'react'
 
 import { Button } from '../components/Button'
 import { Field, TextInput } from '../components/Field'
 import { IconButton } from '../components/IconButton'
 import { Modal } from '../components/Modal'
 import { parseMoney } from '../lib/csv'
-import { dateLabel, round2, timeLabel } from '../lib/format'
+import { dateLabel, round2 } from '../lib/format'
 import { useStore } from '../lib/store'
 import type { Notify } from '../lib/toast'
 import { stillOwing, utangAccounts, type Account } from '../lib/utang'
@@ -15,32 +15,26 @@ import { PageHeading } from './SellView'
 /** Who owes money, and the place to record a payment. */
 export function UtangView({ notify }: { notify: Notify }) {
   const { state, money } = useStore()
-  const accounts = useMemo(() => utangAccounts(state.sales, state.payments ?? []), [state.sales, state.payments])
-  const owing = accounts.filter(stillOwing)
-  const paidUp = accounts.length - owing.length
+  const owing = useMemo(
+    () => utangAccounts(state.sales, state.payments ?? []).filter(stillOwing),
+    [state.sales, state.payments],
+  )
   const totalOwed = round2(owing.reduce((sum, account) => sum + account.owed, 0))
   const [openKey, setOpenKey] = useState<string | null>(null)
-  const active = openKey ? (accounts.find((account) => account.key === openKey) ?? null) : null
+  const active = openKey ? (owing.find((account) => account.key === openKey) ?? null) : null
 
   return (
     <div className="rise">
       <PageHeading title="Utang" subtitle="Who owes you, and what they have paid." />
 
       <section className="card p-4 sm:p-5">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted">
-              <Wallet size={14} /> Owed to you
-            </p>
-            <p className="mt-1 text-[30px] leading-tight font-semibold tabular-nums">{money(totalOwed)}</p>
-            <p className="text-[12px] text-muted tabular-nums">
-              {owing.length} {owing.length === 1 ? 'person owes' : 'people owe'} · {paidUp} paid up
-            </p>
-          </div>
-          <p className="max-w-[34ch] text-[11.5px] leading-snug text-muted">
-            Tap a name to see what they took, then record the money when it comes in.
-          </p>
-        </div>
+        <p className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted">
+          <Wallet size={14} /> Owed to you
+        </p>
+        <p className="mt-1 text-[27px] leading-tight font-semibold tabular-nums sm:text-[30px]">{money(totalOwed)}</p>
+        <p className="text-[12px] text-muted tabular-nums">
+          {owing.length} {owing.length === 1 ? 'person owes' : 'people owe'}
+        </p>
       </section>
 
       <section className="card mt-4 overflow-hidden">
@@ -57,17 +51,21 @@ export function UtangView({ notify }: { notify: Notify }) {
         ) : (
           <ul className="divide-y divide-line">
             {owing.map((account) => (
-              <li key={account.key} className="flex items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4">
-                <button type="button" onClick={() => setOpenKey(account.key)} className="min-w-0 flex-1 text-left">
-                  <p className="truncate text-[14px] font-medium">{account.name}</p>
-                  <p className="mt-0.5 truncate text-[11.5px] text-muted">
-                    {account.sales.length} {account.sales.length === 1 ? 'sale' : 'sales'} · last {dateLabel(account.lastAt)}
-                  </p>
+              <li key={account.key}>
+                <button
+                  type="button"
+                  onClick={() => setOpenKey(account.key)}
+                  className="flex w-full items-center gap-2 px-3 py-2.5 text-left transition-colors hover:bg-shell-2/60 sm:gap-3 sm:px-4"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14px] font-medium">{account.name}</span>
+                    <span className="mt-0.5 block truncate text-[11.5px] text-muted">
+                      {account.sales.length} {account.sales.length === 1 ? 'sale' : 'sales'}
+                    </span>
+                  </span>
+                  <span className="shrink-0 text-[14px] font-semibold tabular-nums sm:text-[15px]">{money(account.owed)}</span>
+                  <ChevronRight size={16} className="shrink-0 text-faint" />
                 </button>
-                <span className="text-right text-[15px] font-semibold tabular-nums">{money(account.owed)}</span>
-                <Button size="sm" variant="primary" onClick={() => setOpenKey(account.key)}>
-                  <Banknote size={14} /> Pay
-                </Button>
               </li>
             ))}
           </ul>
@@ -75,8 +73,7 @@ export function UtangView({ notify }: { notify: Notify }) {
       </section>
 
       <p className="mt-2 px-1 text-[11.5px] leading-snug text-muted">
-        Utang is kept on this phone, like the rest of the shop. It goes into the automatic backup, and a day copy keeps the payments
-        you made after that day.
+        Utang goes into the automatic backup, like the rest of the shop.
       </p>
 
       <PaySheet account={active} open={active !== null} onClose={() => setOpenKey(null)} notify={notify} />
@@ -86,7 +83,8 @@ export function UtangView({ notify }: { notify: Notify }) {
 
 /**
  * One person: what they took, what they paid, and the box to record a payment.
- * The amount starts at the whole balance, so a full payment is one tap.
+ * The amount starts at the whole balance, so a full payment is one tap; typing
+ * over the selected number records a part payment.
  */
 function PaySheet({
   account,
@@ -100,18 +98,20 @@ function PaySheet({
   notify: Notify
 }) {
   const { actions, money } = useStore()
-  const [amount, setAmount] = useState('')
-
-  useEffect(() => {
-    if (open && account) setAmount(account.owed > 0 ? String(account.owed) : '')
-  }, [open, account?.key, account?.owed])
+  const [typed, setTyped] = useState<string | null>(null)
 
   if (!account) return null
 
+  const amount = typed ?? String(account.owed)
   const value = parseMoney(amount)
   const valid = Number.isFinite(value) && value > 0
-  const over = valid && value > account.owed + 0.004
-  const after = valid ? round2(Math.max(0, account.owed - value)) : account.owed
+  const over = valid && round2(value) > account.owed
+  const after = valid && !over ? round2(account.owed - round2(value)) : account.owed
+
+  const close = () => {
+    setTyped(null)
+    onClose()
+  }
 
   const submit = () => {
     if (!valid || over) return
@@ -134,11 +134,11 @@ function PaySheet({
         },
       },
     )
-    onClose()
+    close()
   }
 
   return (
-    <Modal open={open} onClose={onClose} label={`Utang for ${account.name}`} width={460}>
+    <Modal open={open} onClose={close} label={`Utang for ${account.name}`} width={460}>
       <form
         className="flex min-h-0 flex-col"
         onSubmit={(event) => {
@@ -151,7 +151,7 @@ function PaySheet({
             <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-muted">Utang</p>
             <h2 className="truncate text-[18px] font-semibold">{account.name}</h2>
           </div>
-          <IconButton label="Close" onClick={onClose}>
+          <IconButton label="Close" onClick={close}>
             <X size={17} />
           </IconButton>
         </header>
@@ -159,62 +159,38 @@ function PaySheet({
         <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
           <div className="rounded-[14px] bg-rail px-4 py-3 text-white">
             <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-white/60">Still owed</p>
-            <p className="mt-0.5 text-[30px] leading-tight font-semibold tabular-nums text-lime">{money(account.owed)}</p>
+            <p className="mt-0.5 text-[27px] leading-tight font-semibold tabular-nums text-lime sm:text-[30px]">
+              {money(account.owed)}
+            </p>
             <p className="text-[11px] text-white/60 tabular-nums">
               {money(account.charged)} taken · {money(account.paid)} paid
             </p>
           </div>
 
-          {account.owed > 0 && (
-            <>
-              <Field
-                label="Amount paid now"
-                htmlFor="utang-pay"
-                hint="cash handed over"
-                error={over ? `More than they owe. ${money(account.owed)} is the whole balance.` : undefined}
-              >
-                <TextInput
-                  id="utang-pay"
-                  data-autofocus
-                  value={amount}
-                  onChange={(event) => setAmount(event.target.value)}
-                  placeholder={money(account.owed)}
-                  inputMode="decimal"
-                  autoComplete="off"
-                  invalid={over}
-                  className="text-[18px] font-semibold tabular-nums"
-                />
-              </Field>
+          <Field
+            label="Amount paid now"
+            htmlFor="utang-pay"
+            hint="cash handed over"
+            error={over ? `More than they owe. ${money(account.owed)} is the whole balance.` : undefined}
+          >
+            <TextInput
+              id="utang-pay"
+              data-autofocus
+              value={amount}
+              onChange={(event) => setTyped(event.target.value)}
+              onFocus={(event) => event.currentTarget.select()}
+              placeholder={money(account.owed)}
+              inputMode="decimal"
+              autoComplete="off"
+              invalid={over}
+              className="text-[18px] font-semibold tabular-nums"
+            />
+          </Field>
 
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setAmount(String(account.owed))}
-                  className="rounded-full bg-shell-2 px-3 py-1.5 text-[12.5px] font-semibold tabular-nums text-ink-2 transition-colors hover:bg-shell hover:text-ink"
-                >
-                  Full {money(account.owed)}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAmount(String(round2(account.owed / 2)))}
-                  className="rounded-full bg-shell-2 px-3 py-1.5 text-[12.5px] font-semibold tabular-nums text-ink-2 transition-colors hover:bg-shell hover:text-ink"
-                >
-                  Half {money(round2(account.owed / 2))}
-                </button>
-              </div>
-
-              <div className="flex items-baseline justify-between gap-3 rounded-[12px] bg-shell-2 px-3 py-2.5 text-ink-2">
-                <span className="text-[12.5px] font-medium">Still owed after this</span>
-                <span className="text-[21px] leading-none font-semibold tabular-nums">{money(after)}</span>
-              </div>
-            </>
-          )}
-
-          {account.owed <= 0 && (
-            <p className="rounded-[12px] bg-shell-2 px-3 py-2.5 text-[12.5px] text-ink-2">
-              This person has paid everything. Nothing more to record.
-            </p>
-          )}
+          <div className="flex items-baseline justify-between gap-3 rounded-[12px] bg-shell-2 px-3 py-2.5 text-ink-2">
+            <span className="text-[12.5px] font-medium">Left to pay</span>
+            <span className="shrink-0 text-[19px] leading-none font-semibold tabular-nums sm:text-[21px]">{money(after)}</span>
+          </div>
 
           <div>
             <p className="text-[11.5px] font-semibold text-ink-2">What they took</p>
@@ -239,9 +215,7 @@ function PaySheet({
               <ul className="mt-1 divide-y divide-line overflow-hidden rounded-[10px] ring-1 ring-line">
                 {account.payments.slice(0, 12).map((payment) => (
                   <li key={payment.id} className="flex items-center justify-between gap-2 px-3 py-2 text-[12.5px]">
-                    <span className="min-w-0 truncate text-muted">
-                      {dateLabel(payment.at)} · {timeLabel(payment.at)}
-                    </span>
+                    <span className="min-w-0 truncate text-muted">{dateLabel(payment.at)}</span>
                     <span className="shrink-0 font-medium tabular-nums text-accent">{money(payment.amount)}</span>
                   </li>
                 ))}
@@ -251,14 +225,12 @@ function PaySheet({
         </div>
 
         <footer className="flex items-center gap-2 border-t border-line px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <Button variant="ghost" size="sm" className="mr-auto" onClick={onClose}>
+          <Button variant="ghost" size="sm" className="mr-auto" onClick={close}>
             Close
           </Button>
-          {account.owed > 0 && (
-            <Button type="submit" variant="primary" disabled={!valid || over}>
-              Record payment
-            </Button>
-          )}
+          <Button type="submit" variant="primary" disabled={!valid || over}>
+            Record payment
+          </Button>
         </footer>
       </form>
     </Modal>

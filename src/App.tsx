@@ -61,8 +61,6 @@ export function App() {
     () => utangAccounts(state.sales, state.payments ?? []).filter(stillOwing),
     [state.sales, state.payments],
   )
-  const owingCount = owing.length
-  const debtorNames = useMemo(() => owing.map((account) => account.name), [owing])
   const cartUnits = cart.reduce((sum, line) => sum + line.qty, 0)
   const cartTotal = round2(
     cart.reduce((sum, line) => sum + (state.items.find((item) => item.id === line.itemId)?.price ?? 0) * line.qty, 0),
@@ -169,7 +167,7 @@ export function App() {
         <nav className="space-y-0.5">
           {TABS.map((entry) => {
             const active = tab === entry.id
-            const badge = entry.id === 'sell' ? cartUnits : entry.id === 'inventory' ? lowCount : entry.id === 'utang' ? owingCount : 0
+            const badge = entry.id === 'sell' ? cartUnits : entry.id === 'inventory' ? lowCount : entry.id === 'utang' ? owing.length : 0
             return (
               <button
                 key={entry.id}
@@ -250,7 +248,7 @@ export function App() {
         <nav className="grid grid-cols-5 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)] md:hidden">
           {TABS.map((entry) => {
             const active = tab === entry.id
-            const badge = entry.id === 'sell' ? cartUnits : entry.id === 'inventory' ? lowCount : entry.id === 'utang' ? owingCount : 0
+            const badge = entry.id === 'sell' ? cartUnits : entry.id === 'inventory' ? lowCount : entry.id === 'utang' ? owing.length : 0
             return (
               <button
                 key={entry.id}
@@ -278,7 +276,7 @@ export function App() {
         open={chargeOpen}
         total={cartTotal}
         units={cartUnits}
-        customers={debtorNames}
+        customers={owing.map((account) => account.name)}
         onClose={() => setChargeOpen(false)}
         onConfirm={charge}
       />

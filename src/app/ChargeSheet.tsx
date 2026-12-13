@@ -156,7 +156,7 @@ export function ChargeSheet({ open, total, units, customers, onClose, onConfirm 
             </>
           ) : (
             <>
-              <Field label="Who owes it?" htmlFor="utang-who" hint="goes on the utang list" error={name ? undefined : 'Type a name.'}>
+              <Field label="Who owes it?" htmlFor="utang-who" hint="goes on the utang list">
                 <TextInput
                   id="utang-who"
                   data-autofocus
@@ -184,8 +184,7 @@ export function ChargeSheet({ open, total, units, customers, onClose, onConfirm 
               )}
 
               <p className="text-[11.5px] leading-snug text-muted">
-                No cash comes in now. The sale is recorded and the units leave stock. The name goes on the <b>Utang</b> list, and you
-                record the payment there when it comes.
+                No cash now. The sale is recorded, the units leave stock, and the name goes on the <b>Utang</b> list.
               </p>
             </>
           )}

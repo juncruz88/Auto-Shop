@@ -76,5 +76,5 @@ export function utangAccounts(sales: Sale[], payments: Payment[]): Account[] {
   return out.sort((a, b) => b.owed - a.owed || b.lastAt - a.lastAt || a.key.localeCompare(b.key))
 }
 
-/** True when a balance still has money in it. Half a cent is rounding noise. */
-export const stillOwing = (account: Account) => account.owed > 0.004
+/** True when a balance still has money in it. */
+export const stillOwing = (account: Account) => account.owed > 0

@@ -18,10 +18,11 @@ day, month and year back in reports.
   back in stock. Every period can be stepped forward and back.
 - **Utang** — at payment, tap **Utang** instead of cash and type a name. The
   sale is recorded, the units leave stock and the money goes on that person's
-  list. Each person shows what they took, what they paid and what is still
-  owed. **Pay** takes the cash handed over (the whole balance, a half or any
-  amount) and the balance drops by that much; a wrong payment has an Undo.
-  Names group without their case, so "Nena" and "nena" are one person.
+  list. Tap a name to see what they took and what they paid, then **Record
+  payment**: the amount starts at the whole balance, so a full payment is one
+  tap, and typing another number records a part payment. A wrong payment has
+  an Undo. Names group without their case, so "Nena" and "nena" are one
+  person.
 - **Settings** — rename the store, pick the currency, set the default
   low-stock alert, keep a month of sales as a file, take it off the phone once
   the file is there or load one back, download a full backup, restore one on
