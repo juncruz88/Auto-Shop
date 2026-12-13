@@ -33,7 +33,7 @@ export function BarChart({ values, labels, format, highlight = -1, height = 164 
       </div>
       <div className="mt-2 flex gap-[2px]">
         {labels.map((label, i) => (
-          <span key={i} className="flex-1 truncate text-center text-[10px] text-faint">
+          <span key={i} className="flex-1 whitespace-nowrap text-center text-[10px] text-faint">
             {i % labelEvery === 0 ? label : ''}
           </span>
         ))}

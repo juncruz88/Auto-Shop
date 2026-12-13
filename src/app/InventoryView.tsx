@@ -71,7 +71,7 @@ export function InventoryView({ onEdit, onNew, notify }: Props) {
         }
       />
 
-      <div className="mb-4 grid grid-cols-3 gap-2 sm:gap-3">
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
         <Stat label="Items" value={state.items.length.toLocaleString()} hint={`limit ${MAX_ITEMS.toLocaleString()}`} icon={<Boxes size={15} />} />
         <Stat
           label="Needs restock"
@@ -80,7 +80,13 @@ export function InventoryView({ onEdit, onNew, notify }: Props) {
           icon={<TriangleAlert size={15} />}
           tone={lowCount > 0 ? 'warn' : 'plain'}
         />
-        <Stat label="Stock value" value={money(stockValue)} hint="at cost price" icon={<Package size={15} />} />
+        <Stat
+          label="Stock value"
+          value={money(stockValue)}
+          hint="at cost price"
+          icon={<Package size={15} />}
+          className="col-span-2 sm:col-span-1"
+        />
       </div>
 
       <div className="card overflow-hidden">
@@ -158,18 +164,20 @@ function Stat({
   hint,
   icon,
   tone = 'plain',
+  className = '',
 }: {
   label: string
   value: string
   hint: string
   icon: ReactNode
   tone?: 'plain' | 'warn'
+  className?: string
 }) {
   return (
-    <div className="card px-3 py-2.5 sm:px-4 sm:py-3">
+    <div className={`card px-3 py-2.5 sm:px-4 sm:py-3 ${className}`}>
       <p className={`flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] ${tone === 'warn' ? 'text-amber-ink' : 'text-muted'}`}>
         {icon}
-        <span className="truncate">{label}</span>
+        <span className="min-w-0 leading-tight">{label}</span>
       </p>
       <p className="mt-1 truncate text-[16px] leading-tight font-semibold tabular-nums sm:text-[18px]">{value}</p>
       <p className="truncate text-[11px] text-muted">{hint}</p>

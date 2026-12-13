@@ -447,7 +447,7 @@ export function SettingsView({ notify }: { notify: Notify }) {
           ) : (
             <ul className="mt-3 divide-y divide-line overflow-hidden rounded-[12px] ring-1 ring-line">
               {months.map((month) => (
-                <li key={month.key} className="flex items-center gap-3 px-3 py-2.5">
+                <li key={month.key} className="flex flex-col items-start gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:gap-3">
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[13px] font-medium">{month.label}</p>
                     <p className="text-[11.5px] text-muted tabular-nums">

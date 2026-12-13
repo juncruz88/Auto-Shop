@@ -87,7 +87,7 @@ export function ReportsView({ notify }: { notify: Notify }) {
           <IconButton label="Previous period" onClick={() => setAnchor((d) => shiftPeriod(mode, d, -1))}>
             <ChevronLeft size={18} />
           </IconButton>
-          <span className="min-w-[150px] text-center text-[13.5px] font-semibold sm:min-w-[190px]">{period.label}</span>
+          <span className="min-w-0 flex-1 text-center text-[13.5px] font-semibold sm:flex-none sm:min-w-[190px]">{period.label}</span>
           <IconButton label="Next period" disabled={atNow} onClick={() => setAnchor((d) => shiftPeriod(mode, d, 1))}>
             <ChevronRight size={18} />
           </IconButton>
@@ -113,11 +113,11 @@ export function ReportsView({ notify }: { notify: Notify }) {
       </div>
 
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:items-start">
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <section className="card p-4">
-            <header className="mb-3 flex items-baseline justify-between gap-2">
+            <header className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
               <h2 className="text-[13px] font-semibold text-ink-2">{CHART_TITLE[mode]}</h2>
-              <span className="text-[11.5px] text-muted">
+              <span className="whitespace-nowrap text-[11.5px] text-muted">
                 peak {money(Math.max(0, ...summary.series))}
               </span>
             </header>
@@ -147,26 +147,28 @@ export function ReportsView({ notify }: { notify: Notify }) {
               ) : (
                 <ul className="divide-y divide-line">
                   {summary.sales.slice(0, 12).map((sale) => (
-                    <li key={sale.id} className="flex items-center gap-3 px-4 py-2.5">
-                      <span className="inline-flex w-[54px] shrink-0 items-center gap-1 text-[11.5px] text-muted tabular-nums">
+                    <li key={sale.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
+                      <span className="inline-flex w-[64px] shrink-0 items-center gap-1 whitespace-nowrap text-[11.5px] text-muted tabular-nums">
                         <Clock size={11} /> {timeLabel(sale.at)}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-2">
                         {sale.lines.map((line) => `${line.qty}× ${line.name}`).join(', ')}
                       </span>
-                      <span className="shrink-0 text-[13px] font-semibold tabular-nums">{money(sale.total)}</span>
-                      <button
-                        type="button"
-                        onClick={() => restore(sale)}
-                        className={`inline-flex shrink-0 items-center gap-1 rounded-[8px] px-2 py-1 text-[11.5px] font-medium transition-colors ${
-                          confirmRestore === sale.id
-                            ? 'bg-danger-tint text-danger'
-                            : 'text-muted hover:bg-shell-2 hover:text-ink-2'
-                        }`}
-                      >
-                        <RotateCcw size={12} />
-                        {confirmRestore === sale.id ? 'Restore?' : 'Restore'}
-                      </button>
+                      <span className="ml-auto flex shrink-0 items-center gap-3">
+                        <span className="text-[13px] font-semibold tabular-nums">{money(sale.total)}</span>
+                        <button
+                          type="button"
+                          onClick={() => restore(sale)}
+                          className={`inline-flex shrink-0 items-center gap-1 rounded-[8px] px-2 py-1 text-[11.5px] font-medium transition-colors ${
+                            confirmRestore === sale.id
+                              ? 'bg-danger-tint text-danger'
+                              : 'text-muted hover:bg-shell-2 hover:text-ink-2'
+                          }`}
+                        >
+                          <RotateCcw size={12} />
+                          {confirmRestore === sale.id ? 'Restore?' : 'Restore'}
+                        </button>
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -180,7 +182,7 @@ export function ReportsView({ notify }: { notify: Notify }) {
           )}
         </div>
 
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <section className="card overflow-hidden">
             <header className="flex items-center justify-between border-b border-line px-4 py-3">
               <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink-2">
@@ -245,10 +247,20 @@ function Kpi({
   compared?: string
   strong?: boolean
 }) {
+  /** A long figure steps down so the whole number stays on the card. */
+  const size =
+    value.length > 16
+      ? 'text-[12px] sm:text-[16px]'
+      : value.length > 12
+        ? 'text-[12.5px] sm:text-[19px]'
+        : value.length > 9
+          ? 'text-[15px] sm:text-[21px]'
+          : 'text-[18px] sm:text-[21px]'
+
   return (
     <div className={`card px-3 py-3 sm:px-4 ${strong ? 'bg-rail text-white outline-rail' : ''}`}>
       <p className={`text-[10.5px] font-semibold uppercase tracking-[0.08em] ${strong ? 'text-white/62' : 'text-muted'}`}>{label}</p>
-      <p className={`mt-1 truncate text-[18px] leading-tight font-semibold tabular-nums sm:text-[21px] ${strong ? 'text-lime' : ''}`}>
+      <p className={`mt-1 truncate leading-tight font-semibold tabular-nums ${size} ${strong ? 'text-lime' : ''}`}>
         {value}
       </p>
       {typeof delta === 'number' && compared ? (
