@@ -59,9 +59,11 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
     );
   });
   const [taxInput, setTaxInput] = useState(() => rateText(job?.taxRate ?? state.taxRate));
-  // Text typed into a line's quantity or price, kept while the field is edited
-  // so a half-typed number does not jump back to the saved one.
-  const [lineText, setLineText] = useState<Record<string, { qty?: string; price?: string }>>({});
+  // Text typed into a line's quantity, price or cost, kept while the field is
+  // edited so a half-typed number does not jump back to the saved one.
+  const [lineText, setLineText] = useState<
+    Record<string, { qty?: string; price?: string; cost?: string }>
+  >({});
   const [scanning, setScanning] = useState(false);
   const [paying, setPaying] = useState(false);
   const [invoicing, setInvoicing] = useState(false);
@@ -174,6 +176,27 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
     });
   }
 
+  /** Set or clear a line's unit cost. Blank means no cost is recorded. */
+  function editLineCost(line: LineItem, text: string) {
+    setLineText((current) => ({
+      ...current,
+      [line.id]: { ...current[line.id], cost: text },
+    }));
+    const trimmed = text.trim();
+    const value = Number(trimmed);
+    patch({
+      items: form.items.map((entry) => {
+        if (entry.id !== line.id) return entry;
+        if (trimmed === '') {
+          const cleared = { ...entry };
+          delete cleared.cost;
+          return cleared;
+        }
+        return Number.isFinite(value) && value >= 0 ? { ...entry, cost: value } : entry;
+      }),
+    });
+  }
+
   /** Put a line's field back on its saved number when the edit ends. */
   function clearLineText(id: string) {
     setLineText((current) => {
@@ -192,6 +215,7 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
       description: item.name,
       qty: 1,
       unitPrice: item.price,
+      ...(item.cost === undefined ? {} : { cost: item.cost }),
     };
     patch({ items: [...form.items, line] });
   }
@@ -455,6 +479,23 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
                     aria-label={`Unit price for ${line.description}`}
                     value={lineText[line.id]?.price ?? line.unitPrice.toFixed(2)}
                     onChange={(event) => editLine(line, 'price', event.target.value)}
+                    onBlur={() => clearLineText(line.id)}
+                  />
+                </label>
+                <label className="line-edit-field cost">
+                  <span>Cost</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    placeholder="None"
+                    aria-label={`Unit cost for ${line.description}`}
+                    value={
+                      lineText[line.id]?.cost ??
+                      (line.cost === undefined ? '' : line.cost.toFixed(2))
+                    }
+                    onChange={(event) => editLineCost(line, event.target.value)}
                     onBlur={() => clearLineText(line.id)}
                   />
                 </label>

@@ -1172,6 +1172,13 @@ textarea {
 
   .line-item-edit .line-edit {
     gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  /* The optional cost field gets its own row, so three money fields never
+     press against the line total on a small phone. */
+  .line-item-edit .line-edit-field.cost {
+    flex-basis: 100%;
   }
 
   /* A price like ₱119.00 does not fit in a 70px field, and a flex row used to
@@ -2574,6 +2581,10 @@ textarea {
   border: 1px solid var(--line);
   border-radius: 10px;
   background: #fbfcfd;
+}
+
+.profit-note {
+  margin-top: 12px;
 }
 
 .cash-figure strong {

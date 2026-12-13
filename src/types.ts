@@ -48,6 +48,8 @@ export interface CatalogItem {
   kind: 'labor' | 'part';
   name: string;
   price: number;
+  /** What the shop paid for one unit. The profit report uses it. */
+  cost?: number;
   sku?: string;
   stock?: number;
   reorderAt?: number;
@@ -60,6 +62,8 @@ export interface LineItem {
   description: string;
   qty: number;
   unitPrice: number;
+  /** What one unit cost the shop, copied from the catalog item. Optional. */
+  cost?: number;
 }
 
 export interface Job {
@@ -73,6 +77,8 @@ export interface Job {
   mileageIn: number;
   notes: string;
   createdAt: string;
+  /** When the work order was marked completed, as an ISO timestamp. */
+  completedAt?: string;
   items: LineItem[];
   /** No tax is added to this work order, e.g. a resale or government job. */
   taxExempt?: boolean;

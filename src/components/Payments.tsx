@@ -12,6 +12,7 @@ import {
   paymentDeleteShortfall,
 } from '../lib/payments';
 import { isDayClosed } from '../lib/cashUp';
+import { periodProfit } from '../lib/profit';
 import { Badge, Button, Empty, PageHeader, Stat } from './ui';
 import { UndoBar, useUndo } from './UndoBar';
 
@@ -107,6 +108,9 @@ export default function Payments() {
     state.creditMoves,
   );
   const summary = collectionsOn(state.payments, date, state.creditMoves);
+  const weekProfit = periodProfit(state.jobs, week.from, week.to);
+  const monthProfit = periodProfit(state.jobs, monthDays.from, monthDays.to);
+  const allProfit = periodProfit(state.jobs);
   const days = collectionDays(state.payments, state.creditMoves).slice(0, 8);
   const refunds = state.creditMoves.filter((move) => move.kind === 'refund');
   const refundTotal = refunds.reduce((sum, move) => sum + move.amount, 0);
@@ -268,6 +272,43 @@ export default function Payments() {
           <PeriodTable title="This week" totals={weekTotals} money={money} />
           <PeriodTable title="This month" totals={monthTotals} money={money} />
         </div>
+      </section>
+
+      <section className="card">
+        <div className="card-head head-stack">
+          <h2>Profit report</h2>
+          <span className="muted">Completed work orders, without tax</span>
+        </div>
+        {allProfit.jobCount === 0 ? (
+          <Empty
+            title="No completed work orders yet"
+            text="Mark a work order completed to count its profit here."
+          />
+        ) : (
+          <>
+            <div className="cash-figures">
+              {[
+                { label: 'This week', totals: weekProfit },
+                { label: 'This month', totals: monthProfit },
+                { label: 'All time', totals: allProfit },
+              ].map((entry) => (
+                <div className="cash-figure" key={entry.label}>
+                  <span className="cell-sub">{entry.label}</span>
+                  <strong>{money(entry.totals.profit)}</strong>
+                  <span className="muted">
+                    Billed {money(entry.totals.billed)} · cost {money(entry.totals.cost)}
+                  </span>
+                </div>
+              ))}
+            </div>
+            <p className="muted profit-note">
+              Profit is what you billed without tax, minus the cost on each line.{' '}
+              {allProfit.costMissing > 0
+                ? `Add a cost to ${plural(allProfit.costMissing, 'line')} to make this figure exact.`
+                : 'Every line on a completed work order has a cost.'}
+            </p>
+          </>
+        )}
       </section>
 
       <section className="card">

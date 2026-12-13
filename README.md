@@ -83,7 +83,17 @@ balance. A work order that is paid in full reads as a receipt.
 
 **Print / Save as PDF** sends the page to the phone's print dialog, where the same dialog can save a
 PDF instead of printing. **Share** sends the amounts as text to Viber, Messages or any app that
-shares. The Android app prints through the system print service, which Android 5 and newer have.
+shares. The Android app prints through the system print service, which Android 6 or newer has.
+
+## Cost and profit
+
+Each catalog item carries an optional **Cost**: what the shop paid for one unit. A work order line
+copies that cost when you add it, and you can change or clear the cost on the line itself. Leave the
+cost blank when you do not know it.
+
+**Collections** shows a **Profit report** card for this week, this month and all time. Profit is the
+billed amount without tax, minus the cost of the lines, on work orders that are completed. A line
+with no cost counts as no cost, so the card names how many such lines there are.
 
 ## Automatic backups
 

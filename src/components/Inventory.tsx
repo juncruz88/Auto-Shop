@@ -37,11 +37,16 @@ export default function Inventory() {
 
   function save() {
     if (!draft || !draft.name.trim()) return;
+    const cost =
+      typeof draft.cost === 'number' && Number.isFinite(draft.cost) && draft.cost >= 0
+        ? Math.round(draft.cost * 100) / 100
+        : undefined;
     const item: CatalogItem = {
       ...draft,
       id: draft.id || uid(),
       name: draft.name.trim(),
       price: Math.max(0, Number(draft.price) || 0),
+      ...(cost === undefined ? { cost: undefined } : { cost }),
       ...(draft.kind === 'part'
         ? { stock: Math.max(0, Number(draft.stock) || 0), reorderAt: Math.max(0, Number(draft.reorderAt) || 0) }
         : { stock: undefined, reorderAt: undefined, sku: undefined }),
@@ -300,6 +305,24 @@ export default function Inventory() {
                 step="0.01"
                 value={draft.price}
                 onChange={(event) => setDraft({ ...draft, price: Number(event.target.value) })}
+              />
+            </Field>
+            <Field label="Cost" hint="Optional. What you paid for one unit. The profit report uses it.">
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                placeholder="None"
+                value={draft.cost ?? ''}
+                onChange={(event) => {
+                  const text = event.target.value;
+                  const value = Number(text);
+                  setDraft({
+                    ...draft,
+                    cost: text.trim() === '' || !Number.isFinite(value) ? undefined : value,
+                  });
+                }}
               />
             </Field>
             {draft.kind === 'part' ? (

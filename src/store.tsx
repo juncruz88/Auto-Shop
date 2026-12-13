@@ -93,6 +93,24 @@ function partsByItem(job?: Job): Map<ID, number> {
   return map;
 }
 
+/**
+ * Stamps the day a work order was completed, and drops the stamp when it is not
+ * completed. A stamp already on the work order is kept, so the profit report
+ * always counts the work on the day it was finished.
+ */
+function withCompletion(job: Job, previous?: Job): Job {
+  if (job.status !== 'completed') {
+    if (job.completedAt === undefined) return job;
+    const rest = { ...job };
+    delete rest.completedAt;
+    return rest;
+  }
+  return {
+    ...job,
+    completedAt: job.completedAt ?? previous?.completedAt ?? new Date().toISOString(),
+  };
+}
+
 const MONEY_LOG_LIMIT = 400;
 
 /** Adds one line to the money log, newest first, and caps the list. */
@@ -216,10 +234,13 @@ export function reducer(state: AppState, action: Action): AppState {
       // Freeze the tax rate on the work order so a later shop rate change cannot
       // re-tax a job that is already quoted, invoiced or paid. A rate passed back
       // with the job is the shop deliberately re-quoting it, so that one wins.
-      const saved: Job = {
-        ...action.job,
-        taxRate: clampTaxRate(action.job.taxRate ?? previous?.taxRate, state.taxRate),
-      };
+      const saved: Job = withCompletion(
+        {
+          ...action.job,
+          taxRate: clampTaxRate(action.job.taxRate ?? previous?.taxRate, state.taxRate),
+        },
+        previous,
+      );
       // An edit must not hand back money this job already sent to another job or
       // refunded: those receipts were taken against the old total, so a cheaper
       // line drops the total the same way a lower rate does.
@@ -278,7 +299,9 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'job/setStatus':
       return {
         ...state,
-        jobs: state.jobs.map((j) => (j.id === action.id ? { ...j, status: action.status } : j)),
+        jobs: state.jobs.map((j) =>
+          j.id === action.id ? withCompletion({ ...j, status: action.status }, j) : j,
+        ),
       };
 
     case 'payment/add': {

@@ -71,12 +71,31 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
     : fallback;
 }
 
+/** An optional money value: absent, empty or broken means the cost is not set. */
+function optionalMoney(value: unknown): number | undefined {
+  const parsed =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? Number(value)
+        : Number.NaN;
+  if (!Number.isFinite(parsed) || parsed < 0) return undefined;
+  return Math.round(Math.min(MAX_PRICE, parsed) * 100) / 100;
+}
+
 function isoOr(value: unknown): string {
   if (typeof value === 'string') {
     const time = Date.parse(value);
     if (!Number.isNaN(time)) return new Date(time).toISOString();
   }
   return new Date().toISOString();
+}
+
+/** A timestamp that is kept only when the file holds a readable one. */
+function isoOrNull(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? undefined : new Date(time).toISOString();
 }
 
 function dateOr(value: unknown, fallback: string): string {
@@ -164,11 +183,13 @@ function itemsFrom(input: unknown[]): { items: CatalogItem[]; skipped: number } 
     }
     seen.add(id);
     const kind = entry.kind === 'part' ? 'part' : 'labor';
+    const cost = optionalMoney(entry.cost);
     items.push({
       id,
       kind,
       name,
       price: clampNumber(entry.price, 0, 0, MAX_PRICE),
+      ...(cost === undefined ? {} : { cost }),
       ...(kind === 'part'
         ? {
             sku: cleanText(entry.sku, 40),
@@ -193,6 +214,7 @@ function linesFrom(input: unknown, itemIds: Set<string>): LineItem[] {
     if (seen.has(id)) continue;
     seen.add(id);
     const itemId = cleanText(entry.itemId, 64);
+    const cost = optionalMoney(entry.cost);
     lines.push({
       id,
       ...(itemId && itemIds.has(itemId) ? { itemId } : {}),
@@ -200,6 +222,7 @@ function linesFrom(input: unknown, itemIds: Set<string>): LineItem[] {
       description,
       qty: wholeNumber(entry.qty, 1, 1, 999),
       unitPrice: clampNumber(entry.unitPrice, 0, 0, MAX_PRICE),
+      ...(cost === undefined ? {} : { cost }),
     });
     if (lines.length >= 200) break;
   }
@@ -233,6 +256,7 @@ function jobsFrom(
       continue;
     }
     seen.add(id);
+    const completedAt = isoOrNull(entry.completedAt);
     items.push({
       id,
       number: wholeNumber(entry.number, 0, 0, 999_999),
@@ -244,6 +268,7 @@ function jobsFrom(
       mileageIn: wholeNumber(entry.mileageIn, vehicle.mileage, 0, 2_000_000),
       notes: cleanText(entry.notes, 2000),
       createdAt: isoOr(entry.createdAt),
+      ...(completedAt ? { completedAt } : {}),
       items: linesFrom(entry.items, itemIds),
       ...(entry.taxExempt === true ? { taxExempt: true } : {}),
       // Jobs restored from a backup keep the rate they were written with.
