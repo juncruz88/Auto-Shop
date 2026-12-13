@@ -62,6 +62,7 @@ th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;white
 th{position:sticky;top:0;z-index:1;background:#f9fafb;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:#475467}
 tbody tr:nth-child(even) td{background:#fcfcfd}
 tr.total td{font-weight:700;background:var(--soft)!important;border-top:2px solid var(--accent);border-bottom:none}
+tr.split td{font-weight:600;background:var(--soft)!important;border-top:none}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .note{color:var(--mut);font-size:12px;margin:8px 0 0;white-space:pre-line}
 .pill{display:inline-block;background:var(--soft);color:var(--accent-2);border:1px solid #ccfbf1;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:600;margin-left:6px;vertical-align:1px}
@@ -139,6 +140,18 @@ label[hidden],.recipe[hidden]{display:none}
       <button class="ghost" id="dedupeBtn" type="button">Remove duplicate rows</button>
       <span class="status" id="cleanStatus"></span>
     </div>
+    <div class="grid" id="mergeWrap" style="margin-top:10px" hidden>
+      <label>Money out column
+        <select id="outCol"></select>
+      </label>
+      <label>Money in column
+        <select id="inCol"></select>
+      </label>
+    </div>
+    <div class="row" id="mergeRow" style="margin-top:8px" hidden>
+      <button class="ghost" id="mergeBtn" type="button">Make one amount column from these</button>
+      <span class="status" id="mergeStatus"></span>
+    </div>
     <div class="row" style="margin-top:10px">
       <button class="ghost" id="undoBtn" type="button" disabled>Undo last change</button>
       <button class="ghost" id="resetBtn" type="button">Reset columns</button>
@@ -200,6 +213,7 @@ label[hidden],.recipe[hidden]{display:none}
     </div>
     <p class="row" style="margin:10px 0 0">
       <label class="inline"><input type="checkbox" id="fDrop"> Drop rows with a blank or zero total</label>
+      <label class="inline"><input type="checkbox" id="fJunk"> Drop summary and repeated title lines</label>
     </p>
     <p class="note" id="dateHint"></p>
   </section>
@@ -820,13 +834,15 @@ function parseDate(v,mode){
 const state={headers:[],rows:[],cols:[],meta:[],name:'cleaned',sortCol:-1,sortDir:'asc',sumCol:-1,
   groupCol:-1,groupCol2:-1,dateMode:'auto',book:null,bookName:'',raw:null,rawLabel:'',headerRow:0,recipeApplied:false,noRemember:false,
   sheetName:'',fromBook:null,bookExt:'xlsx',addBase:null,addBook:null,picked:new Set(),
-  f:{dateCol:-1,from:'',to:'',find:'',findCol:-1,drop:false}};
+  f:{dateCol:-1,from:'',to:'',find:'',findCol:-1,drop:false,junk:false}};
 const PREVIEW_MAX=200;
 
 /* ---------- undo: one snapshot of the settings before each change ---------- */
 let undoStack=[];
 /* the last render tells the note what the save will write */
 let saveFacts=null;
+/* rows the summary-line filter dropped in the last render */
+let junkCount=0;
 function snapshot(){
   return {headers:state.headers.slice(),rows:state.rows,cols:state.cols.map(c=>({...c})),
     sortCol:state.sortCol,sortDir:state.sortDir,sumCol:state.sumCol,groupCol:state.groupCol,groupCol2:state.groupCol2,
@@ -869,8 +885,11 @@ function modeAt(orig){ return state.dateMode==='auto'?state.meta[orig].mode:stat
 function typeAt(orig){ return {kind:kindAt(orig),mode:modeAt(orig)}; }
 
 function analyze(){
+  /* a summary line such as "TOTAL" does not decide what a column is, even when the filter is off */
+  const rowsAt=[];
+  state.rows.forEach((r,ri)=>{ if(!junkRow(r,state.headers)) rowsAt.push(ri); });
   state.meta=state.headers.map((_,i)=>{
-    const vals=state.rows.map(r=>r[i]).filter(v=>String(v??'').trim()!=='');
+    const vals=rowsAt.map(ri=>state.rows[ri][i]).filter(v=>String(v??'').trim()!=='');
     const total=vals.length;
     const dateVals=vals.filter(v=>dateShape(String(v).trim()));
     const numVals=vals.filter(v=>!isNaN(num(v)));
@@ -885,7 +904,7 @@ function analyze(){
     } else if(total&&numVals.length/total>=0.8) kind='num';
     const seen=new Set();
     let min=null,max=null,bad=0;const badRows=[];
-    for(let ri=0;ri<state.rows.length;ri++){
+    for(const ri of rowsAt){
       const raw=String(state.rows[ri][i]??'').trim();
       if(!raw) continue;
       seen.add(raw);
@@ -899,7 +918,7 @@ function analyze(){
         if(max===null||v>max) max=v;
       }
     }
-    return {kind,mode,total,blank:state.rows.length-total,distinct:seen.size,min,max,bad,badRows};
+    return {kind,mode,total,blank:rowsAt.length-total,distinct:seen.size,min,max,bad,badRows};
   });
 }
 /* ---------- remembered settings ---------- */
@@ -966,7 +985,7 @@ function loadTable(headers,rows,label){
   state.rows=rows.map(r=>Array.from({length:width},(_,i)=>r[i]==null?'':String(r[i])));
   state.cols=state.headers.map((t,i)=>({orig:i,title:t,on:true,kind:null}));
   state.name=(label||'cleaned').replace(/\.[^.]+$/,'').replace(/[^\w\- ]+/g,'').trim()||'cleaned';
-  state.f={dateCol:-1,from:'',to:'',find:'',findCol:-1,drop:false};
+  state.f={dateCol:-1,from:'',to:'',find:'',findCol:-1,drop:false,junk:false};
   state.dateMode='auto';
   state.groupCol=-1;
   state.groupCol2=-1;
@@ -975,6 +994,8 @@ function loadTable(headers,rows,label){
   undoStack=[]; syncUndo();
   $('#cleanStatus').textContent='';
   analyze();
+  /* a bank export usually carries such lines, so drop them at once; the tick box can undo it */
+  state.f.junk=state.rows.some(r=>junkRow(r,state.headers));
   state.f.dateCol=state.meta.findIndex(m=>m.kind==='date');
   const firstDate=state.meta.findIndex(m=>m.kind==='date');
   const nums=state.meta.map((m,i)=>m.kind==='num'?i:-1).filter(i=>i>=0);
@@ -1069,6 +1090,8 @@ function renderControls(){
   if(state.sumCol<0) state.f.drop=false;
   $('#fDrop').checked=state.f.drop;
   $('#fDrop').disabled=state.sumCol<0;
+  $('#fJunk').checked=state.f.junk;
+  /* offer to join two money columns only while both are on show and named like a bank export */
   grpSel.disabled=state.sumCol<0;
   const sc=state.sortCol>=0?typeAt(state.sortCol):null;
   $('#dateHint').textContent=sc&&sc.kind==='date'
@@ -1080,6 +1103,43 @@ function renderControls(){
   cc.innerHTML='<option value="-1">All columns</option>'
     +state.cols.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
   cc.value=keepCol&&state.cols.some(c=>c.orig===+keepCol)?keepCol:'-1';
+  /* the two money columns of a bank export: fill both lists and guess from the titles */
+  const pick=re=>state.cols.find(c=>c.on&&re.test(c.title.trim()));
+  const guessOut=pick(OUT_TITLE), guessIn=pick(IN_TITLE);
+  const fill=(sel,guess)=>{
+    const old=sel.value===''?-1:+sel.value;
+    sel.innerHTML='<option value="-1">No column</option>'
+      +state.cols.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
+    sel.value=String(state.cols.some(c=>c.orig===old)?old:(guess?guess.orig:-1));
+  };
+  fill($('#outCol'),guessOut); fill($('#inCol'),guessIn);
+  /* the offer goes away once the two columns are joined and hidden */
+  const join=!!(guessOut&&guessIn);
+  $('#mergeWrap').hidden=!join;
+  $('#mergeRow').hidden=!join;
+}
+
+/* names a bank export uses for its two money columns, so the app can offer to join them */
+const OUT_TITLE=/^(debit|debits|dr|withdrawal|withdrawals|money out|cash out|paid out|debit amount|amount out)$/i;
+const IN_TITLE=/^(credit|credits|cr|deposit|deposits|money in|cash in|paid in|credit amount|amount in)$/i;
+/* a bank export can end with "TOTAL", "End of statement", or repeat its title row after a page break.
+   Such a line holds very few cells and no date, and its words say it is a summary. */
+const JUNK_WORD=/^(grand\s+)?totals?$|^sub\s*-?totals?$|^page\b|^continued$|^cont\.$|^end of (statement|report|file|list|account)\b|^(opening|closing|ending|beginning|starting|available|running)\s+balance$|^balance\s+(forward|carried|c\/f|b\/f|b\/d)$|^statement\s+(period|date|summary|from)$|^prepared by\b|^generated (on|by)\b|^printed (on|by)\b|^no transactions\b|^nothing follows\b|^summary$/i;
+function junkText(v){ return String(v??'').trim().replace(/[\s:;.,*_#-]+$/,''); }
+function junkRow(r,heads){
+  const cells=[];
+  let titled=0;
+  for(let i=0;i<r.length;i++){
+    const s=String(r[i]??'').trim();
+    if(!s) continue;
+    cells.push(s);
+    if(heads&&String(heads[i]??'').trim().toLowerCase()===s.toLowerCase()) titled++;
+  }
+  if(!cells.length) return false;
+  if(cells.length>=2&&titled===cells.length) return true; /* the title row again, after a page break */
+  if(cells.length>3) return false;                      /* a summary line holds very few cells */
+  if(cells.some(v=>dateShape(v))) return false;         /* a real row has a date */
+  return cells.some(v=>JUNK_WORD.test(junkText(v)));
 }
 
 /* ---------- building the result ---------- */
@@ -1092,6 +1152,8 @@ function rowFilter(){
   const q=f.find.trim().toLowerCase();
   const searched=q?(f.findCol>=0?[f.findCol]:state.cols.filter(c=>c.on).map(c=>c.orig)):null;
   const mode=f.dateCol>=0?modeAt(f.dateCol):null;
+  const junk=f.junk?r=>junkRow(r,state.headers):null;
+  junkCount=0;
   return r=>{
     if(f.dateCol>=0&&(from!==null||to!==null)){
       const t=parseDate(r[f.dateCol],mode);
@@ -1102,6 +1164,8 @@ function rowFilter(){
       const v=num(r[state.sumCol]);
       if(isNaN(v)||v===0) return false;
     }
+    /* counted last, so the note names the lines this filter alone dropped */
+    if(junk&&junk(r)){ junkCount++; return false; }
     return true;
   };
 }
@@ -1199,14 +1263,16 @@ function matrix(){
     }
     body=out;
   }
-  let total=null;
+  let total=null,split=null;
   if(sumAt>=0){
-    let sum=0,n=0;
+    let sum=0,n=0,plus=0,minus=0;
     for(const r of body){
       if(r.subtotal) continue;
       const v=num(r[sumAt]);
-      if(!isNaN(v)){sum+=v;n++;}
+      if(!isNaN(v)){sum+=v;n++; if(v>0) plus+=v; else if(v<0) minus+=v;}
     }
+    /* a bank total mixes money in with money out, so name both when the column has both */
+    if(plus>0&&minus<0) split={in:Math.round(plus*100)/100,out:Math.round(-minus*100)/100};
     const row=cols.map(()=>'');
     const labelAt=sumAt===0?1:0;
     if(labelAt<row.length) row[labelAt]='TOTAL';
@@ -1214,13 +1280,13 @@ function matrix(){
     row.total=true; row.count=n;
     total=row;
   }
-  return {headers:cols.map(c=>c.title),body,total,types:cols.map(c=>typeAt(c.orig)),sumAt,
+  return {headers:cols.map(c=>c.title),body,total,split,types:cols.map(c=>typeAt(c.orig)),sumAt,
     srcs:cols.map(c=>c.orig)};
 }
 
 /* ---------- preview ---------- */
 function render(){
-  const {headers,body,total,types,sumAt}=matrix();
+  const {headers,body,total,split,types,sumAt}=matrix();
   const cols=visible();
   let h='<thead><tr><th class="pick" aria-label="Choose rows"></th>'
     +headers.map((t,i)=>'<th'+(types[i].kind==='num'?' class="num"':'')+'>'+esc(t)+'</th>').join('')+'</tr></thead><tbody>';
@@ -1237,6 +1303,15 @@ function render(){
   }
   if(total){
     const sumAt=cols.findIndex(c=>c.orig===state.sumCol);
+    const labelAt=sumAt===0?1:0;
+    /* money in and money out sit above the total, on one line each, for a bank statement */
+    if(split) for(const [label,val] of [['Money in',split.in],['Money out',split.out]]){
+      h+='<tr class="split"><td class="pick"></td>'+cols.map((c,i)=>{
+        if(i===labelAt) return '<td>'+label+'</td>';
+        if(i===sumAt) return '<td class="num">'+fmtNum(val,'')+'</td>';
+        return '<td></td>';
+      }).join('')+'</tr>';
+    }
     h+='<tr class="total"><td class="pick"></td>'+total.map((v,i)=>{
       const isNum=i===sumAt;
       return '<td'+(isNum?' class="num"':'')+'>'+(isNum?fmtNum(num(v),''):esc(v))+'</td>';
@@ -1255,6 +1330,8 @@ function render(){
   /* the pill shows the same count as the save note below it */
   $('#rowCount').textContent=count+' rows';
   const notes=[];
+  if(state.f.junk&&junkCount) notes.push(fmt0(junkCount)+' summary or title line'+(junkCount===1?' is':'s are')+' dropped by the filter.');
+  if(split) notes.push('The total has money in and money out. TOTAL is the net.');
   if(state.rows.length!==kept) notes.push(fmt0(state.rows.length-kept)+' of '+fmt0(state.rows.length)+' rows are hidden by the filters.');
   notes.push((body.length>PREVIEW_MAX?'Showing the first '+Math.min(PREVIEW_MAX,body.length)+' rows. ':'')
     +'All '+count+' rows go into the saved file.');
@@ -2210,6 +2287,47 @@ $('#fFind').oninput=e=>{
   findTimer=setTimeout(()=>{state.picked.clear();render();},150);
 };
 $('#fDrop').onchange=e=>{state.f.drop=e.target.checked;state.picked.clear();render();};
+$('#fJunk').onchange=e=>{state.f.junk=e.target.checked;state.picked.clear();render();};
+/* one signed amount from a Debit and a Credit column: money in is plus, money out is minus */
+$('#mergeBtn').onclick=()=>{
+  const st=$('#mergeStatus');
+  st.classList.remove('err');
+  if(!state.rows.length) return;
+  const out=+$('#outCol').value, inn=+$('#inCol').value;
+  if(out<0&&inn<0){ st.textContent='Pick a money out or a money in column.'; st.classList.add('err'); return; }
+  if(out>=0&&out===inn){ st.textContent='Pick two different columns.'; st.classList.add('err'); return; }
+  /* a blank cell is zero; text that is not a number leaves the row blank and is counted */
+  let bad=0, blank=0;
+  const vals=state.rows.map(r=>{
+    /* a summary line is not a transaction, so it takes no amount */
+    if(junkRow(r,state.headers)) return '';
+    const cell=i=>i<0?'':String(r[i]??'').trim();
+    const a=cell(out), b=cell(inn);
+    const na=a?num(a):0, nb=b?num(b):0;
+    if((a&&isNaN(na))||(b&&isNaN(nb))){ bad++; return ''; }
+    if(!a&&!b){ blank++; return ''; }
+    return Math.round((Math.abs(nb)-Math.abs(na))*100)/100;
+  });
+  if(blank===state.rows.length){ st.textContent='Those columns hold no numbers.'; st.classList.add('err'); return; }
+  pushUndo();
+  const taken=t=>state.headers.some(h=>h.trim().toLowerCase()===t.trim().toLowerCase());
+  let title='Amount';
+  if(taken(title)) title='Amount in and out';
+  let k=2;
+  while(taken(title)) title='Amount in and out '+(++k);
+  const at=state.headers.length;
+  state.headers=state.headers.concat(title);
+  state.rows=state.rows.map((r,i)=>r.concat(vals[i]));
+  const idx=Math.max(out>=0?state.cols.findIndex(c=>c.orig===out):-1,
+                      inn>=0?state.cols.findIndex(c=>c.orig===inn):-1);
+  state.cols.splice(idx+1,0,{orig:at,title,on:true,kind:'num'});
+  state.cols.forEach(c=>{ if(c.orig===out||c.orig===inn) c.on=false; });
+  state.sumCol=at;
+  state.recipeApplied=false;
+  analyze(); renderCols(); renderControls(); render();
+  st.textContent='Made “'+title+'” ·\u00A0Undo is available'
+    +(bad?' · '+fmt0(bad)+' row'+(bad===1?'':'s')+' had text that is not a number':'');
+};
 /* a new sheet name can break links on other sheets, so the note follows the box */
 $('#saveSheet').oninput=()=>renderSaveInfo();
 $('#xlsxBtn').onclick=async()=>{
