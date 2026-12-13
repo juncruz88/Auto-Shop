@@ -443,13 +443,15 @@ export default function CashUp() {
             return null;
           }}
         >
-          <p className="muted" id="reopen-counted">
-            {countedSentence(closed, money)}
-          </p>
-          <p className="muted">
-            The counted cash and variance stay on record as they were taken. Lock the day again
-            once you have recounted.
-          </p>
+          <div className="reopen-notes">
+            <p className="muted" id="reopen-counted">
+              {countedSentence(closed, money)}
+            </p>
+            <p className="muted">
+              The counted cash and variance stay on record as they were taken. Lock the day again
+              once you have recounted.
+            </p>
+          </div>
           <Field
             label="Why are you reopening this day?"
             hint="Required — the reason stays on the day's record."
