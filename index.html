@@ -1116,10 +1116,11 @@ function renderControls(){
   if(guessOut&&guessIn&&guessOut===guessIn) guessOut=guessIn=null;
   const fill=(sel,guess)=>{
     const old=sel.value===''?-1:+sel.value;
+    /* only a column that holds numbers can be money, so a text column never appears */
     sel.innerHTML='<option value="-1">No column</option>'
-      +state.cols.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
+      +numeric.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
     /* a column that a merge hid gives its place back to the guess */
-    sel.value=String(state.cols.some(c=>c.on&&c.orig===old)?old:(guess?guess.orig:-1));
+    sel.value=String(numeric.some(c=>c.orig===old)?old:(guess?guess.orig:-1));
   };
   fill($('#outCol'),guessOut); fill($('#inCol'),guessIn);
   /* any table with two columns or more can be joined, so the lists are always on show */
