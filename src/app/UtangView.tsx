@@ -99,6 +99,8 @@ function PaySheet({
 }) {
   const { actions, money } = useStore()
   const [typed, setTyped] = useState<string | null>(null)
+  /** The payment the cashier tapped Remove on once; a second tap takes it off. */
+  const [removeId, setRemoveId] = useState<string | null>(null)
 
   if (!account) return null
 
@@ -110,7 +112,14 @@ function PaySheet({
 
   const close = () => {
     setTyped(null)
+    setRemoveId(null)
     onClose()
+  }
+
+  const remove = (payment: { id: string; amount: number }) => {
+    actions.removePayment(payment.id)
+    setRemoveId(null)
+    notify(`Payment of ${money(payment.amount)} removed from the list.`)
   }
 
   const submit = () => {
@@ -213,12 +222,25 @@ function PaySheet({
             <div>
               <p className="text-[11.5px] font-semibold text-ink-2">What they paid</p>
               <ul className="mt-1 divide-y divide-line overflow-hidden rounded-[10px] ring-1 ring-line">
-                {account.payments.slice(0, 12).map((payment) => (
-                  <li key={payment.id} className="flex items-center justify-between gap-2 px-3 py-2 text-[12.5px]">
-                    <span className="min-w-0 truncate text-muted">{dateLabel(payment.at)}</span>
-                    <span className="shrink-0 font-medium tabular-nums text-accent">{money(payment.amount)}</span>
-                  </li>
-                ))}
+                {account.payments.slice(0, 12).map((payment) => {
+                  const asking = removeId === payment.id
+                  return (
+                    <li key={payment.id} className="flex items-center gap-1.5 px-3 py-2 text-[12.5px]">
+                      <span className="min-w-0 flex-1 truncate text-muted">{dateLabel(payment.at)}</span>
+                      <span className="shrink-0 font-medium tabular-nums text-accent">{money(payment.amount)}</span>
+                      <button
+                        type="button"
+                        onClick={() => (asking ? remove(payment) : setRemoveId(payment.id))}
+                        aria-label={`Remove the ${money(payment.amount)} payment of ${dateLabel(payment.at)}`}
+                        className={`shrink-0 rounded-[7px] px-1.5 py-1 text-[11.5px] font-semibold transition-colors ${
+                          asking ? 'bg-danger-tint text-danger' : 'text-muted hover:bg-shell-2 hover:text-ink'
+                        }`}
+                      >
+                        {asking ? 'Tap again' : 'Remove'}
+                      </button>
+                    </li>
+                  )
+                })}
               </ul>
             </div>
           )}
