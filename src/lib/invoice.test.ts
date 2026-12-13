@@ -82,6 +82,22 @@ describe('invoiceText', () => {
   });
 });
 
+describe('costs', () => {
+  it('stay off the invoice text and the printed page', () => {
+    const withCost: Job = {
+      ...job,
+      items: job.items.map((line) => ({ ...line, cost: 125.5 })),
+    };
+    const data = invoiceData(withCost, shop());
+    const text = invoiceText(data, money);
+    const html = invoiceHtml(data, money);
+    expect(text).not.toContain(money(125.5));
+    expect(html).not.toContain(money(125.5));
+    expect(text.toLowerCase()).not.toContain('cost');
+    expect(html.toLowerCase()).not.toContain('cost');
+  });
+});
+
 describe('invoiceHtml', () => {
   it('escapes text a customer typed and keeps the shop contact', () => {
     const unsafe: Job = {

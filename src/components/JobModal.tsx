@@ -6,10 +6,12 @@ import {
   JOB_STATUS_ORDER,
   addDays,
   jobTotals,
+  plural,
   prettyDate,
   taxPercent,
   uid,
 } from '../lib/format';
+import { jobProfit } from '../lib/profit';
 import {
   PAYMENT_METHOD_LABEL,
   creditMovesForJob,
@@ -84,6 +86,8 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
     ? Math.round(typedTax * 100) / 10000
     : form.taxRate ?? state.taxRate;
   const totals = jobTotals({ ...form, taxRate: jobTaxRate }, state.taxRate);
+  // What the shop keeps on this work order, from the lines as they stand now.
+  const earned = jobProfit(form);
   // Offer the shop rate whenever this work order is not already quoted at it.
   const offerShopRate = !taxValid || jobTaxRate !== state.taxRate;
   // Payments always attach to the saved work order, not to unsaved edits above.
@@ -577,6 +581,21 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
           Add line
         </Button>
       </div>
+
+      {form.items.length > 0 ? (
+        <div className="job-profit" role="group" aria-label="What this work order earns">
+          <span className="cell-sub">What this work order earns</span>
+          <strong>{money(earned.profit)}</strong>
+          <span className="muted">
+            {money(earned.billed)} billed without tax · {money(earned.cost)} cost
+          </span>
+          {earned.costMissing > 0 ? (
+            <span className="muted">
+              Add a cost to {plural(earned.costMissing, 'line')} for the exact figure.
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="section-head">
         <h3>Payments</h3>

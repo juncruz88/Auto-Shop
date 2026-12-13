@@ -108,9 +108,17 @@ export default function Payments() {
     state.creditMoves,
   );
   const summary = collectionsOn(state.payments, date, state.creditMoves);
-  const weekProfit = periodProfit(state.jobs, week.from, week.to);
-  const monthProfit = periodProfit(state.jobs, monthDays.from, monthDays.to);
-  const allProfit = periodProfit(state.jobs);
+  const weekProfit = periodProfit(state.jobs, state.payments, week.from, week.to);
+  const monthProfit = periodProfit(state.jobs, state.payments, monthDays.from, monthDays.to);
+  const allProfit = periodProfit(state.jobs, state.payments);
+  // Older completed work orders have no completion day, so the report says how
+  // their profit was dated.
+  const undatedNote =
+    allProfit.undated === 0
+      ? null
+      : allProfit.undated === 1
+        ? '1 completed work order has no completion date. Its profit counts from the last day it took money, or the day it opened.'
+        : `${allProfit.undated} completed work orders have no completion date. Their profit counts from the last day they took money, or the day they opened.`;
   const days = collectionDays(state.payments, state.creditMoves).slice(0, 8);
   const refunds = state.creditMoves.filter((move) => move.kind === 'refund');
   const refundTotal = refunds.reduce((sum, move) => sum + move.amount, 0);
@@ -306,6 +314,7 @@ export default function Payments() {
               {allProfit.costMissing > 0
                 ? `Add a cost to ${plural(allProfit.costMissing, 'line')} to make this figure exact.`
                 : 'Every line on a completed work order has a cost.'}
+              {undatedNote ? ` ${undatedNote}` : ''}
             </p>
           </>
         )}

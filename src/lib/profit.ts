@@ -1,8 +1,8 @@
-import type { Job, LineItem } from '../types';
+import type { ID, Job, LineItem, Payment } from '../types';
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
-/** A cost is recorded only when the line holds a real, non-negative number. */
+/** A cost counts only when it is a real, non-negative number. */
 function costOf(value: number | undefined): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
@@ -19,12 +19,8 @@ export interface JobProfit {
   /** Cost of the lines that carry a cost. */
   cost: number;
   profit: number;
-  /** Profit as a fraction of the billed amount. Zero when nothing was billed. */
-  margin: number;
   /** Lines with no cost, so the profit can be higher than the truth. */
   costMissing: number;
-  /** Work orders counted. Only a period total sets it above one. */
-  jobCount: number;
 }
 
 /** What one work order earned: the billed amount without tax, less its costs. */
@@ -40,52 +36,75 @@ export function jobProfit(job: Pick<Job, 'items'>): JobProfit {
   });
   billed = round2(billed);
   cost = round2(cost);
-  const profit = round2(billed - cost);
-  return {
-    billed,
-    cost,
-    profit,
-    margin: billed > 0 ? profit / billed : 0,
-    costMissing,
-    jobCount: 1,
-  };
+  return { billed, cost, profit: round2(billed - cost), costMissing };
 }
 
-/** The day a work order counts as done: its completion day, else the day it opened. */
-export function completedOn(job: Pick<Job, 'completedAt' | 'createdAt'>): string {
-  const stamp = job.completedAt ?? job.createdAt;
-  return typeof stamp === 'string' ? stamp.slice(0, 10) : '';
+export interface ProfitTotal extends JobProfit {
+  /** Completed work orders counted. */
+  jobCount: number;
+  /** Completed work orders with no completion day saved, dated by a fallback. */
+  undated: number;
+}
+
+/** The latest day money was taken on each work order. */
+function lastMoneyDay(payments: Payment[]): Map<ID, string> {
+  const days = new Map<ID, string>();
+  payments.forEach((payment) => {
+    const day = payment.date.slice(0, 10);
+    if (!day) return;
+    const old = days.get(payment.jobId);
+    if (!old || day > old) days.set(payment.jobId, day);
+  });
+  return days;
+}
+
+/**
+ * The day a completed work order counts as done. A work order finished before
+ * the app kept that day falls back to the last day it took money, then to the
+ * day it opened, so an older job still lands in a real week.
+ */
+function completionDay(
+  job: Pick<Job, 'id' | 'completedAt' | 'createdAt'>,
+  moneyDays: Map<ID, string>,
+): string {
+  const stamp = job.completedAt ?? moneyDays.get(job.id) ?? job.createdAt ?? '';
+  return stamp.slice(0, 10);
 }
 
 /**
  * Profit on the work orders completed between two days, both ends included.
  * Leave the range out for every completed work order.
  */
-export function periodProfit(jobs: Job[], from?: string, to?: string): JobProfit {
-  const done = jobs.filter((job) => {
-    if (job.status !== 'completed') return false;
-    if (!from || !to) return true;
-    const day = completedOn(job);
-    return day >= from && day <= to;
-  });
-  const total: JobProfit = {
+export function periodProfit(
+  jobs: Job[],
+  payments: Payment[],
+  from?: string,
+  to?: string,
+): ProfitTotal {
+  const moneyDays = lastMoneyDay(payments);
+  const total: ProfitTotal = {
     billed: 0,
     cost: 0,
     profit: 0,
-    margin: 0,
     costMissing: 0,
-    jobCount: done.length,
+    jobCount: 0,
+    undated: 0,
   };
-  done.forEach((job) => {
+  jobs.forEach((job) => {
+    if (job.status !== 'completed') return;
+    if (from && to) {
+      const day = completionDay(job, moneyDays);
+      if (day < from || day > to) return;
+    }
     const entry = jobProfit(job);
     total.billed += entry.billed;
     total.cost += entry.cost;
-    total.profit += entry.profit;
     total.costMissing += entry.costMissing;
+    total.jobCount += 1;
+    if (!job.completedAt) total.undated += 1;
   });
   total.billed = round2(total.billed);
   total.cost = round2(total.cost);
-  total.profit = round2(total.profit);
-  total.margin = total.billed > 0 ? total.profit / total.billed : 0;
+  total.profit = round2(total.billed - total.cost);
   return total;
 }

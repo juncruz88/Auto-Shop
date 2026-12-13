@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Job, LineItem } from '../types';
+import type { Job, LineItem, Payment } from '../types';
 import { jobProfit, periodProfit } from './profit';
 
 const line = (overrides: Partial<LineItem> = {}): LineItem => ({
@@ -26,6 +26,16 @@ const job = (overrides: Partial<Job> = {}): Job => ({
   ...overrides,
 });
 
+const payment = (jobId: string, date: string, amount = 100): Payment => ({
+  id: `pay-${jobId}-${date}`,
+  jobId,
+  amount,
+  method: 'cash',
+  reference: '',
+  date,
+  createdAt: `${date}T10:00:00.000Z`,
+});
+
 describe('jobProfit', () => {
   it('counts a line with no cost and keeps the whole billed amount as profit', () => {
     const profit = jobProfit({ items: [line(), line({ id: 'line-2' })] });
@@ -42,15 +52,13 @@ describe('jobProfit', () => {
     expect(profit.billed).toBe(1100);
     expect(profit.cost).toBe(60);
     expect(profit.profit).toBe(1040);
-    expect(profit.margin).toBeCloseTo(1040 / 1100);
     expect(profit.costMissing).toBe(0);
   });
 
   it('leaves tax out of the billed amount', () => {
     const withTax = job({ taxRate: 0.12, items: [line({ unitPrice: 1000, cost: 250 })] });
-    const profit = jobProfit(withTax);
-    expect(profit.billed).toBe(1000);
-    expect(profit.profit).toBe(750);
+    expect(jobProfit(withTax).billed).toBe(1000);
+    expect(jobProfit(withTax).profit).toBe(750);
   });
 });
 
@@ -62,17 +70,36 @@ describe('periodProfit', () => {
       job({ id: 'c', status: 'in-progress', items: [line({ cost: 40 })] }),
       job({ id: 'd', completedAt: '2026-12-10T10:00:00.000Z', items: [line({ unitPrice: 50 })] }),
     ];
-    const week = periodProfit(jobs, '2026-12-08', '2026-12-14');
+    const week = periodProfit(jobs, [], '2026-12-08', '2026-12-14');
     expect(week.jobCount).toBe(2);
     expect(week.billed).toBe(150);
     expect(week.cost).toBe(40);
     expect(week.profit).toBe(110);
     expect(week.costMissing).toBe(1);
+    expect(week.undated).toBe(0);
   });
 
-  it('falls back to the day the work order opened', () => {
-    const jobs = [job({ createdAt: '2026-11-30T09:00:00.000Z', items: [line({ cost: 25 })] })];
-    expect(periodProfit(jobs, '2026-11-24', '2026-11-30').profit).toBe(75);
-    expect(periodProfit(jobs, '2026-12-01', '2026-12-07').jobCount).toBe(0);
+  it('dates an older completed work order by the day it last took money', () => {
+    const older = job({
+      id: 'old',
+      createdAt: '2026-11-30T09:00:00.000Z',
+      items: [line({ cost: 20 })],
+    });
+    const payments = [payment('old', '2026-12-01'), payment('old', '2026-12-09')];
+    const week = periodProfit([older], payments, '2026-12-08', '2026-12-14');
+    expect(week.jobCount).toBe(1);
+    expect(week.profit).toBe(80);
+    expect(week.undated).toBe(1);
+    expect(periodProfit([older], payments, '2026-11-24', '2026-11-30').jobCount).toBe(0);
+  });
+
+  it('falls back to the day it opened when the job took no money', () => {
+    const older = job({
+      id: 'old',
+      createdAt: '2026-11-30T09:00:00.000Z',
+      items: [line({ cost: 25 })],
+    });
+    expect(periodProfit([older], [], '2026-11-24', '2026-11-30').profit).toBe(75);
+    expect(periodProfit([older], [], '2026-12-01', '2026-12-07').jobCount).toBe(0);
   });
 });

@@ -91,9 +91,16 @@ Each catalog item carries an optional **Cost**: what the shop paid for one unit.
 copies that cost when you add it, and you can change or clear the cost on the line itself. Leave the
 cost blank when you do not know it.
 
+A work order shows **what this work order earns** under its labor and parts lines: the billed amount
+without tax, minus the cost of the lines. No cost figure appears on the invoice or the receipt the
+customer gets.
+
 **Collections** shows a **Profit report** card for this week, this month and all time. Profit is the
 billed amount without tax, minus the cost of the lines, on work orders that are completed. A line
 with no cost counts as no cost, so the card names how many such lines there are.
+
+A work order completed before the app saved a completion date counts from the last day it took money,
+or from the day it opened. The card says how many work orders it dated that way.
 
 ## Automatic backups
 
