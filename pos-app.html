@@ -352,6 +352,7 @@ main{padding:12px 14px 96px}
         <button data-range="all" aria-pressed="false">All time</button>
       </div>
       <div class="stat-row" id="reportCards"></div>
+      <p class="muted" id="profitNote">Profit is sales minus the cost of the items sold. An item with no cost counts as zero.</p>
 
       <div class="card">
         <h3>Cash in &middot; last 7 days</h3>
@@ -385,7 +386,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.31</p>
+        <p class="muted" id="appVersion">Version 1.32</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -400,7 +401,7 @@ main{padding:12px 14px 96px}
         <button class="btn" id="backupBtn">Save backup (.json)</button>
         <button class="btn" id="shareBackupBtn" hidden>Share backup</button>
         <button class="btn" id="restoreBtn">Restore from backup</button>
-        <p class="muted csvhelp">CSV columns: name, barcode, price, stock, category. Export your items, edit them in a spreadsheet, then import the file back.</p>
+        <p class="muted csvhelp">CSV columns: name, barcode, price, cost, stock, category. Cost is optional. Export your items, edit them in a spreadsheet, then import the file back.</p>
         <button class="btn" id="importCsvBtn">Import items (.csv)</button>
         <label class="check"><input type="checkbox" id="replaceOnImport"> Replace all items when importing</label>
         <button class="btn" id="undoImportBtn" disabled>Undo last import</button>
@@ -663,6 +664,7 @@ main{padding:12px 14px 96px}
       barcode: bc,
       name: String((src && src.name) || "Unnamed item").trim(),
       price: Math.max(0, Math.round(Number(src && src.price) || 0)),
+      cost: Math.max(0, Math.round(Number(src && src.cost) || 0)),
       stock: Math.max(0, Math.floor(Number(src && src.stock) || 0)),
       cat: String((src && src.cat) || "General").trim()
     };
@@ -689,6 +691,7 @@ main{padding:12px 14px 96px}
           id: String(it.id || ""),
           name: String(it.name || "Item"),
           price: Math.max(0, Math.round(Number(it.price) || 0)),
+          cost: it.cost == null ? null : Math.max(0, Math.round(Number(it.cost) || 0)),
           qty: Math.max(0, Math.floor(Number(it.qty) || 0)),
           barcode: String(it.barcode || "")
         };
@@ -1213,7 +1216,7 @@ main{padding:12px 14px 96px}
 
     var items = cart.map(function (l) {
       var p = findProduct(l.id);
-      return { id: p.id, name: p.name, price: p.price, qty: l.qty, barcode: p.barcode };
+      return { id: p.id, name: p.name, price: p.price, cost: p.cost || 0, qty: l.qty, barcode: p.barcode };
     });
 
     var sale = {
@@ -1380,6 +1383,8 @@ main{padding:12px 14px 96px}
         '<label class="field"><span>Category</span>' +
           '<input id="pfCat" value="' + esc(v.cat) + '" autocomplete="off" list="pfCats" placeholder="General">' +
           '<datalist id="pfCats">' + catList + "</datalist></label>" +
+        '<label class="field"><span>Cost (\u20B1) &middot; optional</span>' +
+          '<input id="pfCost" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" value="' + (v.cost ? (v.cost / 100).toFixed(2) : "") + '"></label>' +
         '<div class="field-row">' +
           '<label class="field"><span>Price (\u20B1)</span>' +
             '<input id="pfPrice" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" value="' + (v.price ? (v.price / 100).toFixed(2) : "") + '"></label>' +
@@ -1400,6 +1405,7 @@ main{padding:12px 14px 96px}
       var barcode = el("pfBarcode").value.trim();
       var cat = el("pfCat").value.trim() || "General";
       var price = toCents(el("pfPrice").value);
+      var cost = toCents(el("pfCost").value);
       var stock = Math.max(0, Math.floor(Number(el("pfStock").value) || 0));
 
       if (!name) { toast("Enter a product name"); el("pfName").focus(); return; }
@@ -1414,13 +1420,14 @@ main{padding:12px 14px 96px}
         p.barcode = barcode;
         p.cat = cat;
         p.price = price;
+        p.cost = cost;
         p.stock = stock;
       } else {
         var newId = barcode || ("SKU-" + Date.now().toString(36));
         if (products.some(function (x) { return x.id === newId; })) {
           newId = newId + "-" + Math.random().toString(36).slice(2, 5);
         }
-        products.push({ id: newId, barcode: barcode, name: name, cat: cat, price: price, stock: stock });
+        products.push({ id: newId, barcode: barcode, name: name, cat: cat, price: price, cost: cost, stock: stock });
       }
 
       persistProducts();
@@ -1451,6 +1458,14 @@ main{padding:12px 14px 96px}
     if (r === "7") return startOfToday() - 6 * DAY;
     if (r === "30") return startOfToday() - 29 * DAY;
     return 0;
+  }
+
+  // What one sold line cost. New sales carry the cost at the time of the sale.
+  // Older sales have no cost, so use the cost on the item now.
+  function itemCost(it) {
+    if (it.cost != null) return it.cost;
+    var p = findProduct(it.id) || (it.barcode ? findByBarcode(it.barcode) : null);
+    return (p && p.cost) || 0;
   }
 
   // Cash in for a period: money from paid sales (an utang sale gives none) plus utang payments.
@@ -1489,9 +1504,14 @@ main{padding:12px 14px 96px}
     var cashIn = cashInBetween(from, Infinity);
     var items = list.reduce(function (a, s) { return a + s.qty; }, 0);
     var avg = list.length ? Math.round(total / list.length) : 0;
+    var cogs = list.reduce(function (a, s) {
+      return a + s.items.reduce(function (b, it) { return b + itemCost(it) * it.qty; }, 0);
+    }, 0);
 
     el("reportCards").innerHTML =
       stat("Sales", money(total)) +
+      stat("Cost of goods", money(cogs)) +
+      stat("Profit", money(total - cogs)) +
       stat("Utang paid", money(collected)) +
       stat("Cash in", money(cashIn)) +
       stat("Transactions", String(list.length + pays.length)) +
@@ -2022,7 +2042,7 @@ main{padding:12px 14px 96px}
   function importCsvText(text) {
     var rows = parseCsv(text);
     if (rows.length < 2) {
-      alert("That file has no item rows. The first row must be a header: name, barcode, price, stock, category");
+      alert("That file has no item rows. The first row must be a header: name, barcode, price, cost, stock, category");
       return;
     }
 
@@ -2032,9 +2052,10 @@ main{padding:12px 14px 96px}
     var iPrice = csvHeaderIndex(header, ["price", "srp", "sellingprice", "presyo", "unitprice", "amount", "halaga", "retail"]);
     var iStock = csvHeaderIndex(header, ["stock", "stocks", "qty", "quantity", "onhand", "instock", "stockonhand", "bilang", "dami"]);
     var iCat = csvHeaderIndex(header, ["category", "cat", "kategorya", "group", "type", "department", "dept"]);
+    var iCost = csvHeaderIndex(header, ["cost", "costprice", "buyprice", "purchaseprice", "capital", "puhunan"]);
 
     if (iName === -1 || iPrice === -1) {
-      alert("I need a name column and a price column.\n\nThe first row must be a header, for example:\nname, barcode, price, stock, category\n\nTap Item template (.csv) to get a ready file.");
+      alert("I need a name column and a price column.\n\nThe first row must be a header, for example:\nname, barcode, price, cost, stock, category\n\nTap Item template (.csv) to get a ready file.");
       return;
     }
 
@@ -2059,6 +2080,7 @@ main{padding:12px 14px 96px}
         barcode: barcode,
         name: name,
         price: Math.max(0, Math.round(priceNum * 100)),
+        cost: iCost === -1 || csvNumber(cells[iCost]) === null ? null : Math.max(0, Math.round(csvNumber(cells[iCost]) * 100)),
         stock: iStock === -1 ? 0 : Math.max(0, Math.floor(csvNumber(cells[iStock]) || 0)),
         cat: iCat === -1 ? "General" : (cells[iCat] || "General")
       });
@@ -2093,6 +2115,7 @@ main{padding:12px 14px 96px}
       if (hit) {
         hit.name = it.name;
         hit.price = it.price;
+        if (it.cost != null) hit.cost = it.cost;
         hit.stock = it.stock;
         hit.cat = it.cat;
         if (it.barcode) { hit.barcode = it.barcode; byCode[it.barcode] = hit; }
@@ -2105,6 +2128,7 @@ main{padding:12px 14px 96px}
         barcode: it.barcode,
         name: it.name,
         price: it.price,
+        cost: it.cost,
         stock: it.stock,
         cat: it.cat
       }, idx);
@@ -2141,9 +2165,9 @@ main{padding:12px 14px 96px}
 
   function exportItems() {
     if (!products.length) { toast("No items to export yet"); return; }
-    var rows = [["name", "barcode", "price", "stock", "category"]];
+    var rows = [["name", "barcode", "price", "cost", "stock", "category"]];
     products.forEach(function (p) {
-      rows.push([p.name, p.barcode || "", (p.price / 100).toFixed(2), String(p.stock), p.cat || ""]);
+      rows.push([p.name, p.barcode || "", (p.price / 100).toFixed(2), (p.cost / 100).toFixed(2), String(p.stock), p.cat || ""]);
     });
     var csv = rows.map(function (r) { return r.map(csvCell).join(","); }).join("\r\n");
     if (download("tindahan-items-" + todayStr() + ".csv", "\uFEFF" + csv, "text/csv;charset=utf-8")) {
@@ -2155,10 +2179,10 @@ main{padding:12px 14px 96px}
 
   function exportItemTemplate() {
     var rows = [
-      ["name", "barcode", "price", "stock", "category"],
-      ["Lucky Me Pancit Canton Original", "4800016000017", "15.00", "24", "Noodles"],
-      ["Coca-Cola 300ml", "4801981112345", "22.00", "18", "Drinks"],
-      ["Sardinas (no barcode)", "", "28.00", "12", "Canned"]
+      ["name", "barcode", "price", "cost", "stock", "category"],
+      ["Lucky Me Pancit Canton Original", "4800016000017", "15.00", "12.50", "24", "Noodles"],
+      ["Coca-Cola 300ml", "4801981112345", "22.00", "18.00", "18", "Drinks"],
+      ["Sardinas (no barcode)", "", "28.00", "23.00", "12", "Canned"]
     ];
     var csv = rows.map(function (r) { return r.map(csvCell).join(","); }).join("\r\n");
     if (download("tindahan-items-template.csv", "\uFEFF" + csv, "text/csv;charset=utf-8")) {
@@ -2172,7 +2196,7 @@ main{padding:12px 14px 96px}
 
   function snapshotProducts() {
     return products.map(function (p) {
-      return { id: p.id, barcode: p.barcode, name: p.name, price: p.price, stock: p.stock, cat: p.cat };
+      return { id: p.id, barcode: p.barcode, name: p.name, price: p.price, cost: p.cost, stock: p.stock, cat: p.cat };
     });
   }
 
