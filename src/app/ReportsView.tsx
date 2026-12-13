@@ -9,6 +9,7 @@ import {
   currentBucketIndex,
   isCurrentPeriod,
   buckets,
+  figureFit,
   percentChange,
   periodFor,
   previousPeriod,
@@ -247,20 +248,14 @@ function Kpi({
   compared?: string
   strong?: boolean
 }) {
-  /** A long figure steps down so the whole number stays on the card. */
-  const size =
-    value.length > 16
-      ? 'text-[12px] sm:text-[16px]'
-      : value.length > 12
-        ? 'text-[12.5px] sm:text-[19px]'
-        : value.length > 9
-          ? 'text-[15px] sm:text-[21px]'
-          : 'text-[18px] sm:text-[21px]'
+  /** A long figure takes the whole row and steps down, so no digit is lost. */
+  const size = figureFit(value)
+  const wide = value.length > 12
 
   return (
-    <div className={`card px-3 py-3 sm:px-4 ${strong ? 'bg-rail text-white outline-rail' : ''}`}>
+    <div className={`card px-3 py-3 sm:px-4 ${wide ? 'col-span-2 sm:col-span-1' : ''} ${strong ? 'bg-rail text-white outline-rail' : ''}`}>
       <p className={`text-[10.5px] font-semibold uppercase tracking-[0.08em] ${strong ? 'text-white/62' : 'text-muted'}`}>{label}</p>
-      <p className={`mt-1 truncate leading-tight font-semibold tabular-nums ${size} ${strong ? 'text-lime' : ''}`}>
+      <p className={`mt-1 leading-tight font-semibold break-all tabular-nums ${size} ${strong ? 'text-lime' : ''}`}>
         {value}
       </p>
       {typeof delta === 'number' && compared ? (
@@ -275,7 +270,7 @@ function Kpi({
           <span className={strong ? 'text-white/60' : 'text-muted'}>vs {compared}</span>
         </p>
       ) : (
-        <p className={`mt-0.5 truncate text-[11px] ${strong ? 'text-white/60' : 'text-muted'}`}>{hint ?? 'no earlier data'}</p>
+        <p className={`mt-0.5 text-[11px] leading-tight break-words ${strong ? 'text-white/60' : 'text-muted'}`}>{hint ?? 'no earlier data'}</p>
       )}
     </div>
   )

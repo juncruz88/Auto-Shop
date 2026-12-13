@@ -6,7 +6,7 @@ import { Field, TextInput } from '../components/Field'
 import { IconButton } from '../components/IconButton'
 import { Modal } from '../components/Modal'
 import { parseMoney } from '../lib/csv'
-import { dateLabel, round2 } from '../lib/format'
+import { dateLabel, figureFit, round2 } from '../lib/format'
 import { useStore } from '../lib/store'
 import type { Notify } from '../lib/toast'
 import { stillOwing, utangAccounts, type Account } from '../lib/utang'
@@ -31,7 +31,9 @@ export function UtangView({ notify }: { notify: Notify }) {
         <p className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-muted">
           <Wallet size={14} /> Owed to you
         </p>
-        <p className="mt-1 text-[27px] leading-tight font-semibold tabular-nums sm:text-[30px]">{money(totalOwed)}</p>
+        <p className={`mt-1 leading-tight font-semibold break-all tabular-nums ${figureFit(money(totalOwed), 'total')}`}>
+          {money(totalOwed)}
+        </p>
         <p className="text-[12px] text-muted tabular-nums">
           {owing.length} {owing.length === 1 ? 'person owes' : 'people owe'}
         </p>
@@ -168,7 +170,7 @@ function PaySheet({
         <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
           <div className="rounded-[14px] bg-rail px-4 py-3 text-white">
             <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-white/60">Still owed</p>
-            <p className="mt-0.5 text-[27px] leading-tight font-semibold tabular-nums text-lime sm:text-[30px]">
+            <p className={`mt-0.5 leading-tight font-semibold break-all tabular-nums text-lime ${figureFit(money(account.owed), 'total')}`}>
               {money(account.owed)}
             </p>
             <p className="text-[11px] text-white/60 tabular-nums">

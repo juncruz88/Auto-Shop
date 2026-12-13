@@ -5,7 +5,7 @@ import { Button } from '../components/Button'
 import { IconButton } from '../components/IconButton'
 import { SearchField } from '../components/SearchField'
 import { SegmentedControl } from '../components/SegmentedControl'
-import { MAX_ITEMS, round2, stockLevel } from '../lib/format'
+import { MAX_ITEMS, figureFit, round2, stockLevel } from '../lib/format'
 import { useStore } from '../lib/store'
 import type { Notify } from '../lib/toast'
 import type { Item } from '../lib/types'
@@ -179,7 +179,7 @@ function Stat({
         {icon}
         <span className="min-w-0 leading-tight">{label}</span>
       </p>
-      <p className="mt-1 truncate text-[16px] leading-tight font-semibold tabular-nums sm:text-[18px]">{value}</p>
+      <p className={`mt-1 leading-tight font-semibold break-all tabular-nums ${figureFit(value)}`}>{value}</p>
       <p className="truncate text-[11px] text-muted">{hint}</p>
     </div>
   )

@@ -7,7 +7,7 @@ import { IconButton } from '../components/IconButton'
 import { Modal } from '../components/Modal'
 import { SegmentedControl } from '../components/SegmentedControl'
 import { parseMoney } from '../lib/csv'
-import { round2 } from '../lib/format'
+import { figureFit, round2 } from '../lib/format'
 import { useStore } from '../lib/store'
 
 type How = 'cash' | 'utang'
@@ -92,7 +92,9 @@ export function ChargeSheet({ open, total, units, customers, onClose, onConfirm 
         <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
           <div className="rounded-[14px] bg-rail px-4 py-3 text-white">
             <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-white/60">Amount due</p>
-            <p className="mt-0.5 text-[30px] leading-tight font-semibold tabular-nums text-lime">{money(total)}</p>
+            <p className={`mt-0.5 leading-tight font-semibold break-all tabular-nums text-lime ${figureFit(money(total), 'hero')}`}>
+              {money(total)}
+            </p>
           </div>
 
           <SegmentedControl
@@ -140,12 +142,12 @@ export function ChargeSheet({ open, total, units, customers, onClose, onConfirm 
               </div>
 
               <div
-                className={`flex items-baseline justify-between gap-3 rounded-[12px] px-3 py-2.5 ${
+                className={`flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-[12px] px-3 py-2.5 ${
                   shortBy > 0 ? 'bg-danger-tint text-danger' : 'bg-shell-2 text-ink-2'
                 }`}
               >
                 <span className="text-[12.5px] font-medium">{shortBy > 0 ? 'Still to pay' : 'Change'}</span>
-                <span className="text-[21px] leading-none font-semibold tabular-nums">
+                <span className="min-w-0 text-[21px] leading-none font-semibold break-all tabular-nums">
                   {shortBy > 0 ? money(shortBy) : change === null ? '—' : money(change)}
                 </span>
               </div>
