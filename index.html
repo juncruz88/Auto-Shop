@@ -257,8 +257,11 @@ function sniff(text){
   for(const c of [',',';','\t','|']){const k=countOutside(line,c);if(k>n){n=k;best=c;}}
   return n>0?best:',';
 }
-/* a bank export can use the older Windows encoding; read UTF-8 first, then fall back */
+/* Excel can save a CSV as UTF-16 and marks it with a byte order mark.
+   Check that mark first, then read UTF-8, then the older Windows encoding. */
 function decodeCsv(bytes){
+  if(bytes.length>1&&bytes[0]===0xFF&&bytes[1]===0xFE) return {text:new TextDecoder('utf-16le').decode(bytes),enc:'UTF-16'};
+  if(bytes.length>1&&bytes[0]===0xFE&&bytes[1]===0xFF) return {text:new TextDecoder('utf-16be').decode(bytes),enc:'UTF-16'};
   try{ return {text:new TextDecoder('utf-8',{fatal:true}).decode(bytes),enc:'UTF-8'}; }
   catch(e){ return {text:new TextDecoder('windows-1252').decode(bytes),enc:'windows-1252'}; }
 }
