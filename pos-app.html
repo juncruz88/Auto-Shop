@@ -406,7 +406,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.50</p>
+        <p class="muted" id="appVersion">Version 1.51</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -514,7 +514,7 @@ main{padding:12px 14px 96px}
   var cart = [];
   var credits = [];
   var expenses = [];
-  var meta = { lastBackup: null, lastRestore: null, autoBackupOn: null, autoBackupSaved: null, autoBackupSince: null, float: 0, seq: 0 };
+  var meta = { lastBackup: null, lastRestore: null, autoBackupOn: null, autoBackupSaved: null, autoBackupSince: null, float: 0, phones: {}, seq: 0 };
   var undoSnap = null;
   var currentTab = "sell";
   var reportRange = "today";
@@ -836,6 +836,26 @@ main{padding:12px 14px 96px}
     return String(name == null ? "" : name).trim().replace(/\s+/g, " ").toLowerCase();
   }
 
+  // A phone number as the SMS app wants it: digits, and a leading + if given.
+  // Empty when it cannot be a phone number.
+  function cleanPhone(s) {
+    var raw = String(s == null ? "" : s).trim();
+    var d = raw.replace(/[^0-9]/g, "");
+    if (d.length < 7 || d.length > 15) return "";
+    return (raw.charAt(0) === "+" ? "+" : "") + d;
+  }
+
+  // Customer key to phone, as kept in meta. Bad entries are dropped.
+  function normalizePhones(obj) {
+    var out = {};
+    if (!obj || typeof obj !== "object") return out;
+    Object.keys(obj).forEach(function (k) {
+      var phone = cleanPhone(obj[k]);
+      if (k && phone) out[k] = phone;
+    });
+    return out;
+  }
+
   function creditOptions() {
     var map = {};
     credits.forEach(function (e) { map[e.key] = e.name; });
@@ -948,6 +968,10 @@ main{padding:12px 14px 96px}
         count(pays, "payment") + " \u00B7 " + age + "</p>" +
       '<ul class="ledger">' + items + "</ul>" +
       '<button class="btn ghost" id="stmtBtn" style="width:100%;margin-top:10px">Share statement</button>' +
+      '<label class="field" style="margin-top:12px"><span>Phone for SMS</span>' +
+        '<input id="smsPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="0917 123 4567" value="' +
+          esc(meta.phones[key] || "") + '"></label>' +
+      '<button class="btn ghost" id="smsBtn" style="width:100%;margin-top:8px">Send SMS reminder</button>' +
       '<label class="field" style="margin-top:12px"><span>Amount paid now</span>' +
         '<div class="cash-in"><span>\u20B1</span>' +
           '<input id="payIn" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" aria-label="Amount paid now">' +
@@ -963,6 +987,40 @@ main{padding:12px 14px 96px}
     el("stmtBtn").addEventListener("click", function () {
       shareText("Utang record \u00B7 " + c.name, utangStatement(key));
     });
+
+    // The phone stays with the customer, so the next reminder takes one tap.
+    var phoneIn = el("smsPhone");
+    el("smsBtn").addEventListener("click", function () {
+      var phone = cleanPhone(phoneIn.value);
+      if (!phone) { toast("Enter a phone number, 7 digits or more"); phoneIn.focus(); return; }
+      phoneIn.value = phone;
+      meta.phones[key] = phone;
+      persistMeta();
+      sendSms(phone, utangReminder(key));
+    });
+  }
+
+  // A short reminder in plain characters, so one SMS holds it. "P" stands in
+  // for the peso sign, which some phones cannot show in a message.
+  function utangReminder(key) {
+    var c = creditBalances()[key];
+    if (!c) return "";
+    return "Hi " + c.name + ", your utang here is P" + (Math.max(0, c.balance) / 100).toFixed(2) +
+      ". Please pay when you can. Thank you!";
+  }
+
+  // Opens the phone's SMS app with the number and the text ready. The user still
+  // taps send, so the app needs no SMS permission and nothing leaves by itself.
+  function sendSms(phone, text) {
+    if (window.AndroidFile && typeof window.AndroidFile.sendSms === "function") {
+      try {
+        window.AndroidFile.sendSms(phone, text);
+        return;
+      } catch (e) {
+        // Falls through to the message below.
+      }
+    }
+    toast("SMS needs the app");
   }
 
   // The customer's charges and payments as plain text, oldest first.
@@ -2044,6 +2102,7 @@ main{padding:12px 14px 96px}
       },
       store: "Tindahan POS",
       float: floatCents(),
+      phones: meta.phones,
       products: products,
       sales: sales,
       credits: credits,
@@ -2285,6 +2344,7 @@ main{padding:12px 14px 96px}
     credits = normalizeCredits(data.credits);
     expenses = normalizeExpenses(data.expenses);
     meta.float = Math.max(0, Math.round(Number(data.float) || 0));
+    meta.phones = normalizePhones(data.phones);
     cart = cart.filter(function (l) { return !!findProduct(l.id); });
     clearUndoSnapshot();
     meta.lastRestore = new Date().toISOString();
@@ -2934,6 +2994,7 @@ main{padding:12px 14px 96px}
       credits = [];
       expenses = [];
       meta.float = 0;
+      meta.phones = {};
       cart = [];
       clearUndoSnapshot();
       persistAll();
@@ -2989,6 +3050,7 @@ main{padding:12px 14px 96px}
       meta.autoBackupSaved = m.autoBackupSaved || null;
       meta.autoBackupSince = m.autoBackupSince || null;
       meta.float = Math.max(0, Math.round(Number(m.float) || 0));
+      meta.phones = normalizePhones(m.phones);
       meta.seq = Math.max(0, Math.floor(Number(m.seq) || 0));
     }
     meta.seq = Math.max(meta.seq, sales.reduce(function (a, s) { return Math.max(a, s.no || 0); }, 0));

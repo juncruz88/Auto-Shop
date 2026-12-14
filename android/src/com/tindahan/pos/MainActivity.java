@@ -268,6 +268,28 @@ public class MainActivity extends Activity {
             });
         }
 
+        // Opens the SMS app with the number and the text ready to send. The user
+        // taps send, so the app needs no SMS permission and nothing leaves by itself.
+        @JavascriptInterface
+        public void sendSms(String phone, String text) {
+            if (phone == null || phone.trim().length() == 0) return;
+            final Uri to = Uri.parse("smsto:" + phone.trim());
+            final String body = text == null ? "" : text;
+            // Starts on the UI thread and returns at once, so a tap never waits.
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    Intent send = new Intent(Intent.ACTION_SENDTO, to);
+                    send.putExtra("sms_body", body);
+                    try {
+                        startActivity(send);
+                    } catch (Exception e) {
+                        say("No SMS app on this phone");
+                    }
+                }
+            });
+        }
+
         // Opens this app's page in Settings, so the user need not hunt menus.
         @JavascriptInterface
         public void openAppSettings() {
