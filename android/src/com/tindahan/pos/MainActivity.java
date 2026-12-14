@@ -196,13 +196,24 @@ public class MainActivity extends Activity {
             final Intent send = new Intent(Intent.ACTION_SEND);
             send.setType(type);
             send.putExtra(Intent.EXTRA_SUBJECT, "Tindahan POS backup");
-            File file = shareFile(fileName, body);
-            if (file != null) {
-                Uri uri = ShareFiles.uriFor(getPackageName() + ".share", file);
-                send.putExtra(Intent.EXTRA_STREAM, uri);
-                send.setClipData(ClipData.newRawUri(file.getName(), uri));
-                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            final File file = shareFile(fileName, body);
+            if (file == null) {
+                // With no cache file there is nothing to attach, so the chooser
+                // would send an empty share. Keep the backup in Downloads instead.
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        boolean saved = save(fileName, type, body, false);
+                        say(saved ? "Cannot share \u2014 saved a backup file in Downloads"
+                                  : "Cannot share on this device");
+                    }
+                });
+                return;
             }
+            Uri uri = ShareFiles.uriFor(getPackageName() + ".share", file);
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.setClipData(ClipData.newRawUri(file.getName(), uri));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             // The toast shows over the sheet, where a message inside the page
             // would be hidden.
             runOnUiThread(new Runnable() {
