@@ -139,6 +139,27 @@ describe('collections page money safety', () => {
     expect(screen.getByRole('dialog', { name: 'Work order #1043' })).toBeTruthy();
   });
 
+  it('lists each refund with its work order number and opens the work order', () => {
+    mocks.state.payments = [receipt('p1', 150)];
+    mocks.state.creditMoves = [refund('m1', 50)];
+
+    render(<Payments />);
+
+    const card = screen
+      .getByRole('heading', { name: 'Refunds paid out' })
+      .closest('.card') as HTMLElement;
+    const open = within(card).getByRole('button', {
+      name: 'Open work order 1043 for Ana Cruz',
+    });
+    expect(open.closest('.row')?.textContent).toContain('Ana Cruz');
+    expect(open.closest('.row')?.textContent).toContain('-₱50.00');
+    expect(card.textContent).toContain('₱50.00 paid in total');
+
+    fireEvent.click(open);
+
+    expect(screen.getByRole('dialog', { name: 'Work order #1043' })).toBeTruthy();
+  });
+
   it('shows the week and month nets after refunds', () => {
     mocks.state.payments = [receipt('p1', 100), receipt('p2', 40, today(), 'gcash')];
     mocks.state.creditMoves = [refund('m1', 20)];

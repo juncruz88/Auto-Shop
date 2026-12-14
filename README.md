@@ -125,6 +125,13 @@ credit is money the customer paid over the work order total. The largest credit 
 the work order number to open the work order. From there you can use the credit on another work
 order, or refund it. The credit total is not cash, so Cash-up does not count it.
 
+## Refunds paid out
+
+**Collections** also lists each refund, newest first, with the customer and the amount. Tap the
+work order number to open the work order that held the credit, and check the refund. The card shows
+the method, the reference and the day of each refund. A refund comes off the Cash-up total for its
+day.
+
 ## Automatic backups
 
 On Android, every automatic snapshot is also written to `Downloads/Ridgeline Auto Shop` and the newest 10 are kept. These files are outside the app's private data, so they remain after clearing the app's storage; the Settings page lists them for restore. Android 10 and newer uses MediaStore and needs no storage permission. Android 6–9 asks for the legacy storage permission the first time it saves to shared Downloads and falls back to IndexedDB if permission is denied.

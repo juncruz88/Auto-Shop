@@ -445,6 +445,47 @@ export function creditJobs(
     .sort((a, b) => b.credit - a.credit || a.number - b.number);
 }
 
+/** One refund paid back to a customer, from the work order that held the credit. */
+export interface JobRefund {
+  moveId: ID;
+  jobId: ID;
+  /** Work order number, or null when the work order was deleted. */
+  number: number | null;
+  name: string;
+  amount: number;
+  method: PaymentMethod;
+  reference: string;
+  date: string;
+}
+
+/**
+ * Refunds paid back to customers, newest first. Each row keeps the work order
+ * that held the credit, so the shop can open it and check the refund.
+ */
+export function refundRows(
+  jobs: Job[],
+  customers: Customer[],
+  creditMoves: CreditMove[] = [],
+): JobRefund[] {
+  return creditMoves
+    .filter((move) => move.kind === 'refund')
+    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
+    .map((move) => {
+      const job = jobs.find((entry) => entry.id === move.fromJobId);
+      const customer = job ? customers.find((entry) => entry.id === job.customerId) : undefined;
+      return {
+        moveId: move.id,
+        jobId: move.fromJobId,
+        number: job?.number ?? null,
+        name: customer?.name ?? 'Customer',
+        amount: move.amount,
+        method: move.method ?? 'cash',
+        reference: move.reference,
+        date: move.date,
+      };
+    });
+}
+
 /** Receipts and refunds between two trading days, both ends included. */
 export function collectionsBetween(
   payments: Payment[],

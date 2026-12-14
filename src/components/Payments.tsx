@@ -12,6 +12,7 @@ import {
   jobPaymentTotals,
   pastDayDeleteNote,
   paymentDeleteShortfall,
+  refundRows,
 } from '../lib/payments';
 import { isDayClosed } from '../lib/cashUp';
 import { customerDebts } from '../lib/aging';
@@ -154,6 +155,7 @@ export default function Payments() {
     state.taxRate,
     state.creditMoves,
   );
+  const refundList = refundRows(state.jobs, state.customers, state.creditMoves);
   const openJob = openJobId
     ? state.jobs.find((job) => job.id === openJobId) ?? null
     : null;
@@ -307,6 +309,58 @@ export default function Payments() {
             <p className="muted profit-note">
               Credit is money a customer paid over the work order total. Open the work order to use
               the credit on another work order, or to refund it.
+            </p>
+          </>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="card-head head-stack">
+          <h2>Refunds paid out</h2>
+          <span className="muted">
+            {refundList.length > 0 ? `${money(refundTotal)} paid in total` : 'No refunds yet'}
+          </span>
+        </div>
+        {refundList.length === 0 ? (
+          <Empty
+            title="No refunds yet"
+            text="Open a work order that holds credit to refund it."
+          />
+        ) : (
+          <>
+            <ul className="rows wrap-lines">
+              {refundList.map((refund) => (
+                <li key={refund.moveId} className="row">
+                  <div className="row-main">
+                    <span className="row-title">{refund.name}</span>
+                    <span className="row-sub job-links">
+                      {refund.number === null ? (
+                        <span className="muted">Work order deleted</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="job-link"
+                          aria-label={`Open work order ${refund.number} for ${refund.name}`}
+                          onClick={() => setOpenJobId(refund.jobId)}
+                        >
+                          #{refund.number}
+                        </button>
+                      )}
+                    </span>
+                    <span className="row-sub">
+                      {prettyDate(refund.date)} · {PAYMENT_METHOD_LABEL[refund.method]}
+                      {refund.reference ? ` · ${refund.reference}` : ''}
+                    </span>
+                  </div>
+                  <span className="row-side">
+                    <span className="amount">-{money(refund.amount)}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="muted profit-note">
+              A refund pays credit back to the customer. It comes off the Cash-up total for its
+              day. Open the work order to check the refund.
             </p>
           </>
         )}

@@ -8,6 +8,7 @@ import {
   creditJobs,
   creditSentAway,
   editCreditHandback,
+  refundRows,
   fundingMethod,
   jobDeletePastDaysNote,
   jobHeldMoney,
@@ -135,6 +136,77 @@ describe('creditJobs', () => {
     const moves = [move('m1', 'c', 20, { toJobId: 'b' })];
 
     expect(creditJobs(jobs, customers, payments, 0, moves)).toEqual([]);
+  });
+});
+
+describe('refundRows', () => {
+  const customers = [
+    {
+      id: 'c1',
+      name: 'Ana Cruz',
+      phone: '',
+      email: '',
+      address: '',
+      notes: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+  ];
+
+  it('lists each refund, newest first, with its work order number', () => {
+    const jobs = [job('a', 100, 1044), job('b', 200, 1041)];
+    const moves = [
+      move('m1', 'a', 30, {
+        kind: 'refund',
+        method: 'gcash',
+        reference: 'RF-1',
+        date: '2026-01-04',
+        createdAt: '2026-01-04T00:00:00.000Z',
+      }),
+      move('m2', 'b', 10, {
+        kind: 'refund',
+        date: '2026-01-06',
+        createdAt: '2026-01-06T00:00:00.000Z',
+      }),
+      move('m3', 'a', 20, { toJobId: 'b', date: '2026-01-07' }),
+    ];
+
+    expect(refundRows(jobs, customers, moves)).toEqual([
+      {
+        moveId: 'm2',
+        jobId: 'b',
+        number: 1041,
+        name: 'Ana Cruz',
+        amount: 10,
+        method: 'cash',
+        reference: '',
+        date: '2026-01-06',
+      },
+      {
+        moveId: 'm1',
+        jobId: 'a',
+        number: 1044,
+        name: 'Ana Cruz',
+        amount: 30,
+        method: 'gcash',
+        reference: 'RF-1',
+        date: '2026-01-04',
+      },
+    ]);
+  });
+
+  it('keeps a refund whose work order is gone, without a number', () => {
+    expect(refundRows([], customers, [move('m1', 'a', 15, { kind: 'refund' })])).toEqual([
+      {
+        moveId: 'm1',
+        jobId: 'a',
+        number: null,
+        name: 'Customer',
+        amount: 15,
+        method: 'cash',
+        reference: '',
+        date: '2026-01-03',
+      },
+    ]);
   });
 });
 
