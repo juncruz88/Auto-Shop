@@ -78,7 +78,6 @@ tr.split td{font-weight:600;background:var(--soft)!important;border-top:none}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .note{color:var(--mut);font-size:12px;margin:8px 0 0;white-space:pre-line}
 .plan{margin:10px 0 0;padding-left:20px;display:grid;gap:5px;font-size:12.5px;line-height:1.45;color:var(--ink)}
-.plan li{padding-left:2px}
 .plan li.bad{color:#b42318}
 .plan[hidden]{display:none}
 .pill{display:inline-block;background:var(--soft);color:var(--accent-2);border:1px solid #ccfbf1;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:600;margin-left:6px;vertical-align:1px}
@@ -1093,6 +1092,8 @@ function recipes(){
   catch(e){ return []; }
 }
 function sigOf(){ return state.headers.map(h=>h.trim().toLowerCase()).join('\u0001'); }
+/* two titles are the same when they differ only in case or in spare spaces */
+const hk=h=>String(h??'').trim().toLowerCase();
 function saveRecipe(){
   markBatchPlanStale();
   if(!state.headers.length||state.noRemember) return;
@@ -1117,23 +1118,7 @@ function saveRecipe(){
 function applyRecipe(){
   const rec=recipes().find(r=>r.sig===sigOf());
   if(!rec||!Array.isArray(rec.cols)) return false;
-  const byTitle=new Map(rec.cols.map(c=>[c.title,c]));
-  state.cols.forEach(c=>{
-    const r=byTitle.get(state.headers[c.orig]);
-    if(r){ c.on=r.on; c.kind=r.kind||null; }
-  });
-  const pos=t=>{const i=rec.cols.findIndex(c=>c.title===t);return i<0?rec.cols.length:i;};
-  state.cols.sort((a,b)=>pos(state.headers[a.orig])-pos(state.headers[b.orig]));
-  const at=t=>t?state.headers.indexOf(t):-1;
-  const s=at(rec.sort),su=at(rec.sum),g=at(rec.group),g2=at(rec.group2),s2=at(rec.sort2);
-  if(s>=0) state.sortCol=s;
-  if(s2>=0) state.sortCol2=s2;
-  if(rec.dir2==='asc'||rec.dir2==='desc') state.sortDir2=rec.dir2;
-  if(su<0||kindAt(su)==='num') state.sumCol=su;
-  state.groupCol=g>=0&&state.sumCol>=0?g:-1;
-  state.groupCol2=g2>=0&&state.groupCol>=0?g2:-1;
-  if(rec.dir==='asc'||rec.dir==='desc') state.sortDir=rec.dir;
-  if(rec.dateMode==='auto'||rec.dateMode==='dmy'||rec.dateMode==='mdy') state.dateMode=rec.dateMode;
+  applyPlan(rec);
   return true;
 }
 /* forget means: no saved settings for this file, and do not save new ones for it */
@@ -1190,7 +1175,6 @@ function loadTable(headers,rows,label){
   $('#saveName').value=state.name;
   $('#saveSheet').value=state.sheetName||state.name;
   renderCols(); renderControls(); render();
-  markBatchPlanStale();
   $('#srcStatus').textContent=rows.length+' row'+(rows.length===1?'':'s')+' · '+width+' column'+(width===1?'':'s');
   $('#srcStatus').classList.remove('err');
 }
@@ -1243,6 +1227,7 @@ function renderRecipeNote(){
 
 /* ---------- sort / total controls ---------- */
 function renderControls(){
+  markBatchPlanStale();
   const visible=state.cols.filter(c=>c.on);
   const sortSel=$('#sortCol'), sumSel=$('#sumCol'), grpSel=$('#groupCol');
   sortSel.innerHTML=visible.length
@@ -2833,52 +2818,51 @@ async function batchLoad(f){
   }
   return got;
 }
-/* two titles are the same when they differ only in case or in spare spaces */
-const hk=h=>String(h??'').trim().toLowerCase();
-/* the settings now on the screen, kept by column title so another file can use them */
+/* the settings now on the screen, in the same shape as a saved setting */
 function screenPlan(){
-  return {cols:state.cols.map(c=>({src:state.headers[c.orig],title:c.title,on:c.on,kind:c.kind||''})),
-    sort:state.sortCol>=0?state.headers[state.sortCol]:'',dir:state.sortDir,
-    sort2:state.sortCol2>=0?state.headers[state.sortCol2]:'',dir2:state.sortDir2,
+  return {cols:state.cols.map(c=>({title:state.headers[c.orig],name:c.title,on:c.on,kind:c.kind||''})),
+    sort:state.sortCol>=0?state.headers[state.sortCol]:'', dir:state.sortDir,
+    sort2:state.sortCol2>=0?state.headers[state.sortCol2]:'', dir2:state.sortDir2,
     sum:state.sumCol>=0?state.headers[state.sumCol]:'',
     group:state.groupCol>=0?state.headers[state.groupCol]:'',
     group2:state.groupCol2>=0?state.headers[state.groupCol2]:'',
     dateMode:state.dateMode};
 }
-/* put the screen settings on the file in the app, and say what did not fit */
-function applyScreenPlan(plan){
-  const byTitle=new Map(plan.cols.map(c=>[hk(c.src),c]));
-  const order=new Map(plan.cols.map((c,i)=>[hk(c.src),i]));
-  const used=new Set(), extra=[];
-  state.cols.forEach(c=>{
-    const key=hk(state.headers[c.orig]), p=byTitle.get(key);
-    if(!p){ extra.push(state.headers[c.orig]); return; }
-    used.add(key);
-    c.on=p.on; c.kind=p.kind||null; c.title=p.title||p.src;
-  });
-  state.cols.sort((a,b)=>{
-    const ka=hk(state.headers[a.orig]), kb=hk(state.headers[b.orig]);
-    const ia=order.has(ka)?order.get(ka):1e6, ib=order.has(kb)?order.get(kb):1e6;
-    return ia-ib;
-  });
+/* put a setting on the file in the app: title by title, then the sort, the total and the date order */
+function applyPlan(plan){
+  const byTitle=new Map(plan.cols.map(c=>[hk(c.title),c]));
+  const order=new Map(plan.cols.map((c,i)=>[hk(c.title),i]));
+  const pos=c=>{const k=hk(state.headers[c.orig]); return order.has(k)?order.get(k):1e6;};
   const at=t=>t?state.headers.findIndex(h=>hk(h)===hk(t)):-1;
+  const used=new Set();
+  state.cols.forEach(c=>{
+    const p=byTitle.get(hk(state.headers[c.orig]));
+    if(!p) return;
+    used.add(hk(p.title));
+    c.on=p.on; c.kind=p.kind||null;
+    if(p.name) c.title=p.name;
+  });
+  /* the screen order first, then the columns that only this file has */
+  state.cols.sort((a,b)=>pos(a)-pos(b));
   const s=at(plan.sort), s2=at(plan.sort2), su=at(plan.sum), g=at(plan.group), g2=at(plan.group2);
-  state.sortCol=s; state.sortDir=plan.dir==='desc'?'desc':'asc';
-  state.sortCol2=s2; state.sortDir2=plan.dir2==='desc'?'desc':'asc';
+  if(s>=0) state.sortCol=s;
+  if(s2>=0) state.sortCol2=s2;
+  if(plan.dir==='asc'||plan.dir==='desc') state.sortDir=plan.dir;
+  if(plan.dir2==='asc'||plan.dir2==='desc') state.sortDir2=plan.dir2;
   state.sumCol=su>=0&&kindAt(su)==='num'?su:-1;
   state.groupCol=g>=0&&state.sumCol>=0?g:-1;
   state.groupCol2=g2>=0&&state.groupCol>=0?g2:-1;
   if(plan.dateMode==='auto'||plan.dateMode==='dmy'||plan.dateMode==='mdy') state.dateMode=plan.dateMode;
   analyze();
-  return {applied:used.size,missing:plan.cols.filter(c=>!used.has(hk(c.src))).map(c=>c.src),extra};
+  return {applied:used.size, missing:plan.cols.filter(c=>!used.has(hk(c.title))).map(c=>c.title)};
 }
 
-/* the plan list is about the settings on the screen when it was made */
+/* the plan list belongs to the settings on the screen when it was made */
 let batchBusy=false, batchPlanSig=null;
 function settingsSig(){
-  return JSON.stringify({c:state.cols.map(c=>[state.headers[c.orig],c.title,c.on,c.kind]),
-    s:state.sortCol,d:state.sortDir,s2:state.sortCol2,d2:state.sortDir2,
-    t:state.sumCol,g:state.groupCol,g2:state.groupCol2,dm:state.dateMode});
+  return JSON.stringify([state.cols.map(c=>[state.headers[c.orig],c.title,c.on,c.kind]),
+    state.sortCol,state.sortDir,state.sortCol2,state.sortDir2,
+    state.sumCol,state.groupCol,state.groupCol2,state.dateMode]);
 }
 function markBatchPlanStale(){
   if(batchBusy||batchPlanSig===null||settingsSig()===batchPlanSig) return;
@@ -2886,20 +2870,18 @@ function markBatchPlanStale(){
   const list=$('#batchPlan');
   if(!list) return;
   list.innerHTML=''; list.hidden=true;
-  const st=$('#batchPlanStatus');
-  if(st) st.textContent='The settings changed. Press “Show what each file gets” again for the new list.';
+  $('#batchPlanStatus').textContent='The settings changed. Press “Show what each file gets” again for the new list.';
 }
+const few=(a,n)=>a.slice(0,n).join(', ')+(a.length>n?' and '+(a.length-n)+' more':'');
 /* what the settings on this file do, in a few words */
 function batchSettingsText(){
   const bits=[];
-  const all=state.cols.length, hidden=state.cols.filter(c=>!c.on);
-  if(hidden.length){
-    const names=hidden.slice(0,4).map(c=>c.title).join(', ')+(hidden.length>4?' and '+(hidden.length-4)+' more':'');
-    bits.push('keeps '+fmt0(all-hidden.length)+' of '+fmt0(all)+' columns, hides '+names);
-  }else bits.push('keeps all '+fmt0(all)+' columns');
+  const hidden=state.cols.filter(c=>!c.on);
+  bits.push(hidden.length
+    ? 'keeps '+fmt0(state.cols.length-hidden.length)+' of '+fmt0(state.cols.length)+' columns, hides '+few(hidden.map(c=>c.title),4)
+    : 'keeps all '+fmt0(state.cols.length)+' columns');
   const renamed=state.cols.filter(c=>c.title!==state.headers[c.orig]);
-  if(renamed.length) bits.push('renames '+renamed.slice(0,3).map(c=>state.headers[c.orig]+' to '+c.title).join(', ')
-    +(renamed.length>3?' and '+(renamed.length-3)+' more':''));
+  if(renamed.length) bits.push('renames '+few(renamed.map(c=>state.headers[c.orig]+' to '+c.title),3));
   const t=orig=>{const c=state.cols.find(c=>c.orig===orig); return c?c.title:state.headers[orig];};
   if(state.sortCol>=0) bits.push('sorts by '+t(state.sortCol)+' '+(state.sortDir==='desc'?'descending':'ascending'));
   if(state.sortCol2>=0) bits.push('then by '+t(state.sortCol2)+' '+(state.sortDir2==='desc'?'descending':'ascending'));
@@ -2910,21 +2892,19 @@ function batchSettingsText(){
   return bits.join('; ');
 }
 function batchLine(useScreen,res){
-  if(useScreen&&(!res||!res.applied)) return 'nothing on this screen matches its titles, so every column stays as it is';
+  if(useScreen&&!res.applied) return 'nothing on this screen matches its titles, so every column stays as it is';
   if(!useScreen&&!state.recipeApplied) return 'no saved settings for these titles, so every column stays as it is';
   const bits=[batchSettingsText()];
-  if(useScreen&&res){
-    if(res.missing.length) bits.push('does not have '+res.missing.length+' of the columns on this screen: '+res.missing.join(', '));
-    if(res.extra.length) bits.push(res.extra.length+' more column'+(res.extra.length===1?' here stays':'s here stay')+' as '+(res.extra.length===1?'it is':'they are'));
-  }
+  if(useScreen&&res.missing.length)
+    bits.push('does not have '+res.missing.length+' of the columns on this screen: '+res.missing.join(', '));
   return bits.join('; ');
 }
 /* read every chosen file and list the settings it will get, before the batch runs */
 async function renderBatchPlan(){
+  if(batchBusy) return;
   const st=$('#batchPlanStatus'), list=$('#batchPlan');
   st.classList.remove('err');
   list.hidden=true; list.innerHTML=''; batchPlanSig=null;
-  if(batchBusy) return;
   const files=[...(($('#batchFile').files)||[])];
   if(!files.length){ st.textContent='Choose the files to see what each one gets.'; return; }
   const useScreen=$('#batchUse').value==='screen';
@@ -2943,7 +2923,7 @@ async function renderBatchPlan(){
       try{
         await batchLoad(f);
         let res=null;
-        if(useScreen){ state.recipeApplied=false; res=applyScreenPlan(plan); }
+        if(useScreen){ state.recipeApplied=false; res=applyPlan(plan); }
         else state.recipeApplied=applyRecipe();
         lines.push('<li><b>'+esc(f.name)+'</b> — '+esc(batchLine(useScreen,res))+'</li>');
         read++;
@@ -2962,9 +2942,9 @@ async function renderBatchPlan(){
     batchBusy=false;
   }
 }
-$('#batchFile').onchange=()=>{ batchPlanSig=null; renderBatchPlan(); };
-$('#batchUse').onchange=()=>{ batchPlanSig=null; renderBatchPlan(); };
-$('#batchPlanBtn').onclick=()=>{ batchPlanSig=null; renderBatchPlan(); };
+$('#batchFile').onchange=renderBatchPlan;
+$('#batchUse').onchange=renderBatchPlan;
+$('#batchPlanBtn').onclick=renderBatchPlan;
 
 $('#batchBtn').onclick=async()=>{
   const st=$('#batchStatus'), note=$('#batchNote');
@@ -2988,10 +2968,10 @@ $('#batchBtn').onclick=async()=>{
       await paint();
       try{
         const got=await batchLoad(f);
-        let gotSet=false;
-        if(useScreen){ state.recipeApplied=false; gotSet=applyScreenPlan(plan).applied>0; }
-        else { state.recipeApplied=applyRecipe(); gotSet=state.recipeApplied; }
-        if(gotSet) withSet++;
+        let res=null;
+        if(useScreen){ state.recipeApplied=false; res=applyPlan(plan); }
+        else state.recipeApplied=applyRecipe();
+        if(useScreen?res.applied:state.recipeApplied) withSet++;
         const sheet=state.sheetName||state.name;
         const m=matrix();
         const blob=xlsxBlob(sheet,m);
