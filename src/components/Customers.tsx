@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useShop } from '../store';
 import type { Customer, Vehicle } from '../types';
 import { uid } from '../lib/format';
-import { odometerOf, serviceDue } from '../lib/serviceDue';
+import { odometerOf, serviceDueText } from '../lib/serviceDue';
 import { Avatar, Button, Empty, Field, Modal, PageHeader } from './ui';
 
 type Draft = { customer: Customer; vehicles: Vehicle[] };
@@ -330,7 +330,7 @@ export default function Customers() {
                   vehicles: draft.vehicles.map((v, i) => (i === index ? { ...v, ...patch } : v)),
                 });
               const hasJobs = state.jobs.some((job) => job.vehicleId === vehicle.id);
-              const service = serviceDue(odometerOf(vehicle, state.jobs));
+              const serviceHint = serviceDueText(odometerOf(vehicle, state.jobs));
               return (
                 <div className="vehicle-form" key={vehicle.id || index}>
                   <div className="form-grid cols-4">
@@ -371,7 +371,7 @@ export default function Customers() {
                         placeholder="17 characters"
                       />
                     </Field>
-                    <Field label="Mileage" hint={service?.label}>
+                    <Field label="Mileage" hint={serviceHint}>
                       <input
                         type="number"
                         value={vehicle.mileage || ''}
