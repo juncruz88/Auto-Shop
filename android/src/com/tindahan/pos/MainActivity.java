@@ -188,7 +188,6 @@ public class MainActivity extends Activity {
         // happened, so the page needs no answer that could come too late.
         @JavascriptInterface
         public void shareBackup(String name, String mime, String text) {
-            if (text == null || text.length() == 0) return;
             final String body = text;
             final String fileName = name == null || name.length() == 0
                     ? "tindahan-backup-" + System.currentTimeMillis() + ".json" : name;
@@ -196,37 +195,35 @@ public class MainActivity extends Activity {
             final Intent send = new Intent(Intent.ACTION_SEND);
             send.setType(type);
             send.putExtra(Intent.EXTRA_SUBJECT, "Tindahan POS backup");
+            // A share with no file would arrive empty, so the sheet is used only
+            // when the file is there. Every other case keeps a copy in Downloads.
             final File file = shareFile(fileName, body);
-            if (file == null) {
-                // With no cache file there is nothing to attach, so the chooser
-                // would send an empty share. Keep the backup in Downloads instead.
-                runOnUiThread(new Runnable() {
-                    @Override
-                    public void run() {
-                        boolean saved = save(fileName, type, body, false);
-                        say(saved ? "Cannot share \u2014 saved a backup file in Downloads"
-                                  : "Cannot share on this device");
-                    }
-                });
-                return;
+            if (file != null) {
+                Uri uri = ShareFiles.uriFor(getPackageName() + ".share", file);
+                send.putExtra(Intent.EXTRA_STREAM, uri);
+                send.setClipData(ClipData.newRawUri(file.getName(), uri));
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             }
-            Uri uri = ShareFiles.uriFor(getPackageName() + ".share", file);
-            send.putExtra(Intent.EXTRA_STREAM, uri);
-            send.setClipData(ClipData.newRawUri(file.getName(), uri));
-            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             // The toast shows over the sheet, where a message inside the page
             // would be hidden.
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    try {
-                        startActivity(Intent.createChooser(send, "Share backup"));
-                        say("Choose an app to send the backup");
-                    } catch (Exception e) {
-                        boolean saved = save(fileName, type, body, false);
-                        say(saved ? "No share app \u2014 saved a backup file in Downloads"
-                                  : "Cannot share on this device");
+                    if (file != null) {
+                        try {
+                            startActivity(Intent.createChooser(send, "Share backup"));
+                            say("Choose an app to send the backup");
+                            return;
+                        } catch (Exception e) {
+                            // No app can take it, so the Downloads copy comes next.
+                        }
                     }
+                    if (!save(fileName, type, body, false)) {
+                        say("Cannot share on this device");
+                        return;
+                    }
+                    say(file == null ? "Cannot share \u2014 saved a backup file in Downloads"
+                                     : "No share app \u2014 saved a backup file in Downloads");
                 }
             });
         }
