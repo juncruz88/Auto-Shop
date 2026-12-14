@@ -78,8 +78,7 @@ const FIGURE_FIT = {
   /** Today figure in the Sell stat strip: 248 px of room at 320 px. */
   stat: [
     [26, 'text-[12px]'],
-    [32, 'text-[11px]'],
-    [Infinity, 'text-[10px]'],
+    [Infinity, 'text-[11px]'],
   ],
   /** Today tile in the desktop rail: 180 px of text inside the 236 px rail. */
   rail: [

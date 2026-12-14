@@ -26,6 +26,7 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
   const [scanOpen, setScanOpen] = useState(false)
 
   const today = useMemo(() => summarize(state.sales, periodFor('day', new Date())), [state.sales])
+  const todayMoney = money(today.revenue)
 
   const lines = useMemo(
     () =>
@@ -83,7 +84,7 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
         subtitle="Scan with your phone camera, or search the catalogue."
         action={
           <span className="hidden rounded-full bg-paper px-3 py-1.5 text-[12px] font-medium text-muted ring-1 ring-line sm:inline-flex">
-            {today.count} sales today · {money(today.revenue)}
+            {today.count} sales today · {todayMoney}
           </span>
         }
       />
@@ -118,9 +119,9 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
               </Button>
             </div>
             <dl className="relative mt-4 flex flex-wrap gap-x-5 gap-y-1 border-t border-white/10 pt-3 text-[12px]">
-              <div className="min-w-0">
+              <div>
                 <dt className="text-white/60">Today</dt>
-                <dd className={`font-semibold tabular-nums ${figureFit(money(today.revenue), 'stat')}`}>{money(today.revenue)}</dd>
+                <dd className={`font-semibold tabular-nums ${figureFit(todayMoney, 'stat')}`}>{todayMoney}</dd>
               </div>
               <div>
                 <dt className="text-white/60">Sales</dt>
