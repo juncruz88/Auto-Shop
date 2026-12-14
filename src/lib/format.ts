@@ -227,7 +227,7 @@ export function currentBucketIndex(period: Period) {
 
 /* ---------------------------------------------------------------- reports */
 
-export type TopItem = { name: string; qty: number; revenue: number }
+export type TopItem = { id: string; name: string; qty: number; revenue: number }
 
 export type Summary = {
   revenue: number
@@ -243,7 +243,8 @@ export type Summary = {
   sales: Sale[]
 }
 
-export function summarize(sales: Sale[], period: Period): Summary {
+/** `topLimit` is how many best sellers to keep; Reports shows 8, the Sell tiles ask for more. */
+export function summarize(sales: Sale[], period: Period, topLimit = 8): Summary {
   const bins = buckets(period)
   const series = bins.map(() => 0)
   const inRange: Sale[] = []
@@ -261,7 +262,7 @@ export function summarize(sales: Sale[], period: Period): Summary {
       units += line.qty
       cost += line.cost * line.qty
       const key = line.itemId || line.name
-      const entry = byItem.get(key) ?? { name: line.name, qty: 0, revenue: 0 }
+      const entry = byItem.get(key) ?? { id: line.itemId, name: line.name, qty: 0, revenue: 0 }
       entry.qty += line.qty
       entry.revenue += line.price * line.qty
       byItem.set(key, entry)
@@ -278,7 +279,7 @@ export function summarize(sales: Sale[], period: Period): Summary {
     units,
     count: inRange.length,
     avg: inRange.length ? round2(revenue / inRange.length) : 0,
-    top: [...byItem.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 8).map((t) => ({ ...t, revenue: round2(t.revenue) })),
+    top: [...byItem.values()].sort((a, b) => b.revenue - a.revenue).slice(0, topLimit).map((t) => ({ ...t, revenue: round2(t.revenue) })),
     series: series.map(round2),
     sales: inRange,
   }

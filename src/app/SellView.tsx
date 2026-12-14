@@ -1,4 +1,4 @@
-import { Minus, Plus, ScanBarcode, ShoppingCart, Trash2 } from 'lucide-react'
+import { Minus, Plus, ScanBarcode, ShoppingCart, Star, Trash2 } from 'lucide-react'
 import { useMemo, useState, type ReactNode } from 'react'
 
 import { Button } from '../components/Button'
@@ -35,6 +35,24 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
         .filter((entry): entry is { line: CartLine; item: Item } => Boolean(entry.item)),
     [cart, state.items],
   )
+  /**
+   * The month's best sellers, the same list Reports shows. Only items still on the
+   * shelf, so one tap always lands a line in the basket.
+   */
+  const usuals = useMemo(() => {
+    // Ask for a longer list than Reports shows: deleted items take up places in it.
+    const top = summarize(state.sales, periodFor('month', new Date()), 24).top
+    const picked: Item[] = []
+    for (const entry of top) {
+      const item = entry.id ? state.items.find((i) => i.id === entry.id) : undefined
+      if (!item || item.stock <= 0) continue
+      if (picked.some((p) => p.id === item.id)) continue
+      picked.push(item)
+      if (picked.length === 4) break
+    }
+    return picked
+  }, [state.items, state.sales])
+
   const units = lines.reduce((sum, entry) => sum + entry.line.qty, 0)
   const total = lines.reduce((sum, entry) => sum + entry.item.price * entry.line.qty, 0)
 
@@ -133,6 +151,35 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
               </div>
             </dl>
           </section>
+
+          {usuals.length > 0 && (
+            <section className="card overflow-hidden">
+              <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-b border-line px-4 py-2.5">
+                <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink-2">
+                  <Star size={15} /> Usual items
+                </h2>
+                <span className="text-[11.5px] text-muted">tap to add · this month's top sellers</span>
+              </header>
+              <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-4">
+                {usuals.map((item) => {
+                  const price = money(item.price)
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onAdd(item)}
+                      className="flex min-w-0 flex-col rounded-[12px] bg-shell px-2.5 py-2 text-left ring-1 ring-line transition-colors hover:bg-shell-2 hover:ring-accent/40"
+                    >
+                      <span className="line-clamp-2 text-[13px] leading-snug font-medium">{item.name}</span>
+                      <span className={`mt-1 shrink-0 whitespace-nowrap font-semibold tabular-nums ${figureFit(price, 'stat')}`}>
+                        {price}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+          )}
 
           <section className="card p-4">
             <SearchField
