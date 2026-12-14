@@ -11,7 +11,7 @@ import { UtangView } from './app/UtangView'
 import { SaveBanner } from './components/SaveBanner'
 import { Toast, type ToastData } from './components/Toast'
 import { useAutoBackup } from './lib/auto-backup'
-import { MAX_ITEMS, periodFor, round2, stockLevel, summarize } from './lib/format'
+import { MAX_ITEMS, periodFor, railFit, round2, stockLevel, summarize } from './lib/format'
 import { useStore } from './lib/store'
 import type { CartLine, Item } from './lib/types'
 import { stillOwing, utangAccounts } from './lib/utang'
@@ -53,6 +53,7 @@ export function App() {
   }, [tab])
 
   const today = useMemo(() => summarize(state.sales, periodFor('day', new Date())), [state.sales])
+  const todayFigure = money(today.revenue)
   const lowCount = useMemo(
     () => state.items.filter((item) => stockLevel(item.stock, item.lowAt) !== 'ok').length,
     [state.items],
@@ -197,7 +198,9 @@ export function App() {
         <div className="mt-auto space-y-2 px-1">
           <div className="rounded-[12px] bg-white/5 p-3">
             <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-white/55">Today</p>
-            <p className="mt-0.5 text-[18px] leading-tight font-semibold tabular-nums text-white">{money(today.revenue)}</p>
+            <p className={`mt-0.5 leading-tight font-semibold break-all tabular-nums text-white ${railFit(todayFigure)}`}>
+              {todayFigure}
+            </p>
             <p className="text-[10.5px] text-white/55">
               {today.count} sales · {today.units} items
             </p>
@@ -217,9 +220,7 @@ export function App() {
             </span>
             <span className="truncate text-[13px] font-semibold text-white">{state.settings.storeName}</span>
           </div>
-          <span className="shrink-0 text-[11px] text-white/62 tabular-nums">
-            {money(today.revenue)} today
-          </span>
+          <span className="min-w-0 truncate text-[11px] text-white/62 tabular-nums">{todayFigure} today</span>
         </header>
 
         <SaveBanner />

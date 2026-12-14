@@ -62,7 +62,8 @@ const FIGURE_FIT = {
   /** Card on a phone: half a row is 108 px, the whole row is 249 px. */
   kpi: [
     [10, 'text-[18px] sm:text-[21px]'],
-    [Infinity, 'text-[18px] sm:text-[17px]'],
+    [19, 'text-[18px] sm:text-[17px]'],
+    [Infinity, 'text-[17px] sm:text-[13.5px]'],
   ],
   /** Card total, 256 px wide at 320 px. */
   total: [
@@ -74,6 +75,13 @@ const FIGURE_FIT = {
     [15, 'text-[30px]'],
     [Infinity, 'text-[20px] sm:text-[24px]'],
   ],
+  /** Today tile in the desktop rail: 180 px of text inside the 236 px rail. */
+  rail: [
+    [16, 'text-[18px]'],
+    [20, 'text-[15px]'],
+    [24, 'text-[12.5px]'],
+    [Infinity, 'text-[11px]'],
+  ],
 } as const
 
 /** Longest figure that still fits half a KPI card. */
@@ -82,11 +90,14 @@ const KPI_HALF = FIGURE_FIT.kpi[0][0]
 /** Longest figure that still fits beside the Charge button in the phone bar (168 px). */
 const BAR_BESIDE = 15
 
-export function figureFit(text: string, kind: 'kpi' | 'total' | 'hero' = 'kpi') {
+export function figureFit(text: string, kind: 'kpi' | 'total' | 'hero' | 'rail' = 'kpi') {
   const len = text.trim().length
   const step = FIGURE_FIT[kind].find(([max]) => len <= max) ?? FIGURE_FIT[kind][0]
   return step[1]
 }
+
+/** Size for the rail "Today" figure, so a long amount stays one line in the tile. */
+export const railFit = (text: string) => figureFit(text, 'rail')
 
 /** True when a KPI figure needs the whole row, not half of it. */
 export const figureWide = (text: string) => text.trim().length > KPI_HALF
