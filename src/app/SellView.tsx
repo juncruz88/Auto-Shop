@@ -88,7 +88,7 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
         }
       />
 
-      {/* Two columns only from lg: at 768–1023 px the rail plus a 300 px aside left the basket too narrow for a long price. */}
+      {/* Two columns only from lg: the side card left the basket too narrow for a long price at 768–1023 px. */}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
         <div className="min-w-0 space-y-4">
           <section className="relative overflow-hidden rounded-[18px] bg-rail p-5 text-white">
@@ -275,7 +275,7 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
               <p className="text-[11px] text-muted">
                 {units} {units === 1 ? 'item' : 'items'}
               </p>
-              <p className={`leading-tight font-semibold break-all tabular-nums ${figureFit(money(total), 'bar')}`}>
+              <p className="text-[19px] leading-tight font-semibold break-all tabular-nums">
                 {money(total)}
               </p>
             </div>

@@ -74,20 +74,15 @@ const FIGURE_FIT = {
     [15, 'text-[30px]'],
     [Infinity, 'text-[20px] sm:text-[24px]'],
   ],
-  /** Basket total in the phone's charge bar, 168 px wide at 320 px. */
-  bar: [
-    [15, 'text-[19px]'],
-    [Infinity, 'text-[15px]'],
-  ],
 } as const
 
 /** Longest figure that still fits half a KPI card. */
 const KPI_HALF = FIGURE_FIT.kpi[0][0]
 
-/** Longest figure that still fits the phone charge bar beside the button. */
-const BAR_BESIDE = FIGURE_FIT.bar[0][0]
+/** Longest figure that still fits beside the Charge button in the phone bar (168 px). */
+const BAR_BESIDE = 15
 
-export function figureFit(text: string, kind: 'kpi' | 'total' | 'hero' | 'bar' = 'kpi') {
+export function figureFit(text: string, kind: 'kpi' | 'total' | 'hero' = 'kpi') {
   const len = text.trim().length
   const step = FIGURE_FIT[kind].find(([max]) => len <= max) ?? FIGURE_FIT[kind][0]
   return step[1]
