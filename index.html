@@ -47,6 +47,18 @@ input[type=date],input[type=search],input[type=text]{font:inherit;font-size:13.5
 .cols .kindSel{width:auto;font-size:11.5px;padding:4px 6px;border-radius:7px}
 tr.sub td{font-weight:600;background:#f6fefc!important;border-top:1px solid #ccfbf1}
 label.inline{display:flex;gap:8px;align-items:center;flex:0 0 auto;color:var(--ink);font-size:13px}
+.busy{position:fixed;inset:0;background:rgba(17,24,39,.35);display:flex;align-items:center;justify-content:center;z-index:20;padding:20px}
+.busyBox{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 18px;max-width:320px;display:grid;gap:10px;justify-items:start;box-shadow:0 10px 30px rgba(0,0,0,.12)}
+.busyBox p{margin:0;font-size:13.5px}
+.checks{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+.checks li{display:grid;grid-template-columns:12px 1fr;gap:9px;align-items:start;font-size:13px;line-height:1.45;border:1px solid var(--line);border-radius:9px;padding:8px 10px;background:#fff}
+.checks .dot{width:9px;height:9px;border-radius:50%;background:#f59e0b;margin-top:5px}
+.checks li.info .dot{background:#6b7280}
+.checks li.good{border-color:#a7f3d0;background:#f0fdf4}
+.checks li.good .dot{background:#12b76a}
+details.log{margin:10px 0 0;font-size:12.5px;color:var(--mut)}
+details.log summary{cursor:pointer;padding:4px 0}
+details.log ol{margin:6px 0 0;padding-left:20px;display:grid;gap:4px;color:var(--ink)}
 .recipe{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:10px;padding:9px 11px;margin:0 0 10px;
   display:flex;gap:9px;flex-wrap:wrap;align-items:center;font-size:12.5px;line-height:1.45}
 .recipe b{font-weight:700}
@@ -152,6 +164,22 @@ label[hidden],.recipe[hidden]{display:none}
       <button class="ghost" id="mergeBtn" type="button">Make one amount column from these</button>
       <span class="status" id="mergeStatus"></span>
     </div>
+    <div class="grid" id="splitWrap" style="margin-top:12px" hidden>
+      <label>Split one amount column
+        <select id="splitCol"></select>
+      </label>
+      <label>Side column with DR and CR
+        <select id="sideCol"></select>
+      </label>
+    </div>
+    <div class="row" id="splitRow" style="margin-top:8px" hidden>
+      <button class="ghost" id="splitBtn" type="button">Make money out and money in</button>
+      <span class="status" id="splitStatus"></span>
+    </div>
+    <details class="log" id="logWrap" hidden>
+      <summary>What changed in this table</summary>
+      <ol id="changeLog"></ol>
+    </details>
     <div class="row" style="margin-top:10px">
       <button class="ghost" id="undoBtn" type="button" disabled>Undo last change</button>
       <button class="ghost" id="resetBtn" type="button">Reset columns</button>
@@ -173,6 +201,15 @@ label[hidden],.recipe[hidden]{display:none}
       </label>
       <label>Order
         <select id="sortDir">
+          <option value="asc">Ascending</option>
+          <option value="desc">Descending</option>
+        </select>
+      </label>
+      <label>Then sort by
+        <select id="sort2Col"></select>
+      </label>
+      <label>Then order
+        <select id="sort2Dir">
           <option value="asc">Ascending</option>
           <option value="desc">Descending</option>
         </select>
@@ -226,11 +263,21 @@ label[hidden],.recipe[hidden]{display:none}
       <span class="status" id="pickStatus"></span>
     </div>
     <div class="scroll"><table id="preview"></table></div>
+    <div class="row" style="margin-top:8px">
+      <button class="ghost" id="moreBtn" type="button" hidden>Show 200 more rows</button>
+    </div>
     <p class="note" id="previewNote"></p>
   </section>
 
+  <section id="checkCard" hidden>
+    <h2><b>5</b> · Checks before save <span class="pill" id="checkCount"></span></h2>
+    <p class="hint">These checks read the rows and columns that will go into the file. They do not change your table.</p>
+    <ul class="checks" id="checkList"></ul>
+    <p class="note" id="checkNote"></p>
+  </section>
+
   <section id="saveCard" hidden>
-    <h2><b>5</b> · Save</h2>
+    <h2><b>6</b> · Save</h2>
     <p class="hint">The Excel file keeps your column titles, the sorted order and a bold total row.</p>
     <div class="grid" style="margin:0 0 10px">
       <label>File name
@@ -247,8 +294,73 @@ label[hidden],.recipe[hidden]{display:none}
       <button class="ghost" id="csvBtn" type="button">Download CSV</button>
       <span class="status" id="saveStatus"></span>
     </div>
+    <div class="grid" style="margin:14px 0 0">
+      <label>One file for each value in
+        <select id="perCol"></select>
+      </label>
+      <label>Those files are
+        <select id="perType">
+          <option value="xlsx">Excel (.xlsx)</option>
+          <option value="csv">CSV</option>
+        </select>
+      </label>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="ghost" id="perBtn" type="button">Download one file per group</button>
+      <span class="status" id="perStatus"></span>
+    </div>
+    <p class="note">The group column divides the rows. Each file gets its own total row when a total column is chosen. All the files come back in one .zip.</p>
+  </section>
+
+  <section id="batchCard" hidden>
+    <h2><b>7</b> · Clean many files at once</h2>
+    <p class="hint">Each file uses the settings you saved for its column titles. The app reads the first sheet of a workbook. One .zip comes back, with one clean .xlsx for each file.</p>
+    <div class="row">
+      <input type="file" id="batchFile" multiple accept=".xlsx,.xlsm,.csv,.txt,.tsv">
+      <button class="ghost" id="batchBtn" type="button">Clean these files</button>
+      <span class="status" id="batchStatus"></span>
+    </div>
+    <p class="note" id="batchNote"></p>
+  </section>
+
+  <section id="recCard" hidden>
+    <h2><b>8</b> · Compare with another file</h2>
+    <p class="hint">Match the rows of this table with a second file by a reference column and an amount column. The result shows what matches, what differs, and what is missing on each side.</p>
+    <div class="row">
+      <input type="file" id="recFile" accept=".xlsx,.xlsm,.csv,.txt,.tsv">
+      <span class="status" id="recStatus"></span>
+    </div>
+    <div class="grid" id="recMap" style="margin-top:10px" hidden>
+      <label>Reference in this table
+        <select id="recRefA"></select>
+      </label>
+      <label>Reference in the other file
+        <select id="recRefB"></select>
+      </label>
+      <label>Amount in this table
+        <select id="recAmtA"></select>
+      </label>
+      <label>Amount in the other file
+        <select id="recAmtB"></select>
+      </label>
+    </div>
+    <div class="row" id="recRunRow" style="margin-top:8px" hidden>
+      <button id="recBtn" type="button">Compare the two files</button>
+      <span class="status" id="recRun"></span>
+    </div>
+    <div class="scroll" id="recScroll" style="margin-top:10px" hidden><table id="recTable"></table></div>
+    <p class="note" id="recNote"></p>
+    <div class="row" id="recSaveRow" hidden>
+      <button class="ghost" id="recSave" type="button">Download the list (CSV)</button>
+    </div>
   </section>
 </main>
+<div id="busy" class="busy" hidden role="status" aria-live="polite">
+  <div class="busyBox">
+    <p id="busyText">Working…</p>
+    <button class="ghost" id="busyStop" type="button">Stop</button>
+  </div>
+</div>
 
 <script>
 'use strict';
@@ -432,6 +544,12 @@ function readZip(buf){
 }
 
 const DATE_FMT_IDS=new Set([14,15,16,17,18,19,20,21,22,45,46,47]);
+/* the formats Excel numbers for itself, so a saved file's column can show what it keeps */
+const BUILTIN_FMT={0:'General',1:'0',2:'0.00',3:'#,##0',4:'#,##0.00',9:'0%',10:'0.00%',11:'0.00E+00',
+  12:'# ?/?',13:'# ??/??',14:'mm-dd-yy',15:'d-mmm-yy',16:'d-mmm',17:'mmm-yy',18:'h:mm AM/PM',
+  19:'h:mm:ss AM/PM',20:'h:mm',21:'h:mm:ss',22:'m/d/yy h:mm',37:'#,##0 ;(#,##0)',
+  38:'#,##0 ;[Red](#,##0)',39:'#,##0.00;(#,##0.00)',40:'#,##0.00;[Red](#,##0.00)',
+  45:'mm:ss',46:'[h]:mm:ss',47:'mmss.0',48:'##0.0E+0',49:'@'};
 function readDateStyles(xml){
   const flags=[];
   if(!xml) return flags;
@@ -450,7 +568,7 @@ function readDateStyles(xml){
 /* what the source sheet says about each column: its width, and the number format of its numbers.
    The saved sheet keeps both, so an amount column still looks like money. */
 function sheetColumns(xml,styles,dateStyles,at){
-  const out={width:[],fmt:[]};
+  const out={width:[],fmt:[],code:[]};
   const doc=at||new DOMParser().parseFromString(xml,'application/xml');
   for(const c of doc.getElementsByTagName('col')){
     const min=+c.getAttribute('min')||0, max=+c.getAttribute('max')||min;
@@ -459,13 +577,17 @@ function sheetColumns(xml,styles,dateStyles,at){
     if(!(w>0)||/^(1|true)$/i.test(c.getAttribute('hidden')||'')) continue;
     for(let i=min;i<=max&&i<=200;i++) if(i>0) out.width[i-1]=w;
   }
-  const xfs=new DOMParser().parseFromString(styles||'','application/xml').getElementsByTagName('cellXfs')[0];
+  const sd=new DOMParser().parseFromString(styles||'','application/xml');
+  const xfs=sd.getElementsByTagName('cellXfs')[0];
   const fmtOf=xfs?[...xfs.getElementsByTagName('xf')].map(x=>+x.getAttribute('numFmtId')||0):[];
+  const codes={};
+  for(const n of sd.getElementsByTagName('numFmt')) codes[+n.getAttribute('numFmtId')]=n.getAttribute('formatCode')||'';
   /* the first cell of a column with a format names it: a header cell holds none, and a date is read as a date */
   for(const c of doc.getElementsByTagName('c')){
     const st=+c.getAttribute('s')||0, id=fmtOf[st]||0, i=colNumber(c.getAttribute('r')||'');
     if(out.fmt[i]||!id||id===49||(dateStyles||[])[st]) continue;
     out.fmt[i]=id;
+    out.code[i]=codes[id]||BUILTIN_FMT[id]||'';
   }
   return out;
 }
@@ -725,7 +847,7 @@ function openXlsx(buf){
       if(lk.forms.some(f=>f.length)) extra.formulas=true;
       const tables=tableInfo(zip,path,rels);
       const hit=scanLinks(lk,i,sheets[i].name,tables.map(t=>t.name));
-      return {rows,...hit,tableList:tables,width:cols.width,fmt:cols.fmt,
+      return {rows,...hit,tableList:tables,width:cols.width,fmt:cols.fmt,code:cols.code,
         comments:/\/(comments|threadedComment)"/.test(rels),
         drawings:/<drawing\b/.test(xml),
         links:/<hyperlinks[\s>]/.test(xml),
@@ -831,27 +953,43 @@ function parseDate(v,mode){
 }
 
 /* ---------- state ---------- */
-const state={headers:[],rows:[],cols:[],meta:[],name:'cleaned',sortCol:-1,sortDir:'asc',sumCol:-1,
+const state={headers:[],rows:[],cols:[],meta:[],name:'cleaned',sortCol:-1,sortDir:'asc',sortCol2:-1,sortDir2:'asc',sumCol:-1,
   groupCol:-1,groupCol2:-1,dateMode:'auto',book:null,bookName:'',raw:null,rawLabel:'',headerRow:0,recipeApplied:false,noRemember:false,
   sheetName:'',fromBook:null,bookExt:'xlsx',addBase:null,addBook:null,picked:new Set(),
   f:{dateCol:-1,from:'',to:'',find:'',findCol:-1,drop:false,junk:false}};
 const PREVIEW_MAX=200;
+/* a big table draws only this many rows; the button adds more */
+let previewMax=PREVIEW_MAX;
 
 /* ---------- undo: one snapshot of the settings before each change ---------- */
 let undoStack=[];
+/* a short plain list of what the cleaner changed, newest first, so the user can review it */
+let changeLog=[];
+function logChange(text){
+  if(!text) return;
+  changeLog.unshift(text);
+  if(changeLog.length>20) changeLog.pop();
+  renderLog();
+}
+function renderLog(){
+  const wrap=$('#logWrap'), el=$('#changeLog');
+  if(!wrap||!el) return;
+  wrap.hidden=!changeLog.length;
+  el.innerHTML=changeLog.map(t=>'<li>'+esc(t)+'</li>').join('');
+}
 /* the last render tells the note what the save will write */
 let saveFacts=null;
 /* rows the summary-line filter dropped in the last render */
 let junkCount=0;
 function snapshot(){
   return {headers:state.headers.slice(),rows:state.rows,cols:state.cols.map(c=>({...c})),
-    sortCol:state.sortCol,sortDir:state.sortDir,sumCol:state.sumCol,groupCol:state.groupCol,groupCol2:state.groupCol2,
+    sortCol:state.sortCol,sortDir:state.sortDir,sortCol2:state.sortCol2,sortDir2:state.sortDir2,sumCol:state.sumCol,groupCol:state.groupCol,groupCol2:state.groupCol2,
     dateMode:state.dateMode,f:{...state.f},picked:new Set(state.picked),recipeApplied:state.recipeApplied,
     name:state.name,sheetName:state.sheetName,fromBook:state.fromBook,noRemember:state.noRemember};
 }
 function restoreSnapshot(s){
   state.headers=s.headers; state.rows=s.rows; state.cols=s.cols;
-  state.sortCol=s.sortCol; state.sortDir=s.sortDir; state.sumCol=s.sumCol;
+  state.sortCol=s.sortCol; state.sortDir=s.sortDir; state.sortCol2=s.sortCol2; state.sortDir2=s.sortDir2; state.sumCol=s.sumCol;
   state.groupCol=s.groupCol; state.groupCol2=s.groupCol2; state.dateMode=s.dateMode;
   state.f=s.f; state.picked=new Set(); state.recipeApplied=s.recipeApplied;
   state.name=s.name; state.sheetName=s.sheetName; state.fromBook=s.fromBook;
@@ -874,6 +1012,7 @@ function undo(){
   syncUndo();
   /* the columns may be back as they were, so a join message is out of date */
   $('#mergeStatus').textContent='';
+  logChange('Undid the last change');
   $('#colStatus').textContent='Last change undone. '+$('#colStatus').textContent;
 }
 function syncUndo(){ const b=$('#undoBtn'); if(b) b.disabled=!undoStack.length; }
@@ -937,6 +1076,8 @@ function saveRecipe(){
       cols:state.cols.map(c=>({title:state.headers[c.orig],on:c.on,kind:c.kind||''})),
       sort:state.sortCol>=0?state.headers[state.sortCol]:'',
       dir:state.sortDir,
+      sort2:state.sortCol2>=0?state.headers[state.sortCol2]:'',
+      dir2:state.sortDir2,
       sum:state.sumCol>=0?state.headers[state.sumCol]:'',
       group:state.groupCol>=0?state.headers[state.groupCol]:'',
       group2:state.groupCol2>=0?state.headers[state.groupCol2]:'',
@@ -959,8 +1100,10 @@ function applyRecipe(){
   const pos=t=>{const i=rec.cols.findIndex(c=>c.title===t);return i<0?rec.cols.length:i;};
   state.cols.sort((a,b)=>pos(state.headers[a.orig])-pos(state.headers[b.orig]));
   const at=t=>t?state.headers.indexOf(t):-1;
-  const s=at(rec.sort),su=at(rec.sum),g=at(rec.group),g2=at(rec.group2);
+  const s=at(rec.sort),su=at(rec.sum),g=at(rec.group),g2=at(rec.group2),s2=at(rec.sort2);
   if(s>=0) state.sortCol=s;
+  if(s2>=0) state.sortCol2=s2;
+  if(rec.dir2==='asc'||rec.dir2==='desc') state.sortDir2=rec.dir2;
   if(su<0||kindAt(su)==='num') state.sumCol=su;
   state.groupCol=g>=0&&state.sumCol>=0?g:-1;
   state.groupCol2=g2>=0&&state.groupCol>=0?g2:-1;
@@ -1006,11 +1149,19 @@ function loadTable(headers,rows,label){
   const money=nums.find(i=>/amount|total|sum|bayad|halaga/i.test(state.headers[i]));
   state.sortCol=firstDate>=0?firstDate:-1;
   state.sortDir='asc';
+  state.sortCol2=-1;
+  state.sortDir2='asc';
   state.sumCol=money!==undefined?money:(nums.length?nums[nums.length-1]:-1);
   state.recipeApplied=applyRecipe();
   /* a new file starts from the guess, not from the columns of the last file */
   $('#outCol').value=''; $('#inCol').value='';
-  ['colsCard','sortCard','previewCard','saveCard'].forEach(id=>$('#'+id).hidden=false);
+  ['colsCard','sortCard','previewCard','checkCard','saveCard','batchCard','recCard'].forEach(id=>$('#'+id).hidden=false);
+  changeLog=[]; renderLog();
+  previewMax=PREVIEW_MAX;
+  /* the compare result belongs to the table that came before */
+  recon=null; resetReconOut();
+  $('#recMap').hidden=true; $('#recRunRow').hidden=true;
+  $('#recStatus').textContent=''; $('#recFile').value='';
   $('#saveName').value=state.name;
   $('#saveSheet').value=state.sheetName||state.name;
   renderCols(); renderControls(); render();
@@ -1023,9 +1174,13 @@ function renderCols(){
   $('#colList').innerHTML=state.cols.map((c,i)=>{
     const sample=state.rows.slice(0,60).map(r=>r[c.orig]).find(v=>String(v??'').trim()!=='')||'';
     const m=state.meta[c.orig];
-    const facts=[m.blank?m.blank+' blank':'',m.distinct+' distinct',
-      m.kind==='num'&&m.min!==null?fmtNum(m.min,'')+' to '+fmtNum(m.max,''):''].filter(Boolean).join(' · ');
     const kind=c.kind||'';
+    /* the number format of the source column, so the user knows what the saved file keeps */
+    const code=state.fromBook&&state.fromBook.code?state.fromBook.code[c.orig]||'':'';
+    const showFmt=code&&/^(num|date)$/.test(kind||m.kind);
+    const facts=[m.blank?m.blank+' blank':'',m.distinct+' distinct',
+      m.kind==='num'&&m.min!==null?fmtNum(m.min,'')+' to '+fmtNum(m.max,''):'',
+      showFmt?'format '+code.slice(0,22):''].filter(Boolean).join(' · ');
     return '<li class="'+(c.on?'':'off')+'">'
       +'<input type="checkbox" data-i="'+i+'" '+(c.on?'checked':'')+' aria-label="Show '+esc(c.title)+'">'
       +'<span class="moves"><button class="icon" type="button" data-move="-1" data-i="'+i+'" '+(i===0?'disabled':'')+' aria-label="Move up">&#9650;</button>'
@@ -1067,6 +1222,9 @@ function renderControls(){
   sortSel.innerHTML=visible.length
     ? visible.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('')
     : '<option value="-1">—</option>';
+  const s2Sel=$('#sort2Col');
+  s2Sel.innerHTML='<option value="-1">Nothing</option>'
+    + visible.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
   const numeric=visible.filter(c=>kindAt(c.orig)==='num');
   sumSel.innerHTML='<option value="-1">No total</option>'
     + numeric.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
@@ -1081,6 +1239,9 @@ function renderControls(){
   $('#fFindCol').innerHTML='<option value="-1">Any column</option>'
     + visible.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
   sortSel.value=String(state.sortCol);
+  s2Sel.value=String(state.sortCol2);
+  $('#sort2Dir').value=state.sortDir2;
+  $('#sort2Dir').disabled=state.sortCol2<0;
   sumSel.value=String(state.sumCol);
   grpSel.value=String(state.groupCol);
   g2Sel.value=String(state.groupCol2);
@@ -1127,6 +1288,23 @@ function renderControls(){
   const join=visible.length>=2;
   $('#mergeWrap').hidden=!join;
   $('#mergeRow').hidden=!join;
+  /* one amount column can be split by its sign, or by a DR/CR column next to it */
+  const sp=$('#splitCol'), oldSp=sp.value;
+  sp.innerHTML='<option value="-1">No column</option>'
+    +numeric.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
+  sp.value=String(numeric.some(c=>c.orig===+oldSp)?+oldSp:(guessOut?guessOut.orig:-1));
+  const side=$('#sideCol'), oldSide=side.value;
+  side.innerHTML='<option value="-1">No side column</option>'
+    +visible.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
+  side.value=String(visible.some(c=>c.orig===+oldSide)?+oldSide:-1);
+  const per=$('#perCol'), oldPer=per.value;
+  per.innerHTML='<option value="-1">No column</option>'
+    +visible.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
+  /* the subtotal column divides the files by default */
+  const perDefault=visible.some(c=>c.orig===state.groupCol)?state.groupCol:-1;
+  per.value=String(oldPer!==''&&visible.some(c=>c.orig===+oldPer)?+oldPer:perDefault);
+  $('#splitWrap').hidden=!numeric.length;
+  $('#splitRow').hidden=!numeric.length;
 }
 
 /* names a bank export uses for its two money columns, so the app can pick them for you:
@@ -1187,17 +1365,23 @@ function orderedRows(){
   const keep=rowFilter();
   const rows=[];
   state.rows.forEach((r,si)=>{ if(keep(r)) rows.push(Object.assign(r.slice(),{src:si})); });
-  const i=state.sortCol;
+  const i=state.sortCol, i2=state.sortCol2;
   const gi=state.sumCol>=0?state.groupCol:-1;
   const g2=state.sumCol>=0&&state.groupCol2>=0?state.groupCol2:-1;
-  if(i<0&&gi<0) return rows;
-  const t=i>=0?typeAt(i):null;
-  const val=r=>{
-    if(!t) return 0;
-    const v=r[i];
-    if(t.kind==='date'){const x=parseDate(v,t.mode); return isNaN(x)?null:x;}
-    if(t.kind==='num'){const n=num(v); return isNaN(n)?null:n;}
+  if(i<0&&i2<0&&gi<0) return rows;
+  const t=i>=0?typeAt(i):null, t2=i2>=0?typeAt(i2):null;
+  const val=(r,at,type)=>{
+    if(!type) return 0;
+    const v=r[at];
+    if(type.kind==='date'){const x=parseDate(v,type.mode); return isNaN(x)?null:x;}
+    if(type.kind==='num'){const n=num(v); return isNaN(n)?null:n;}
     return String(v??'');
+  };
+  const cmp=(x,y,type)=>{
+    if(x===null&&y===null) return 0;
+    if(x===null) return 1;
+    if(y===null) return -1;
+    return type.kind==='text'?x.localeCompare(y,undefined,{numeric:true,sensitivity:'base'}):x<y?-1:x>y?1:0;
   };
   const gval=r=>String(r[gi]??'').trim();
   const g2val=r=>String(r[g2]??'').trim();
@@ -1210,15 +1394,15 @@ function orderedRows(){
         if(h) return h;
       }
     }
-    if(!t) return 0;
-    const x=val(a),y=val(b);
-    if(x===null&&y===null) return 0;
-    if(x===null) return 1;
-    if(y===null) return -1;
-    let c;
-    if(t.kind==='text') c=x.localeCompare(y,undefined,{numeric:true,sensitivity:'base'});
-    else c=x<y?-1:x>y?1:0;
-    return state.sortDir==='desc'?-c:c;
+    if(t){
+      const c=cmp(val(a,i,t),val(b,i,t),t)*(state.sortDir==='desc'?-1:1);
+      if(c) return c;
+    }
+    if(t2){
+      const c=cmp(val(a,i2,t2),val(b,i2,t2),t2)*(state.sortDir2==='desc'?-1:1);
+      if(c) return c;
+    }
+    return 0;
   });
   return rows;
 }
@@ -1229,13 +1413,13 @@ function subtotalRow(cols,label,sum,at){
   row[at]=Math.round(sum*100)/100;
   return Object.assign(row,{subtotal:true});
 }
-function matrix(){
+function matrix(srcRows,noSubtotals){
   const cols=visible();
   const sumAt=cols.findIndex(c=>c.orig===state.sumCol);
   const groupAt=cols.findIndex(c=>c.orig===state.groupCol);
   const group2At=cols.findIndex(c=>c.orig===state.groupCol2);
-  let body=orderedRows().map(r=>Object.assign(cols.map(c=>r[c.orig]),{src:r.src}));
-  if(sumAt>=0&&groupAt>=0&&group2At<0){
+  let body=(srcRows||orderedRows()).map(r=>Object.assign(cols.map(c=>r[c.orig]),{src:r.src}));
+  if(!noSubtotals&&sumAt>=0&&groupAt>=0&&group2At<0){
     const out=[];
     let cur=null,sum=0;
     for(const r of body){
@@ -1250,7 +1434,7 @@ function matrix(){
     }
     if(cur!==null) out.push(subtotalRow(cols,cur,sum,sumAt));
     body=out;
-  }else if(sumAt>=0&&groupAt>=0&&group2At>=0){
+  }else if(!noSubtotals&&sumAt>=0&&groupAt>=0&&group2At>=0){
     const out=[];
     let outer=null,outerSum=0,inner=null,innerSum=0;
     for(const r of body){
@@ -1304,7 +1488,7 @@ function render(){
   const cols=visible();
   let h='<thead><tr><th class="pick" aria-label="Choose rows"></th>'
     +headers.map((t,i)=>'<th'+(types[i].kind==='num'?' class="num"':'')+'>'+esc(t)+'</th>').join('')+'</tr></thead><tbody>';
-  for(const r of body.slice(0,PREVIEW_MAX)){
+  for(const r of body.slice(0,previewMax)){
     const pick=r.subtotal?'<td class="pick"></td>'
       :'<td class="pick"><input type="checkbox" class="pickBox" data-src="'+r.src+'"'
         +(state.picked.has(r.src)?' checked':'')+' aria-label="Choose this row"></td>';
@@ -1347,8 +1531,10 @@ function render(){
   if(state.f.junk&&junkCount) notes.push(fmt0(junkCount)+' summary or title line'+(junkCount===1?' is':'s are')+' dropped by the filter.');
   if(split) notes.push('The total has money in and money out. TOTAL is the net.');
   if(state.rows.length!==kept) notes.push(fmt0(state.rows.length-kept)+' of '+fmt0(state.rows.length)+' rows are hidden by the filters.');
-  notes.push((body.length>PREVIEW_MAX?'Showing the first '+Math.min(PREVIEW_MAX,body.length)+' rows. ':'')
+  notes.push((body.length>previewMax?'Showing the first '+Math.min(previewMax,body.length)+' rows. ':'')
     +'All '+count+' rows go into the saved file.');
+  $('#moreBtn').hidden=body.length<=previewMax;
+  $('#moreBtn').textContent='Show '+Math.min(200,body.length-previewMax)+' more rows';
   const sc=state.sortCol>=0?state.meta[state.sortCol]:null;
   if(sc&&kindAt(state.sortCol)==='date'&&sc.bad)
     notes.push(fmt0(sc.bad)+' value'+(sc.bad===1?'':'s')+' in “'+colTitle(state.sortCol)+'” '
@@ -1358,8 +1544,76 @@ function render(){
   if(su&&su.bad) notes.push(fmt0(su.bad)+' value'+(su.bad===1?'':'s')+' in the total column '
     +(su.bad===1?'is':'are')+' not a number and left out of the total.');
   $('#previewNote').textContent=notes.join(' ');
+  renderChecks(body,cols,sumAt,types);
   /* the note follows the rows too, so a filter change redraws it */
   renderSaveInfo();
+}
+/* ---------- checks before save: only facts about the rows that will be written ---------- */
+const KEY_TITLE=/(?:^|\b)(?:ref|reference|references|invoice|inv|receipt|check|cheque|transaction|txn|order|or|id|no|number|account)(?:\b|$)/i;
+function renderChecks(body,cols,sumAt,types){
+  const list=$('#checkList');
+  if(!list) return;
+  const data=body.filter(r=>!r.subtotal);
+  const warns=[], infos=[];
+  const LIMIT=20000;
+  const rows=data.slice(0,LIMIT);
+  /* a column with a title such as Reference or Invoice can repeat; the date is checked apart */
+  const keys=cols.map((c,i)=>({i,c})).filter(k=>k.i!==sumAt&&types[k.i].kind!=='date'&&KEY_TITLE.test(k.c.title.trim()));
+  const seen=keys.map(()=>new Map());
+  const blanks=keys.map(()=>0);
+  const zeros=cols.map(()=>0), badNum=cols.map(()=>0), badDate=cols.map(()=>0);
+  const rowSeen=new Set();
+  let dupes=0, longCell=0;
+  for(const r of rows){
+    keys.forEach((k,ki)=>{
+      const s=String(r[k.i]??'').trim();
+      if(!s){ blanks[ki]++; return; }
+      const key=s.toLowerCase(), m=seen[ki];
+      const hit=m.get(key);
+      if(hit) hit.n++; else m.set(key,{n:1,s});
+    });
+    cols.forEach((c,i)=>{
+      const s=String(r[i]??'').trim();
+      if(!s) return;
+      if(s.length>CELL_MAX) longCell++;
+      if(/^0\d/.test(s)&&types[i].kind==='num') zeros[i]++;
+      if(types[i].kind==='num'&&isNaN(num(s))) badNum[i]++;
+      if(types[i].kind==='date'&&isNaN(parseDate(s,types[i].mode))) badDate[i]++;
+    });
+    const key=r.map(v=>String(v??'').trim().toLowerCase()).join('\u0001');
+    if(rowSeen.has(key)) dupes++; else rowSeen.add(key);
+  }
+  if(!data.length) warns.push('No rows go into the file. Clear a filter or choose more rows.');
+  keys.forEach((k,ki)=>{
+    let top=null,n=0,rep=0;
+    for(const hit of seen[ki].values()) if(hit.n>1){ rep+=hit.n-1; if(hit.n>n){n=hit.n;top=hit.s;} }
+    if(rep) warns.push(fmt0(rep)+' row'+(rep===1?' repeats':'s repeat')+' a value in “'+esc(k.c.title)+'”. For example, “'+esc(top)+'” is on '+fmt0(n)+' rows.');
+    if(blanks[ki]) warns.push(fmt0(blanks[ki])+' row'+(blanks[ki]===1?' has':'s have')+' a blank “'+esc(k.c.title)+'”.');
+  });
+  cols.forEach((c,i)=>{
+    if(badNum[i]) warns.push(fmt0(badNum[i])+' value'+(badNum[i]===1?'':'s')+' in “'+esc(c.title)+'” '
+      +(badNum[i]===1?'is':'are')+' not a number. '+(i===sumAt?'It is left out of the total.':'It stays as text.'));
+    if(badDate[i]) warns.push(fmt0(badDate[i])+' value'+(badDate[i]===1?'':'s')+' in “'+esc(c.title)+'” '
+      +(badDate[i]===1?'is':'are')+' not a readable date. '+(badDate[i]===1?'It':'They')+' sort last and stay as text.');
+  });
+  cols.forEach((c,i)=>{ const z=zeros[i]; if(z) warns.push(fmt0(z)+' code'+(z===1?'':'s')+' in “'+esc(c.title)+'” start'+(z===1?'s':'')+' with 0. The file saves '+(z===1?'it':'them')+' as number'+(z===1?'':'s')+', so the 0 is lost. Set that column to Text to keep it.'); });
+  if(longCell) warns.push(fmt0(longCell)+' cell'+(longCell===1?' is':'s are')+' longer than 32,767 characters. Excel keeps only the first 32,767.');
+  if(dupes) warns.push(fmt0(dupes)+' row'+(dupes===1?' is a copy':'s are copies')+' of an earlier row. “Remove duplicate rows” in step 2 can drop them.');
+  cols.forEach((c,i)=>{
+    const chosen=state.cols.find(x=>x.orig===c.orig);
+    if(!chosen||chosen.kind!=='text'||types[i].kind!=='text') return;
+    let nums=0,tot=0;
+    for(const r of rows){ const s=String(r[i]??'').trim(); if(!s) continue; tot++; if(!isNaN(num(s))) nums++; }
+    if(tot&&nums/tot>=0.8) infos.push('“'+esc(c.title)+'” is set to Text, so the file keeps these values as text, not numbers.');
+  });
+  const items=warns.map(t=>['warn',t]).concat(infos.map(t=>['info',t]));
+  $('#checkCount').textContent=warns.length
+    ? warns.length+(warns.length===1?' check':' checks')
+    : 'no problems';
+  list.innerHTML=items.length
+    ? items.map(([k,t])=>'<li class="'+k+'"><span class="dot"></span><span>'+t+' </span></li>').join('')
+    : '<li class="good"><span class="dot"></span><span>No problems found in the rows that go into the file.</span></li>';
+  $('#checkNote').textContent=data.length>LIMIT?'The checks read the first '+fmt0(LIMIT)+' rows.':'';
 }
 function fmt0(n){ return Number(n).toLocaleString(); }
 function colTitle(orig){
@@ -1487,8 +1741,8 @@ function excelDate(v,mode){
   const secs=d.getHours()*3600+d.getMinutes()*60+d.getSeconds();
   return {serial:days+secs/86400,secs};
 }
-function csvText(){
-  const {headers,body,total}=matrix();
+function csvText(mm){
+  const {headers,body,total}=mm||matrix();
   const cell=v=>{
     const s=String(v??'');
     return /[",\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;
@@ -1549,10 +1803,10 @@ function rowDiff(want,rows){
   }
   return '';
 }
-async function verifySaved(blob,sheetName){
+async function verifySaved(blob,sheetName,mm){
   /* the preview and the workbook facts are read once, before the wait on the file,
      so a change made during the check cannot mix two states */
-  const m=matrix(), fb=state.fromBook;
+  const m=mm||matrix(), fb=state.fromBook;
   const {headers,types,srcs}=m;
   const want=wantRows(m,true);
   const noRead='The file could not be read back. Open it and check it.';
@@ -1598,8 +1852,8 @@ function csvRows(text){
   return rows;
 }
 /* the .csv is compared with the preview; a wrong number or total is named, with what to check */
-function verifyCsv(text){
-  const m=matrix();
+function verifyCsv(text,mm){
+  const m=mm||matrix();
   const want=wantRows(m,false);
   const rows=csvRows(text);
   const count=countDiff(rows,want);
@@ -1617,7 +1871,7 @@ function crc32(buf){
   for(let i=0;i<buf.length;i++) c=CRC_TABLE[(c^buf[i])&0xFF]^(c>>>8);
   return (c^0xFFFFFFFF)>>>0;
 }
-function zip(files){
+function zip(files,type){
   const enc=new TextEncoder();
   const chunks=[];const central=[];let offset=0;
   for(const f of files){
@@ -1653,7 +1907,7 @@ function zip(files){
   ev.setUint16(8,central.length,true); ev.setUint16(10,central.length,true);
   ev.setUint32(12,cdSize,true); ev.setUint32(16,cdStart,true);
   chunks.push(eocd);
-  return new Blob(chunks,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+  return new Blob(chunks,{type:type||'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
 function colName(i){
   let s='';
@@ -1664,6 +1918,14 @@ function colName(i){
 function xlsxEsc(s){
   return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]))
     .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,'');
+}
+/* Excel refuses a cell with more than 32,767 characters, so the file keeps the first part */
+const CELL_MAX=32767;
+function clipText(v){
+  const s=String(v??'');
+  if(s.length<=CELL_MAX) return s;
+  /* keep off half of a two-part character, or the file will not open */
+  return s.slice(0,CELL_MAX).replace(/[\uD800-\uDBFF]$/,'');
 }
 /* `base` is how many cell styles the file already has, so our styles sit after them.
    A null `base` means the file's styles could not take our styles: write plain cells then. */
@@ -1718,7 +1980,7 @@ function sheetXml(headers,body,total,types,base,tableRid,live,src){
         const f=live&&ri===rows.length-1&&ci===live.at?'<f>'+xlsxEsc(live.formula)+'</f>':'';
         x+='<c r="'+ref+'"'+style+'>'+f+'<v>'+v+'</v></c>';
       } else if(String(v??'')!==''){
-        x+='<c r="'+ref+'" t="inlineStr"'+(styled&&bold?' s="'+(sb+1)+'"':'')+'><is><t xml:space="preserve">'+xlsxEsc(v)+'</t></is></c>';
+        x+='<c r="'+ref+'" t="inlineStr"'+(styled&&bold?' s="'+(sb+1)+'"':'')+'><is><t xml:space="preserve">'+xlsxEsc(clipText(v))+'</t></is></c>';
       }
     });
     x+='</row>';
@@ -1943,8 +2205,8 @@ function xlsxKeep(zipRef,fb,headers,body,total,types,wantName,sumAt,srcs){
   }
   return zip(parts);
 }
-function xlsxBlob(sheetName){
-  const {headers,body,total,types,sumAt,srcs}=matrix();
+function xlsxBlob(sheetName,mm){
+  const {headers,body,total,types,sumAt,srcs}=mm||matrix();
   const enc=new TextEncoder();
   const fb=state.fromBook, zipRef=state.book&&state.book.zip;
   if(fb&&fb.path&&zipRef&&zipRef.has(fb.path))
@@ -2036,10 +2298,10 @@ function openSheet(i){
   const book=state.book;
   if(!book) return;
   try{
-    const {rows,comments,drawings,links,rules,formats,merges,tables,tableList,crossLinks,crossNames,tableUse,print,tab,width,fmt}=book.read(i);
+    const {rows,comments,drawings,links,rules,formats,merges,tables,tableList,crossLinks,crossNames,tableUse,print,tab,width,fmt,code}=book.read(i);
     state.fromBook={sheets:book.sheetNames.length,formulas:!!(book.extra&&book.extra.formulas),
       path:book.paths&&book.paths[i],origName:book.sheetNames[i]||'',names:book.sheetNames.slice(),
-      comments,drawings,links,rules,formats,merges,tables,tableList,crossLinks,crossNames,tableUse,print,tab,width,fmt};
+      comments,drawings,links,rules,formats,merges,tables,tableList,crossLinks,crossNames,tableUse,print,tab,width,fmt,code};
     state.sheetName=book.sheetNames[i]||'';
     state.addBase=null; state.addBook=null;
     $('#addSheetWrap').hidden=true;
@@ -2159,6 +2421,7 @@ function applyAdd(rows){
   const st=$('#addStatus');
   st.classList.remove('err');
   st.textContent='Added '+fmt0(added)+' rows'+(missing.length?' · no match for: '+missing.join(', '):'')+'.';
+  logChange('Added '+fmt0(added)+' rows from another file');
   if(missing.length) st.classList.add('err');
 }
 $('#addBtn').onclick=()=>$('#addFile').click();
@@ -2219,16 +2482,21 @@ $('#colList').addEventListener('change',e=>{
       const next=state.cols.find(c=>c.on&&kindAt(c.orig)==='date')||state.cols.find(c=>c.on);
       state.sortCol=next?next.orig:-1;
     }
+    if(!col.on&&col.orig===state.sortCol2) state.sortCol2=-1;
+    logChange((col.on?'Showed':'Hid')+' the column “'+col.title+'”');
     renderCols(); renderControls(); render(); saveRecipe();
   }else if(kind){
     pushUndo();
     state.cols[+kind.dataset.i].kind=kind.value||null;
     state.recipeApplied=false;
     if(state.sumCol>=0&&kindAt(state.sumCol)!=='num') state.sumCol=-1;
+    logChange('Set “'+state.cols[+kind.dataset.i].title+'” to '+(kind.value||'Auto'));
     refresh(); saveRecipe();
   }else if(title){
     pushUndo();
+    const was=state.cols[+title.dataset.i].title;
     state.cols[+title.dataset.i].title=title.value||state.headers[state.cols[+title.dataset.i].orig];
+    if(state.cols[+title.dataset.i].title!==was) logChange('Renamed “'+was+'” to “'+state.cols[+title.dataset.i].title+'”');
     renderControls(); render();
   }
 });
@@ -2239,6 +2507,7 @@ function moveCol(i,dir){
   const [c]=state.cols.splice(i,1);
   state.cols.splice(j,0,c);
   state.recipeApplied=false;
+  logChange('Moved “'+c.title+'” '+(dir<0?'up':'down'));
   renderCols(); renderControls(); render(); saveRecipe();
   const inp=document.querySelector('#colList input.title[data-i="'+j+'"]');
   if(inp) inp.focus();
@@ -2261,6 +2530,7 @@ $('#resetBtn').onclick=()=>{
   state.cols=state.headers.map((t,i)=>({orig:i,title:t,on:true,kind:null}));
   state.recipeApplied=false;
   $('#mergeStatus').textContent='';
+  logChange('Reset all columns');
   refresh(); saveRecipe();
 };
 $('#recipeNote').addEventListener('click',e=>{
@@ -2284,8 +2554,10 @@ $('#forgetAllBtn').onclick=()=>{
   renderCols(); renderControls(); render();
   $('#colStatus').textContent+=' · Saved settings cleared, this file will not be remembered';
 };
-$('#sortCol').onchange=e=>{pushUndo();state.sortCol=+e.target.value;renderControls();render();saveRecipe();};
+$('#sortCol').onchange=e=>{pushUndo();state.sortCol=+e.target.value;if(state.sortCol2===state.sortCol) state.sortCol2=-1;renderControls();render();saveRecipe();};
 $('#sortDir').onchange=e=>{pushUndo();state.sortDir=e.target.value;render();saveRecipe();};
+$('#sort2Col').onchange=e=>{pushUndo();state.sortCol2=+e.target.value;if(state.sortCol2===state.sortCol) state.sortCol2=-1;renderControls();render();saveRecipe();};
+$('#sort2Dir').onchange=e=>{pushUndo();state.sortDir2=e.target.value;render();saveRecipe();};
 $('#sumCol').onchange=e=>{pushUndo();state.sumCol=+e.target.value;if(state.sumCol<0) state.groupCol2=-1;renderControls();render();saveRecipe();};
 $('#groupCol').onchange=e=>{pushUndo();state.groupCol=+e.target.value;if(state.groupCol<0) state.groupCol2=-1;renderControls();render();saveRecipe();};
 $('#group2Col').onchange=e=>{pushUndo();state.groupCol2=+e.target.value;render();saveRecipe();};
@@ -2342,6 +2614,53 @@ $('#mergeBtn').onclick=()=>{
   analyze(); renderCols(); renderControls(); render();
   st.textContent='Made “'+title+'” ·\u00A0Undo is available'
     +(bad?' · '+fmt0(bad)+' row'+(bad===1?'':'s')+' had text that is not a number':'');
+  logChange('Made one amount column, “'+title+'”, from the money out and money in columns');
+};
+/* one amount column with plus and minus, or a DR/CR side column, becomes money out and money in */
+$('#splitBtn').onclick=()=>{
+  const st=$('#splitStatus');
+  st.classList.remove('err');
+  if(!state.rows.length) return;
+  const col=+$('#splitCol').value, side=+$('#sideCol').value;
+  if(col<0){ st.textContent='Pick an amount column.'; st.classList.add('err'); return; }
+  const taken=t=>state.headers.some(h=>h.trim().toLowerCase()===t.toLowerCase());
+  const uniq=t=>{ let n=t,k=2; while(taken(n)) n=t+' '+(++k); return n; };
+  const outT=uniq('Money out'), inT=uniq('Money in');
+  const outAt=state.headers.length, inAt=state.headers.length+1;
+  let bad=0, bySide=0, blank=0, zeros=0;
+  const vals=state.rows.map(r=>{
+    if(junkRow(r,state.headers)) return ['',''];
+    const raw=String(r[col]??'').trim();
+    if(!raw){ blank++; return ['','']; }
+    const n=num(raw);
+    if(isNaN(n)){ bad++; return ['','']; }
+    if(side>=0){
+      const s=String(r[side]??'').trim().toLowerCase();
+      const isOut=/^(?:dr|d|debit|debits|out|o|withdrawal|withdrawals|payment|payments|paid|expense|expenses)\b/.test(s);
+      const isIn=/^(?:cr|c|credit|credits|in|i|deposit|deposits|receipt|receipts|income)\b/.test(s);
+      if(isOut||isIn){ bySide++; return isOut?[Math.abs(n),'']:['',Math.abs(n)]; }
+    }
+    if(n<0) return [Math.abs(n),''];
+    if(n>0) return ['',n];
+    zeros++;
+    return ['',''];
+  });
+  if(blank===state.rows.length){ st.textContent='That column holds no numbers.'; st.classList.add('err'); return; }
+  pushUndo();
+  state.headers=state.headers.concat([outT,inT]);
+  state.rows=state.rows.map((r,i)=>r.concat(vals[i]));
+  const idx=state.cols.findIndex(c=>c.orig===col);
+  state.cols.splice(idx+1,0,{orig:outAt,title:outT,on:true,kind:'num'},{orig:inAt,title:inT,on:true,kind:'num'});
+  state.cols.forEach(c=>{ if(c.orig===col) c.on=false; });
+  if(state.sumCol===col) state.sumCol=-1;
+  state.recipeApplied=false;
+  analyze(); renderCols(); renderControls(); render();
+  st.textContent='Made “'+outT+'” and “'+inT+'” from “'+colTitle(col)+'”'
+    +(bySide?' · '+fmt0(bySide)+' row'+(bySide===1?'':'s')+' read the side column':'')
+    +(blank?' · '+fmt0(blank)+' blank row'+(blank===1?'':'s'):'')
+    +(bad?' · '+fmt0(bad)+' row'+(bad===1?'':'s')+' had text that is not a number':'')
+    +' · Undo is available';
+  logChange('Split “'+colTitle(col)+'” into “'+outT+'” and “'+inT+'”');
 };
 /* a new sheet name can break links on other sheets, so the note follows the box */
 $('#saveSheet').oninput=()=>renderSaveInfo();
@@ -2351,13 +2670,20 @@ $('#xlsxBtn').onclick=async()=>{
   const fb=state.fromBook;
   const kept=fb&&fb.path&&state.book&&state.book.zip?fb.sheets-1:0;
   const sheet=$('#saveSheet').value;
+  /* a big table gets a progress line and a Stop button; a small one saves at once */
+  const big=state.rows.length*Math.max(1,visible().length)>20000;
+  if(big){ startBusy('Building the Excel file…',true); await paint(); }
   const blob=xlsxBlob(sheet);
+  endBusy();
+  if(saveStop){ $('#saveStatus').textContent='Save stopped. Nothing was downloaded.'; return; }
   download(blob,name+'.'+(state.bookExt||'xlsx'));
   const st=$('#saveStatus');
   if(kept>0) st.textContent+=' · '+kept+' other sheet'+(kept===1?'':'s')+' kept';
   st.classList.remove('err');
   /* the file is read back, so a wrong number, total, format or width is named here */
-  const bad=await verifySaved(blob,sheet);
+  startBusy('Checking the saved file…');
+  let bad;
+  try{ bad=await verifySaved(blob,sheet); } finally { endBusy(); }
   if(bad){ st.textContent+=' · '+bad+' Check it before you use it.'; st.classList.add('err'); }
   else st.textContent+=' · it matches the preview';
 };
@@ -2375,6 +2701,266 @@ $('#csvBtn').onclick=()=>{
 };
 
 /* ---------- chosen rows: drop or keep ---------- */
+$('#moreBtn').onclick=()=>{ previewMax+=200; render(); };
+
+/* a wait that lets the browser paint the busy line before a long job starts */
+const paint=()=>new Promise(r=>{
+  if(typeof requestAnimationFrame==='function') requestAnimationFrame(()=>r());
+  else setTimeout(r,0);
+});
+let saveStop=false;
+function startBusy(text,canStop){
+  saveStop=false;
+  $('#busyText').textContent=text;
+  $('#busyStop').hidden=!canStop;
+  $('#busy').hidden=false;
+}
+function endBusy(){ $('#busy').hidden=true; }
+$('#busyStop').onclick=()=>{ saveStop=true; $('#busyText').textContent='Stopping after this step…'; };
+
+/* one file for each value of a column, all in one .zip */
+$('#perBtn').onclick=async()=>{
+  const st=$('#perStatus');
+  st.classList.remove('err');
+  if(!state.rows.length) return;
+  const orig=+$('#perCol').value;
+  if(orig<0){ st.textContent='Pick the column that divides the rows.'; st.classList.add('err'); return; }
+  const rows=orderedRows();
+  const groups=new Map();
+  for(const r of rows){
+    const v=String(r[orig]??'').trim();
+    if(!groups.has(v)) groups.set(v,[]);
+    groups.get(v).push(r);
+  }
+  if(!groups.size){ st.textContent='No rows to save.'; st.classList.add('err'); return; }
+  const type=$('#perType').value==='csv'?'csv':'xlsx';
+  const base=cleanFileName($('#saveName').value);
+  const sheetBase=cleanSheetName($('#saveSheet').value||state.name);
+  const used=new Set(), files=[], bad=[];
+  try{
+    for(const [v,list] of groups){
+      const label=cleanFileName((v||'blank').slice(0,60));
+      let name=base+' - '+label, k=1;
+      while(used.has(name.toLowerCase())) name=base+' - '+label+' '+(++k);
+      used.add(name.toLowerCase());
+      const sheet=cleanSheetName(sheetBase+' - '+(v||'blank'));
+      const m=matrix(list,true);
+      const text=type==='csv'?csvText(m):null;
+      const blob=text!==null?new Blob([text],{type:'text/csv;charset=utf-8'}):xlsxBlob(sheet,m);
+      const badMsg=text!==null?verifyCsv(text,m):await verifySaved(blob,sheet,m);
+      if(badMsg) bad.push(name+': '+badMsg);
+      files.push({name:name+'.'+type,data:new Uint8Array(await blob.arrayBuffer())});
+    }
+    download(zip(files,'application/zip'),base+'-files.zip','#perStatus');
+    st.textContent+=' · '+files.length+' file'+(files.length===1?'':'s')
+      +(bad.length?' · '+bad.length+' need a check. '+bad[0]:' · every file matches its rows');
+    if(bad.length) st.classList.add('err');
+  }catch(err){
+    st.textContent='The files could not be made ('+(err.message||'unknown error')+').';
+    st.classList.add('err');
+  }
+};
+
+/* ---------- clean many files with the saved settings ---------- */
+async function readAnyFile(f){
+  const bytes=new Uint8Array(await f.arrayBuffer());
+  const kind=kindOf(bytes,f.name);
+  if(kind==='ole') throw new Error('password-protected or old .xls');
+  if(kind==='zip'){
+    if(isOds(bytes)) throw new Error('OpenDocument file');
+    return {book:openXlsx(bytes),name:f.name.replace(/\.[^.]+$/,'')};
+  }
+  const rows=parseCSV(decodeCsv(bytes).text);
+  if(rows.length<2) throw new Error('no rows');
+  return {rows,name:f.name.replace(/\.[^.]+$/,'')};
+}
+$('#batchBtn').onclick=async()=>{
+  const st=$('#batchStatus'), note=$('#batchNote');
+  st.classList.remove('err');
+  note.textContent='';
+  const files=[...(($('#batchFile').files)||[])];
+  if(!files.length){ st.textContent='Choose the files first.'; st.classList.add('err'); return; }
+  const back={s:snapshot(),book:state.book,fromBook:state.fromBook,bookName:state.bookName,sheetName:state.sheetName,
+    raw:state.raw,rawLabel:state.rawLabel,headerRow:state.headerRow,bookExt:state.bookExt,
+    stack:undoStack.slice(),log:changeLog.slice(),
+    sheetHidden:$('#sheetWrap').hidden,addSheetHidden:$('#addSheetWrap').hidden};
+  const out=[];
+  let done=0, failed=0, withRecipe=0;
+  $('#batchBtn').disabled=true;
+  try{
+    for(const f of files){
+      st.textContent='Reading '+f.name+'\u2026';
+      await paint();
+      try{
+        const got=await readAnyFile(f);
+        if(got.book){
+          state.book=got.book; state.bookName=got.name; state.bookExt='xlsx';
+          fillSheets(got.book);
+          openSheet(0);
+        }else{
+          state.book=null; state.fromBook=null; state.sheetName=''; state.bookExt='xlsx';
+          state.bookName=got.name;
+          useRaw(got.rows,got.name);
+        }
+        if(state.recipeApplied) withRecipe++;
+        const sheet=state.sheetName||state.name;
+        const m=matrix();
+        const blob=xlsxBlob(sheet,m);
+        const bad=await verifySaved(blob,sheet,m);
+        out.push({name:cleanFileName(got.name)+'-clean.xlsx',data:new Uint8Array(await blob.arrayBuffer())});
+        done++;
+        if(bad) note.textContent+=(note.textContent?' ':'')+got.name+': '+bad;
+      }catch(err){
+        failed++;
+        note.textContent+=(note.textContent?' ':'')+f.name+': '+(err.message||'could not be read')+'.';
+      }
+    }
+    if(out.length){
+      download(zip(out,'application/zip'),(cleanFileName(back.s.name)||'cleaned')+'-files.zip','#batchStatus');
+      st.textContent+=' · '+done+' file'+(done===1?'':'s')+' cleaned · '+withRecipe+' used saved settings';
+    }else st.textContent='No file could be cleaned.';
+  }finally{
+    $('#batchBtn').disabled=false;
+    restoreSnapshot(back.s);
+    state.book=back.book; state.fromBook=back.fromBook; state.bookName=back.bookName;
+    state.sheetName=back.sheetName; state.raw=back.raw; state.rawLabel=back.rawLabel;
+    state.headerRow=back.headerRow; state.bookExt=back.bookExt;
+    undoStack=back.stack; changeLog=back.log; renderLog(); syncUndo();
+    $('#sheetWrap').hidden=back.sheetHidden;
+    $('#addSheetWrap').hidden=back.addSheetHidden;
+    if(back.book) fillSheets(back.book);
+    else $('#sheetSel').innerHTML='';
+    fillHeaderSel();
+    $('#srcStatus').textContent=fmt0(state.rows.length)+' rows · '+state.headers.length+' columns';
+    if(failed) st.classList.add('err');
+  }
+};
+
+/* ---------- compare this table with a second file ---------- */
+let recon=null, reconOut=null;
+const REC_HEAD=['Status','Reference','Amount in this table','Amount in the other file'];
+function reconNumbers(col){
+  let n=0,t=0;
+  for(const r of recon.rows){ const v=String(r[col]??'').trim(); if(!v) continue; t++; if(!isNaN(num(v))) n++; }
+  return t?n/t:0;
+}
+function fillReconSelects(){
+  if(!recon) return;
+  /* a hidden column still holds its values, so the compare can use it */
+  const vis=state.cols;
+  const refA=$('#recRefA'), refB=$('#recRefB'), amtA=$('#recAmtA'), amtB=$('#recAmtB');
+  const keepA=refA.value===''?-1:+refA.value, keepAA=amtA.value===''?-1:+amtA.value;
+  const keepB=refB.value===''?-1:+refB.value, keepAB=amtB.value===''?-1:+amtB.value;
+  refA.innerHTML=vis.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
+  amtA.innerHTML='<option value="-1">No amount</option>'
+    +vis.filter(c=>kindAt(c.orig)==='num').map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
+  refB.innerHTML=recon.headers.map((h,i)=>'<option value="'+i+'">'+esc(h)+'</option>').join('');
+  amtB.innerHTML='<option value="-1">No amount</option>'
+    +recon.headers.map((h,i)=>'<option value="'+i+'">'+esc(h)+'</option>').join('');
+  const pickA=vis.find(c=>KEY_TITLE.test(c.title.trim()))||vis.find(c=>c.orig===state.sortCol)||vis[0];
+  const pickAA=vis.find(c=>c.orig===state.sumCol)||vis.find(c=>kindAt(c.orig)==='num');
+  const low=t=>String(t||'').trim().toLowerCase();
+  const matchB=t=>recon.headers.findIndex(h=>low(h)===low(t));
+  /* the reference in the other file matches the reference here first, then a reference-like title */
+  const pickB=(pickA&&matchB(colTitle(pickA.orig))>=0)?matchB(colTitle(pickA.orig)):recon.headers.findIndex(h=>KEY_TITLE.test(h));
+  /* a different amount column is guessed only when the other file has one clear candidate */
+  const amtCands=recon.headers.map((h,i)=>({h,i}))
+    .filter(x=>reconNumbers(x.i)>=0.5&&/amount|total|debit|credit|bayad|halaga/i.test(x.h));
+  const guessAmtB=pickAA&&matchB(colTitle(pickAA.orig))>=0?matchB(colTitle(pickAA.orig))
+    :(amtCands.length===1?amtCands[0].i:-1);
+  refA.value=String(vis.some(c=>c.orig===keepA)?keepA:(pickA?pickA.orig:-1));
+  amtA.value=String(vis.some(c=>c.orig===keepAA&&kindAt(c.orig)==='num')?keepAA:(pickAA?pickAA.orig:-1));
+  refB.value=String(recon.headers[keepB]!==undefined?keepB:Math.max(0,pickB));
+  if(keepAB>=0&&recon.headers[keepAB]!==undefined) amtB.value=String(keepAB);
+  else amtB.value=String(guessAmtB>=0&&reconNumbers(guessAmtB)>=0.5?guessAmtB:-1);
+}
+$('#recFile').onchange=async e=>{
+  const f=e.target.files&&e.target.files[0];
+  if(!f) return;
+  const st=$('#recStatus');
+  st.classList.remove('err');
+  try{
+    st.textContent='Reading '+f.name+'\u2026';
+    const bytes=new Uint8Array(await f.arrayBuffer());
+    const kind=kindOf(bytes,f.name);
+    if(kind==='ole') throw new Error('password-protected or old .xls');
+    let rows;
+    if(kind==='zip'){ if(isOds(bytes)) throw new Error('OpenDocument file'); rows=openXlsx(bytes).read(0).rows; }
+    else rows=parseCSV(decodeCsv(bytes).text);
+    if(rows.length<2) throw new Error('no rows');
+    const width=Math.max(...rows.map(r=>r.length));
+    const headers=Array.from({length:width},(_,i)=>String(rows[0][i]??'').trim()||('Column '+(i+1)));
+    recon={headers,rows:rows.slice(1).map(r=>Array.from({length:width},(_,i)=>r[i]==null?'':String(r[i]))),label:f.name};
+    reconOut=null;
+    st.textContent='Read '+fmt0(recon.rows.length)+' rows from '+f.name;
+    $('#recMap').hidden=false; $('#recRunRow').hidden=false;
+    resetReconOut();
+    fillReconSelects();
+  }catch(err){
+    recon=null;
+    $('#recMap').hidden=true; $('#recRunRow').hidden=true;
+    st.textContent='That file could not be read ('+(err.message||'unknown error')+').';
+    st.classList.add('err');
+  }
+};
+/* a new choice makes the old result out of date */
+function resetReconOut(){
+  reconOut=null; $('#recScroll').hidden=true; $('#recSaveRow').hidden=true; $('#recNote').textContent='';
+}
+$('#recRefA').onchange=resetReconOut;
+['#recRefB','#recAmtA','#recAmtB'].forEach(sel=>{ $(sel).onchange=resetReconOut; });
+$('#recBtn').onclick=()=>{
+  const st=$('#recRun');
+  st.classList.remove('err');
+  if(!recon){ return; }
+  const refA=+$('#recRefA').value, refB=+$('#recRefB').value, amtA=+$('#recAmtA').value, amtB=+$('#recAmtB').value;
+  if(refA<0||refB<0){ st.textContent='Pick a reference column on each side.'; st.classList.add('err'); return; }
+  const key=v=>String(v??'').trim().replace(/\s+/g,' ').toLowerCase();
+  const rows=orderedRows();
+  const bmap=new Map();
+  recon.rows.forEach((r,i)=>{
+    const k=key(r[refB]);
+    if(!k) return;
+    if(!bmap.has(k)) bmap.set(k,[]);
+    bmap.get(k).push(i);
+  });
+  const usedB=new Set(), out=[];
+  let match=0, diff=0, onlyA=0, onlyB=0, blank=0;
+  for(const r of rows){
+    const k=key(r[refA]);
+    if(!k){ blank++; continue; }
+    const free=(bmap.get(k)||[]).filter(i=>!usedB.has(i));
+    if(!free.length){ onlyA++; out.push(['Only in this table',String(r[refA]??''),amtA>=0?String(r[amtA]??''):'','']); continue; }
+    const bi=free[0]; usedB.add(bi);
+    const other=recon.rows[bi];
+    const a=amtA>=0?num(r[amtA]):NaN, b=amtB>=0?num(other[amtB]):NaN;
+    const same=amtA<0||amtB<0?true:(!isNaN(a)&&!isNaN(b)?Math.abs(a-b)<0.005:String(r[amtA]??'').trim()===String(other[amtB]??'').trim());
+    if(same){ match++; continue; }
+    diff++;
+    out.push(['Amount differs',String(r[refA]??''),String(r[amtA]??''),String(other[amtB]??'')]);
+  }
+  recon.rows.forEach((r,i)=>{
+    const k=key(r[refB]);
+    if(!k||usedB.has(i)) return;
+    onlyB++;
+    out.push(['Only in the other file',String(r[refB]??''),'',amtB>=0?String(r[amtB]??''):'']);
+  });
+  reconOut=out;
+  $('#recTable').innerHTML='<thead><tr>'+REC_HEAD.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'
+    +out.slice(0,100).map(r=>'<tr>'+r.map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody>';
+  $('#recScroll').hidden=!out.length;
+  $('#recSaveRow').hidden=!out.length;
+  $('#recNote').textContent=(amtA<0||amtB<0?'No amount column is picked on both sides, so only the references are compared. ':'')+(match?'Matched: '+fmt0(match)+'. ':'')+(diff?'Amount differs: '+fmt0(diff)+'. ':'')+(onlyA?'Only in this table: '+fmt0(onlyA)+'. ':'')+(onlyB?'Only in the other file: '+fmt0(onlyB)+'. ':'')+(blank?'Rows with no reference, left out: '+fmt0(blank)+'. ':'')
+    +(out.length?'The list shows the first '+Math.min(100,out.length)+' of '+fmt0(out.length)+' rows.':'')
+    ||'Every reference matched and every amount is the same.';
+  st.textContent=out.length?fmt0(out.length)+' differences':'No differences';
+};
+$('#recSave').onclick=()=>{
+  const cell=v=>{ const s=String(v??''); return /[",\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; };
+  const text='\uFEFF'+[REC_HEAD].concat(reconOut||[]).map(r=>r.map(cell).join(',')).join('\r\n')+'\r\n';
+  download(new Blob([text],{type:'text/csv;charset=utf-8'}),cleanFileName(state.name)+'-compare.csv','#recStatus');
+};
+
 function renderPickStatus(){
   const n=state.picked.size;
   $('#pickStatus').textContent=n
@@ -2401,6 +2987,7 @@ function applyPicked(keepOnly){
   analyze(); renderCols(); renderControls(); render();
   $('#colStatus').textContent='Removed '+fmt0(drop.size)+' row'+(drop.size===1?'':'s')
     +' ·\u00A0Undo is available';
+  logChange((keepOnly?'Kept only the chosen rows':'Removed the chosen rows')+' ('+fmt0(drop.size)+')');
 }
 $('#dropPickedBtn').onclick=()=>applyPicked(false);
 $('#keepPickedBtn').onclick=()=>applyPicked(true);
@@ -2435,6 +3022,7 @@ $('#preview').addEventListener('dblclick',e=>{
       render();
       if(sc){ sc.scrollTop=top; sc.scrollLeft=left; }
       $('#colStatus').textContent='Cell changed. Undo is available.';
+      logChange('Changed one cell in “'+colTitle(col)+'”');
     }else render();
   };
   input.addEventListener('blur',()=>finish(true));
@@ -2505,6 +3093,7 @@ $('#cleanBtn').onclick=()=>{
   }
   analyze(); renderCols(); renderControls(); render();
   st.textContent=msg+' ·\u00A0Undo is available';
+  logChange(msg);
 };
 $('#dedupeBtn').onclick=()=>{
   const st=$('#cleanStatus');
@@ -2522,6 +3111,7 @@ $('#dedupeBtn').onclick=()=>{
   state.picked=new Set();
   analyze(); renderCols(); renderControls(); render();
   st.textContent='Removed '+fmt0(removed)+' duplicate row'+(removed===1?'':'s')+' ·\u00A0Undo is available';
+  logChange('Removed '+fmt0(removed)+' duplicate row'+(removed===1?'':'s'));
 };
 
 /* ---------- settings as a file ---------- */
