@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Clock, ReceiptText, RotateCcw, TrendingUp, Wallet } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { BarChart } from '../components/BarChart'
 import { Button } from '../components/Button'
@@ -141,7 +141,7 @@ export function ReportsView({ notify }: { notify: Notify }) {
             )}
           </section>
 
-          {mode === 'day' && <CashCount period={period} />}
+          {mode === 'day' && <CashCount key={period.key} period={period} />}
 
           {mode === 'day' && (
             <section className="card overflow-hidden">
@@ -284,78 +284,66 @@ function Kpi({
   )
 }
 
+/** Words and tone for the gap line. The class names stay literal so the stylesheet keeps them. */
+const GAP_KIND = {
+  none: { label: 'Money counted', tone: 'bg-shell-2 text-ink-2' },
+  even: { label: 'No gap', tone: 'bg-accent-tint text-accent' },
+  over: { label: 'Over by', tone: 'bg-amber-tint text-amber-ink' },
+  short: { label: 'Short by', tone: 'bg-danger-tint text-danger' },
+} as const
+
 /** Day close: what the drawer should hold, the money the cashier counts, and the gap. */
 function CashCount({ period }: { period: Period }) {
   const { state, money } = useStore()
   const [counted, setCounted] = useState('')
-
-  // Another day starts a fresh count.
-  useEffect(() => setCounted(''), [period.key])
-
   const cash = useMemo(
     () => cashExpected(state.sales, state.payments ?? [], period),
     [state.sales, state.payments, period],
   )
 
-  const typed = counted.trim() === '' ? NaN : parseMoney(counted)
-  const hasCount = Number.isFinite(typed)
-  const gap = hasCount ? round2(Math.max(0, typed) - cash.expected) : null
+  const typed = parseMoney(counted)
+  const gap = Number.isFinite(typed) ? round2(Math.max(0, typed) - cash.expected) : null
+  const kind = gap === null ? 'none' : gap === 0 ? 'even' : gap > 0 ? 'over' : 'short'
+  const expectedText = money(cash.expected)
   const gapText = gap === null ? '—' : money(Math.abs(gap))
-  const tone =
-    gap === null
-      ? 'bg-shell-2 text-ink-2'
-      : gap === 0
-        ? 'bg-accent-tint text-accent'
-        : gap > 0
-          ? 'bg-amber-tint text-amber-ink'
-          : 'bg-danger-tint text-danger'
-  const label = gap === null ? 'Money counted' : gap === 0 ? 'No gap' : gap > 0 ? 'Over by' : 'Short by'
 
   return (
     <section className="card p-4">
-      <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink-2">
-          <Wallet size={15} /> Cash count
-        </h2>
-        <span className="text-[11.5px] text-muted">close of {period.short}</span>
-      </header>
+      <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink-2">
+        <Wallet size={15} /> Cash count
+      </h2>
 
       <dl className="mt-2 space-y-1.5 text-[12.5px]">
         <Row label="Cash sales" value={money(cash.sales)} />
-        <Row label="Paid on utang" value={money(cash.payments)} />
+        {cash.payments > 0 && <Row label="Paid on utang" value={money(cash.payments)} />}
       </dl>
       <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-line pt-2">
         <span className="text-[12.5px] font-semibold text-ink-2">Cash expected</span>
         {/* A long figure steps down instead of running past the card edge. */}
-        <span className={`min-w-0 font-semibold break-all tabular-nums ${figureFit(money(cash.expected), 'kpi')}`}>
-          {money(cash.expected)}
-        </span>
+        <span className={`min-w-0 font-semibold break-all tabular-nums ${figureFit(expectedText, 'kpi')}`}>{expectedText}</span>
       </div>
 
-      <Field label="Cash counted" htmlFor="cash-counted" hint="money in the drawer" className="mt-3">
+      <Field label="Cash counted" htmlFor="cash-counted" className="mt-3">
         <TextInput
           id="cash-counted"
           value={counted}
           onChange={(event) => setCounted(event.target.value)}
-          placeholder={money(cash.expected)}
           inputMode="decimal"
           autoComplete="off"
           className="text-[18px] font-semibold tabular-nums"
         />
       </Field>
 
-      <div className={`mt-3 rounded-[12px] px-3 py-2.5 ${tone}`}>
+      <div className={`mt-3 rounded-[12px] px-3 py-2.5 ${GAP_KIND[kind].tone}`}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <span className="text-[12.5px] font-medium">{label}</span>
+          <span className="text-[12.5px] font-medium">{GAP_KIND[kind].label}</span>
           <span className={`min-w-0 font-semibold break-all tabular-nums ${figureFit(gapText, 'kpi')}`}>{gapText}</span>
         </div>
       </div>
 
-      <p className="mt-2 text-[11px] leading-snug text-muted">
-        {cash.utang > 0
-          ? `Utang of ${money(cash.utang)} on this day took no cash.`
-          : 'Cash sales, plus the money paid on utang, make the expected amount.'}
-      </p>
+      {cash.utang > 0 && (
+        <p className="mt-2 text-[11px] leading-snug text-muted">Utang of {money(cash.utang)} on this day took no cash.</p>
+      )}
     </section>
   )
 }
