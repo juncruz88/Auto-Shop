@@ -210,6 +210,7 @@ public class MainActivity extends Activity {
         // Sends plain text, such as an utang statement, through the share sheet.
         // The text also goes as a .txt file, because some apps take only the file
         // and some take only the text. Returns at once, so a tap never waits.
+        // When the sheet opens, the page gets window.shareTextOpened().
         // If the sheet cannot open, the page gets window.shareTextFailed().
         @JavascriptInterface
         public boolean shareText(String subject, String text) {
@@ -227,12 +228,13 @@ public class MainActivity extends Activity {
                 send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             }
             // The chooser starts on the UI thread and this call returns at once,
-            // so the page stays free. A sheet that cannot open tells the page.
+            // so the page stays free. The page gets the real result from here.
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
                     try {
                         startActivity(Intent.createChooser(send, "Send statement"));
+                        web.evaluateJavascript("window.shareTextOpened&&window.shareTextOpened()", null);
                     } catch (Exception e) {
                         web.evaluateJavascript("window.shareTextFailed&&window.shareTextFailed()", null);
                     }
