@@ -122,6 +122,23 @@ describe('collections page money safety', () => {
     expect(stat?.textContent).toContain('1 work order with credit');
   });
 
+  it('lists credit to use or refund and opens the work order', () => {
+    mocks.state.payments = [receipt('p1', 150)];
+
+    render(<Payments />);
+
+    const open = screen.getByRole('button', {
+      name: 'Open work order 1043 for Ana Cruz',
+    });
+    const row = open.closest('.row');
+    expect(row?.textContent).toContain('Ana Cruz');
+    expect(row?.textContent).toContain('₱50.00');
+
+    fireEvent.click(open);
+
+    expect(screen.getByRole('dialog', { name: 'Work order #1043' })).toBeTruthy();
+  });
+
   it('shows the week and month nets after refunds', () => {
     mocks.state.payments = [receipt('p1', 100), receipt('p2', 40, today(), 'gcash')];
     mocks.state.creditMoves = [refund('m1', 20)];

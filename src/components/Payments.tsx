@@ -8,6 +8,7 @@ import {
   collectionsBetween,
   collectionsOn,
   creditHeld,
+  creditJobs,
   jobPaymentTotals,
   pastDayDeleteNote,
   paymentDeleteShortfall,
@@ -146,6 +147,13 @@ export default function Payments() {
     state.creditMoves,
   );
   const owedTotal = debts.reduce((sum, debt) => sum + debt.due, 0);
+  const credits = creditJobs(
+    state.jobs,
+    state.customers,
+    state.payments,
+    state.taxRate,
+    state.creditMoves,
+  );
   const openJob = openJobId
     ? state.jobs.find((job) => job.id === openJobId) ?? null
     : null;
@@ -255,6 +263,50 @@ export default function Payments() {
             <p className="muted profit-note">
               Each age counts from the day the work order was finished, or from the day it opened
               when it is still open. A part payment does not reset it.
+            </p>
+          </>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="card-head head-stack">
+          <h2>Credit to use or refund</h2>
+          <span className="muted">
+            {credits.length > 0 ? `${money(held.total)} held in total` : 'Nothing to refund'}
+          </span>
+        </div>
+        {credits.length === 0 ? (
+          <Empty
+            title="No credit held"
+            text="No customer has paid more than the work order total."
+          />
+        ) : (
+          <>
+            <ul className="rows wrap-lines">
+              {credits.map((credit) => (
+                <li key={credit.jobId} className="row">
+                  <div className="row-main">
+                    <span className="row-title">{credit.name}</span>
+                    <span className="row-sub job-links">
+                      <button
+                        type="button"
+                        className="job-link"
+                        aria-label={`Open work order ${credit.number} for ${credit.name}`}
+                        onClick={() => setOpenJobId(credit.jobId)}
+                      >
+                        #{credit.number}
+                      </button>
+                    </span>
+                  </div>
+                  <span className="row-side">
+                    <span className="amount">{money(credit.credit)}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="muted profit-note">
+              Credit is money a customer paid over the work order total. Open the work order to use
+              the credit on another work order, or to refund it.
             </p>
           </>
         )}

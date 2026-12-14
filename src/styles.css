@@ -1014,6 +1014,9 @@ textarea {
 .job-link {
   display: inline-flex;
   align-items: center;
+  /* A number is one short word: never squeeze or wrap it in a narrow row. */
+  flex: none;
+  white-space: nowrap;
   min-height: 28px;
   padding: 3px 9px;
   border: 1px solid var(--line);
