@@ -318,7 +318,7 @@ export default function Payments() {
         <div className="card-head head-stack">
           <h2>Refunds paid out</h2>
           <span className="muted">
-            {refundList.length > 0 ? `${money(refundTotal)} paid in total` : 'No refunds yet'}
+            {refundList.length > 0 ? `${money(refundTotal)} paid in total` : 'Nothing paid back'}
           </span>
         </div>
         {refundList.length === 0 ? (
@@ -360,7 +360,7 @@ export default function Payments() {
             </ul>
             <p className="muted profit-note">
               A refund pays credit back to the customer. It comes off the Cash-up total for its
-              day. Open the work order to check the refund.
+              day.
             </p>
           </>
         )}
