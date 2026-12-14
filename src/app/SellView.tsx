@@ -117,10 +117,10 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
                 Scan item
               </Button>
             </div>
-            <dl className="relative mt-4 flex gap-5 border-t border-white/10 pt-3 text-[12px]">
-              <div>
+            <dl className="relative mt-4 flex flex-wrap gap-x-5 gap-y-1 border-t border-white/10 pt-3 text-[12px]">
+              <div className="min-w-0">
                 <dt className="text-white/60">Today</dt>
-                <dd className="font-semibold tabular-nums">{money(today.revenue)}</dd>
+                <dd className={`font-semibold tabular-nums ${figureFit(money(today.revenue), 'stat')}`}>{money(today.revenue)}</dd>
               </div>
               <div>
                 <dt className="text-white/60">Sales</dt>

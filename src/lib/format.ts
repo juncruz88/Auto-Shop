@@ -75,6 +75,12 @@ const FIGURE_FIT = {
     [15, 'text-[30px]'],
     [Infinity, 'text-[20px] sm:text-[24px]'],
   ],
+  /** Today figure in the Sell stat strip: 248 px of room at 320 px. */
+  stat: [
+    [26, 'text-[12px]'],
+    [32, 'text-[11px]'],
+    [Infinity, 'text-[10px]'],
+  ],
   /** Today tile in the desktop rail: 180 px of text inside the 236 px rail. */
   rail: [
     [16, 'text-[18px]'],
@@ -90,7 +96,7 @@ const KPI_HALF = FIGURE_FIT.kpi[0][0]
 /** Longest figure that still fits beside the Charge button in the phone bar (168 px). */
 const BAR_BESIDE = 15
 
-export function figureFit(text: string, kind: 'kpi' | 'total' | 'hero' | 'rail' = 'kpi') {
+export function figureFit(text: string, kind: 'kpi' | 'total' | 'hero' | 'rail' | 'stat' = 'kpi') {
   const len = text.trim().length
   const step = FIGURE_FIT[kind].find(([max]) => len <= max) ?? FIGURE_FIT[kind][0]
   return step[1]
