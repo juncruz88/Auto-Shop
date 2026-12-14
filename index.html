@@ -135,6 +135,7 @@ label[hidden],.recipe[hidden]{display:none}
       <label>Change
         <select id="cleanAct">
           <option value="trim">Trim spaces</option>
+          <option value="replace">Find and replace</option>
           <option value="number">Make text numbers real</option>
           <option value="upper">UPPER CASE</option>
           <option value="lower">lower case</option>
@@ -142,6 +143,12 @@ label[hidden],.recipe[hidden]{display:none}
           <option value="split">Split in two on the separator</option>
           <option value="join">Join with the next column</option>
         </select>
+      </label>
+      <label>Find in that column
+        <input id="cleanFind" type="text" placeholder="Leave empty for blank cells">
+      </label>
+      <label>Replace with
+        <input id="cleanRepl" type="text" placeholder="Leave empty to clear">
       </label>
       <label>Separator for split or join
         <input id="cleanSep" type="text" value="," maxlength="4">
@@ -3036,8 +3043,10 @@ $('#preview').addEventListener('dblclick',e=>{
 $('#cleanBtn').onclick=()=>{
   const st=$('#cleanStatus');
   const act=$('#cleanAct').value, col=+$('#cleanCol').value, sep=$('#cleanSep').value||',';
+  const find=act==='replace'?$('#cleanFind').value:'', repl=act==='replace'?$('#cleanRepl').value:'';
   if(!state.rows.length) return;
-  if(col<0&&(act==='split'||act==='join'||act==='number')){ st.textContent='Pick one column for that change.'; return; }
+  if(col<0&&(act==='split'||act==='join'||act==='number'||act==='replace')){ st.textContent='Pick one column for that change.'; return; }
+  if(act==='replace'&&!find&&!repl){ st.textContent='Type the text to put in the blank cells.'; return; }
   let next=null;
   if(act==='join'){
     const idx=state.cols.findIndex(c=>c.orig===col);
@@ -3049,12 +3058,38 @@ $('#cleanBtn').onclick=()=>{
     ? state.rows.map(r=>typeof r[col]==='number'?null:textNumber(r[col]))
     : null;
   if(nums&&nums.every(v=>v===null)){ st.textContent='No text numbers in “'+colTitle(col)+'”.'; return; }
+  /* find and replace: an empty find box means the blank cells. The match ignores case, as Excel does. */
+  let rep=null;
+  if(act==='replace'){
+    const hit=find?new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi'):null;
+    /* a second copy without g, so a test does not move the match position */
+    const any=hit?new RegExp(hit.source,'i'):null;
+    let seen=false;
+    rep=new Map();
+    state.rows.forEach((r,i)=>{
+      const v=String(r[col]??'');
+      if(any&&any.test(v)) seen=true;
+      const next=hit?v.replace(hit,()=>repl):(v.trim()?v:repl);
+      if(next!==v) rep.set(i,next);
+    });
+    if(!rep.size){
+      st.textContent=!find?'No blank cell in “'+colTitle(col)+'”.'
+        :seen?'“'+find+'” is already “'+repl+'” in “'+colTitle(col)+'”.'
+        :'“'+find+'” is not in “'+colTitle(col)+'”.';
+      return;
+    }
+  }
   pushUndo();
   let msg='';
   if(nums){
     const n=nums.filter(v=>v!==null).length;
     state.rows=state.rows.map((r,i)=>nums[i]===null?r:r.map((v,j)=>j===col?nums[i]:v));
     msg=fmt0(n)+' text number'+(n===1?'':'s')+' made real in “'+colTitle(col)+'”';
+  }else if(rep){
+    state.rows=state.rows.map((r,i)=>rep.has(i)?r.map((v,j)=>j===col?rep.get(i):v):r);
+    msg=find
+      ? 'Replaced “'+find+'” in '+fmt0(rep.size)+' cell'+(rep.size===1?'':'s')+' of “'+colTitle(col)+'”'
+      : 'Filled '+fmt0(rep.size)+' blank cell'+(rep.size===1?'':'s')+' in “'+colTitle(col)+'”';
   }else if(act==='trim'){
     state.rows=state.rows.map(r=>r.map(v=>String(v??'').replace(/\u00A0/g,' ').trim()));
     msg='Spaces trimmed';
