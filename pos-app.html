@@ -399,7 +399,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.41</p>
+        <p class="muted" id="appVersion">Version 1.42</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -1856,15 +1856,19 @@ main{padding:12px 14px 96px}
   }
 
   // Shares the same JSON through the Android share sheet, so a copy can leave the phone.
+  // In the app, the phone shows the result itself, so the page keeps no state
+  // that a late or missing answer could spoil.
   function shareBackup() {
-    var ok = false;
-    try {
-      ok = !!window.AndroidFile.shareBackup("tindahan-backup-" + todayStr() + ".json",
-        "application/json", backupText());
-    } catch (e) {
-      ok = false;
+    if (window.AndroidFile && typeof window.AndroidFile.shareBackup === "function") {
+      try {
+        window.AndroidFile.shareBackup("tindahan-backup-" + todayStr() + ".json",
+          "application/json", backupText());
+      } catch (e) {
+        exportBackup();
+      }
+      return;
     }
-    toast(ok ? "Choose an app to send the backup" : "Cannot share on this device");
+    toast("Cannot share on this device");
   }
 
   // Once a day, while the app is used, put a copy in Downloads.

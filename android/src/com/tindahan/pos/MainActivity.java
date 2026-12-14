@@ -184,28 +184,40 @@ public class MainActivity extends Activity {
         }
 
         // Sends the backup file through the Android share sheet.
+        // Returns at once, so a tap never waits. This method also says what
+        // happened, so the page needs no answer that could come too late.
         @JavascriptInterface
-        public boolean shareBackup(String name, String mime, String text) {
-            final File file = shareFile(name, text);
-            if (file == null) return false;
-            final Uri uri = ShareFiles.uriFor(getPackageName() + ".share", file);
+        public void shareBackup(String name, String mime, String text) {
+            if (text == null || text.length() == 0) return;
+            final String body = text;
+            final String fileName = name == null || name.length() == 0
+                    ? "tindahan-backup-" + System.currentTimeMillis() + ".json" : name;
+            final String type = mime == null || mime.length() == 0 ? "application/json" : mime;
             final Intent send = new Intent(Intent.ACTION_SEND);
-            send.setType(mime == null || mime.length() == 0 ? "application/json" : mime);
-            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.setType(type);
             send.putExtra(Intent.EXTRA_SUBJECT, "Tindahan POS backup");
-            send.setClipData(ClipData.newRawUri(file.getName(), uri));
-            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            File file = shareFile(fileName, body);
+            if (file != null) {
+                Uri uri = ShareFiles.uriFor(getPackageName() + ".share", file);
+                send.putExtra(Intent.EXTRA_STREAM, uri);
+                send.setClipData(ClipData.newRawUri(file.getName(), uri));
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
+            // The toast shows over the sheet, where a message inside the page
+            // would be hidden.
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
                     try {
                         startActivity(Intent.createChooser(send, "Share backup"));
+                        say("Choose an app to send the backup");
                     } catch (Exception e) {
-                        // The page says it cannot share.
+                        boolean saved = save(fileName, type, body, false);
+                        say(saved ? "No share app \u2014 saved a backup file in Downloads"
+                                  : "Cannot share on this device");
                     }
                 }
             });
-            return true;
         }
 
         // Sends plain text, such as an utang statement, through the share sheet.
