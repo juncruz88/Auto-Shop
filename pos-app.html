@@ -406,7 +406,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.49</p>
+        <p class="muted" id="appVersion">Version 1.50</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -1664,8 +1664,7 @@ main{padding:12px 14px 96px}
     var p = findProduct(id);
     if (!p) return;
     openSheet("Receive stock",
-      '<p class="muted" style="margin:-4px 2px 10px">' + esc(p.name) + " \u00B7 " +
-        count(p.stock, "item") + " in stock now.</p>" +
+      '<p class="muted" style="margin:-4px 2px 10px">' + esc(p.name) + "</p>" +
       '<label class="field"><span>Qty received</span>' +
         '<input id="recQty" type="number" inputmode="numeric" min="1" step="1" placeholder="0" aria-label="Qty received">' +
       "</label>" +
@@ -1683,7 +1682,8 @@ main{padding:12px 14px 96px}
 
     function readQty() { return Math.max(0, Math.floor(Number(qtyIn.value) || 0)); }
 
-    // Keeps the old cost when the box is empty, and when nothing is on the shelf yet.
+    // An empty cost box keeps the old cost. With no stock on the shelf or no cost
+    // yet, the typed cost becomes the cost.
     function nextCost(qty, cost) {
       if (!cost) return p.cost;
       if (!p.stock || !p.cost) return cost;
@@ -1702,6 +1702,11 @@ main{padding:12px 14px 96px}
 
     qtyIn.addEventListener("input", paint);
     costIn.addEventListener("input", paint);
+    [qtyIn, costIn].forEach(function (box) {
+      box.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" && !save.disabled) { e.preventDefault(); save.click(); }
+      });
+    });
     save.addEventListener("click", function () {
       var qty = readQty();
       if (!qty) return;
