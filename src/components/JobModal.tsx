@@ -161,9 +161,8 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
     paymentTotals?.status === 'paid' && stagedTotals && stagedTotals.balance > 0,
   );
 
-  async function messageCustomer() {
-    if (!savedJob) return;
-    const data = invoiceData(savedJob, state);
+  async function messageCustomer(target: Job) {
+    const data = invoiceData(target, state);
     const title = `Work order #${data.number} — ${data.shopName}`;
     const note = await shareText(title, customerText(data, money));
     setShareNotice(note);
@@ -353,7 +352,7 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
           <div className="invoice-open-row">
             <span className="muted">Send the customer a copy, or a short message.</span>
             <div className="invoice-open-actions">
-              <Button variant="secondary" size="sm" onClick={() => void messageCustomer()}>
+              <Button variant="secondary" size="sm" onClick={() => void messageCustomer(savedJob)}>
                 Message customer
               </Button>
               <Button variant="secondary" size="sm" onClick={() => setInvoicing(true)}>

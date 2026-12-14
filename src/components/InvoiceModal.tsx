@@ -174,7 +174,7 @@ export default function InvoiceModal({ job, onClose }: { job: Job; onClose: () =
       text,
       'This phone cannot share. Use Print / Save as PDF instead.',
     );
-    if (note) setNotice(note);
+    setNotice(note);
   }
 
   return (

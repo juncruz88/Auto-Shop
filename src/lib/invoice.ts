@@ -190,12 +190,14 @@ export function invoiceText(data: InvoiceData, money: (value: number) => string)
 /** A short message for the customer: the work order, the vehicle and what is due. */
 export function customerText(data: InvoiceData, money: (value: number) => string): string {
   const vehicle = data.plate ? `${data.vehicle} (${data.plate})` : data.vehicle;
+  // A work order paid past its total shows nothing due, never a minus amount.
+  const due = Math.max(0, data.balance);
   return [
     data.shopName,
     `Hi ${data.customerName},`,
     `Work order #${data.number}: ${vehicle}`,
     `Status: ${data.status}`,
-    `Amount due: ${money(Math.max(0, data.balance))}`,
+    `Amount due: ${money(due)}`,
     'Thank you.',
   ].join('\n');
 }
