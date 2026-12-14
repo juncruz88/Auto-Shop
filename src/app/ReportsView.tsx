@@ -1,11 +1,14 @@
-import { ChevronLeft, ChevronRight, Clock, ReceiptText, RotateCcw, TrendingUp } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { ChevronLeft, ChevronRight, Clock, ReceiptText, RotateCcw, TrendingUp, Wallet } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { BarChart } from '../components/BarChart'
 import { Button } from '../components/Button'
+import { Field, TextInput } from '../components/Field'
 import { IconButton } from '../components/IconButton'
 import { SegmentedControl } from '../components/SegmentedControl'
+import { parseMoney } from '../lib/csv'
 import {
+  cashExpected,
   currentBucketIndex,
   isCurrentPeriod,
   buckets,
@@ -14,10 +17,12 @@ import {
   percentChange,
   periodFor,
   previousPeriod,
+  round2,
   shiftPeriod,
   summarize,
   timeLabel,
   type Mode,
+  type Period,
 } from '../lib/format'
 import { useStore } from '../lib/store'
 import type { Notify } from '../lib/toast'
@@ -135,6 +140,8 @@ export function ReportsView({ notify }: { notify: Notify }) {
               </p>
             )}
           </section>
+
+          {mode === 'day' && <CashCount period={period} />}
 
           {mode === 'day' && (
             <section className="card overflow-hidden">
@@ -274,6 +281,82 @@ function Kpi({
         <p className={`mt-0.5 text-[11px] leading-tight break-words ${strong ? 'text-white/60' : 'text-muted'}`}>{hint ?? 'no earlier data'}</p>
       )}
     </div>
+  )
+}
+
+/** Day close: what the drawer should hold, the money the cashier counts, and the gap. */
+function CashCount({ period }: { period: Period }) {
+  const { state, money } = useStore()
+  const [counted, setCounted] = useState('')
+
+  // Another day starts a fresh count.
+  useEffect(() => setCounted(''), [period.key])
+
+  const cash = useMemo(
+    () => cashExpected(state.sales, state.payments ?? [], period),
+    [state.sales, state.payments, period],
+  )
+
+  const typed = counted.trim() === '' ? NaN : parseMoney(counted)
+  const hasCount = Number.isFinite(typed)
+  const gap = hasCount ? round2(Math.max(0, typed) - cash.expected) : null
+  const gapText = gap === null ? '—' : money(Math.abs(gap))
+  const tone =
+    gap === null
+      ? 'bg-shell-2 text-ink-2'
+      : gap === 0
+        ? 'bg-accent-tint text-accent'
+        : gap > 0
+          ? 'bg-amber-tint text-amber-ink'
+          : 'bg-danger-tint text-danger'
+  const label = gap === null ? 'Money counted' : gap === 0 ? 'No gap' : gap > 0 ? 'Over by' : 'Short by'
+
+  return (
+    <section className="card p-4">
+      <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink-2">
+          <Wallet size={15} /> Cash count
+        </h2>
+        <span className="text-[11.5px] text-muted">close of {period.short}</span>
+      </header>
+
+      <dl className="mt-2 space-y-1.5 text-[12.5px]">
+        <Row label="Cash sales" value={money(cash.sales)} />
+        <Row label="Paid on utang" value={money(cash.payments)} />
+      </dl>
+      <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-line pt-2">
+        <span className="text-[12.5px] font-semibold text-ink-2">Cash expected</span>
+        {/* A long figure steps down instead of running past the card edge. */}
+        <span className={`min-w-0 font-semibold break-all tabular-nums ${figureFit(money(cash.expected), 'kpi')}`}>
+          {money(cash.expected)}
+        </span>
+      </div>
+
+      <Field label="Cash counted" htmlFor="cash-counted" hint="money in the drawer" className="mt-3">
+        <TextInput
+          id="cash-counted"
+          value={counted}
+          onChange={(event) => setCounted(event.target.value)}
+          placeholder={money(cash.expected)}
+          inputMode="decimal"
+          autoComplete="off"
+          className="text-[18px] font-semibold tabular-nums"
+        />
+      </Field>
+
+      <div className={`mt-3 rounded-[12px] px-3 py-2.5 ${tone}`}>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+          <span className="text-[12.5px] font-medium">{label}</span>
+          <span className={`min-w-0 font-semibold break-all tabular-nums ${figureFit(gapText, 'kpi')}`}>{gapText}</span>
+        </div>
+      </div>
+
+      <p className="mt-2 text-[11px] leading-snug text-muted">
+        {cash.utang > 0
+          ? `Utang of ${money(cash.utang)} on this day took no cash.`
+          : 'Cash sales, plus the money paid on utang, make the expected amount.'}
+      </p>
+    </section>
   )
 }
 

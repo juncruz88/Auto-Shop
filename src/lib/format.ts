@@ -1,4 +1,4 @@
-import type { Sale } from './types'
+import type { Payment, Sale } from './types'
 
 /** Hard ceiling for the catalogue, mirrored in the store and the inventory UI. */
 export const MAX_ITEMS = 2000
@@ -288,6 +288,40 @@ export function summarize(sales: Sale[], period: Period, topLimit = 8): Summary 
     top: [...byItem.values()].sort((a, b) => b.revenue - a.revenue).slice(0, topLimit).map((t) => ({ ...t, revenue: round2(t.revenue) })),
     series: series.map(round2),
     sales: inRange,
+  }
+}
+
+/** What the drawer should hold for a period, and where the rest of the money went. */
+export type CashExpected = {
+  /** Money from cash sales in the period, change already given back. */
+  sales: number
+  /** Money handed over against utang in the period. */
+  payments: number
+  /** Utang written in the period: goods went out, no cash came in. */
+  utang: number
+  /** What should sit in the drawer now. */
+  expected: number
+}
+
+/** Cash sales and money paid on utang make the cash a day should show. */
+export function cashExpected(sales: Sale[], payments: Payment[], period: Period): CashExpected {
+  let cashSales = 0
+  let utang = 0
+  for (const sale of sales) {
+    if (sale.at < period.start || sale.at >= period.end) continue
+    if (sale.customer) utang += sale.total
+    else cashSales += sale.total
+  }
+  let paid = 0
+  for (const payment of payments) {
+    if (payment.at < period.start || payment.at >= period.end) continue
+    paid += payment.amount
+  }
+  return {
+    sales: round2(cashSales),
+    payments: round2(paid),
+    utang: round2(utang),
+    expected: round2(cashSales + paid),
   }
 }
 
