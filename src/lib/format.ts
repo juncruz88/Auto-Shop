@@ -84,6 +84,9 @@ const FIGURE_FIT = {
 /** Longest figure that still fits half a KPI card. */
 const KPI_HALF = FIGURE_FIT.kpi[0][0]
 
+/** Longest figure that still fits the phone charge bar beside the button. */
+const BAR_BESIDE = FIGURE_FIT.bar[0][0]
+
 export function figureFit(text: string, kind: 'kpi' | 'total' | 'hero' | 'bar' = 'kpi') {
   const len = text.trim().length
   const step = FIGURE_FIT[kind].find(([max]) => len <= max) ?? FIGURE_FIT[kind][0]
@@ -92,6 +95,9 @@ export function figureFit(text: string, kind: 'kpi' | 'total' | 'hero' | 'bar' =
 
 /** True when a KPI figure needs the whole row, not half of it. */
 export const figureWide = (text: string) => text.trim().length > KPI_HALF
+
+/** True when the charge-bar figure needs the whole bar, not the space beside the button. */
+export const barWide = (text: string) => text.trim().length > BAR_BESIDE
 
 /* ---------------------------------------------------------------- periods */
 

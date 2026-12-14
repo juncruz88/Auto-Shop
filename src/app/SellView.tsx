@@ -4,7 +4,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Button } from '../components/Button'
 import { IconButton } from '../components/IconButton'
 import { SearchField } from '../components/SearchField'
-import { cleanCode, figureFit, periodFor, summarize } from '../lib/format'
+import { barWide, cleanCode, figureFit, periodFor, summarize } from '../lib/format'
 import { useStore } from '../lib/store'
 import type { Notify } from '../lib/toast'
 import type { CartLine, Item } from '../lib/types'
@@ -89,7 +89,7 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
       />
 
       <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_300px] md:items-start">
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <section className="relative overflow-hidden rounded-[18px] bg-rail p-5 text-white">
             <div className="pointer-events-none absolute -top-16 -right-10 size-48 rounded-full bg-lime/10 blur-2xl" />
             <div className="relative flex flex-wrap items-center justify-between gap-4">
@@ -214,7 +214,7 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
             ) : (
               <ul className="divide-y divide-line">
                 {lines.map(({ line, item }) => (
-                  <li key={item.id} className="flex items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4">
+                  <li key={item.id} className="flex flex-wrap items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[14px] font-medium">{item.name}</p>
                       <p className="truncate text-[11.5px] text-muted tabular-nums">
@@ -230,7 +230,12 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
                         <Plus size={14} />
                       </IconButton>
                     </div>
-                    <span className="w-[62px] shrink-0 text-right text-[13.5px] font-semibold tabular-nums sm:w-[74px] sm:text-[14px]">
+                    {/* A long figure drops to its own full-width line, so no digit is cut and the buttons stay clear. */}
+                    <span
+                      className={`shrink-0 whitespace-nowrap text-right text-[13.5px] font-semibold tabular-nums sm:text-[14px] ${
+                        money(item.price * line.qty).trim().length > 9 ? 'w-full sm:w-auto' : 'min-w-[62px] sm:min-w-[74px]'
+                      }`}
+                    >
                       {money(item.price * line.qty)}
                     </span>
                   </li>
@@ -264,8 +269,8 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
 
       {lines.length > 0 && (
         <div className="sticky bottom-0 z-20 -mx-4 mt-3 border-t border-line bg-shell/95 px-4 py-3 backdrop-blur md:hidden">
-          <div className="flex items-center gap-3">
-            <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className={`min-w-0 flex-1 ${barWide(money(total)) ? 'basis-full' : ''}`}>
               <p className="text-[11px] text-muted">
                 {units} {units === 1 ? 'item' : 'items'}
               </p>
