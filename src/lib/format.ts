@@ -54,9 +54,9 @@ export const round2 = (n: number) => Math.round(n * 100) / 100
 
 /**
  * Font-size classes that keep one money figure whole on a narrow phone.
- * Two steps per kind: a short figure gets the big size, a long one the small
- * size. Each max is where the measured text still fits the box at 320 px.
- * The class names stay literal so the stylesheet keeps them.
+ * A short figure gets the big size, a longer one a smaller size. Each max is
+ * where the measured text still fits the box at 320 px. The class names stay
+ * literal so the stylesheet keeps them.
  */
 const FIGURE_FIT = {
   /** Card on a phone: half a row is 108 px, the whole row is 249 px. */
@@ -95,9 +95,6 @@ export function figureFit(text: string, kind: 'kpi' | 'total' | 'hero' | 'rail' 
   const step = FIGURE_FIT[kind].find(([max]) => len <= max) ?? FIGURE_FIT[kind][0]
   return step[1]
 }
-
-/** Size for the rail "Today" figure, so a long amount stays one line in the tile. */
-export const railFit = (text: string) => figureFit(text, 'rail')
 
 /** True when a KPI figure needs the whole row, not half of it. */
 export const figureWide = (text: string) => text.trim().length > KPI_HALF

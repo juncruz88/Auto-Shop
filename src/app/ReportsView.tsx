@@ -99,7 +99,6 @@ export function ReportsView({ notify }: { notify: Notify }) {
         </div>
       </div>
 
-      {/* Four across only when a card is wide enough for a long figure. */}
       <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
         <Kpi label="Revenue" value={money(summary.revenue)} delta={delta} compared={COMPARED_WITH[mode]} strong />
         <Kpi label="Sales" value={String(summary.count)} hint={`avg ${money(summary.avg)}`} />
