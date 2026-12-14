@@ -55,6 +55,16 @@ describe('jobProfit', () => {
     expect(profit.costMissing).toBe(0);
   });
 
+  it('takes the senior or PWD discount off the billed amount', () => {
+    const profit = jobProfit({
+      items: [line({ unitPrice: 1000, cost: 250 })],
+      discountRate: 0.2,
+    });
+    expect(profit.billed).toBe(800);
+    expect(profit.cost).toBe(250);
+    expect(profit.profit).toBe(550);
+  });
+
   it('leaves tax out of the billed amount', () => {
     const withTax = job({ taxRate: 0.12, items: [line({ unitPrice: 1000, cost: 250 })] });
     expect(jobProfit(withTax).billed).toBe(1000);

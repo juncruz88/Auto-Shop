@@ -1,5 +1,11 @@
 import type { AppState, Job } from '../types';
-import { JOB_STATUS, jobTotals, vehicleName } from './format';
+import {
+  JOB_STATUS,
+  appliedDiscountRate,
+  discountName,
+  jobTotals,
+  vehicleName,
+} from './format';
 import { PAYMENT_METHOD_LABEL, jobPaymentTotals, paymentsForJob } from './payments';
 
 /** The shop records an invoice reads. The rest of the state is not needed. */
@@ -44,6 +50,9 @@ export interface InvoiceData {
   labor: number;
   parts: number;
   subtotal: number;
+  discount: number;
+  discountRate: number;
+  discountLabel: string;
   tax: number;
   taxRate: number;
   taxExempt: boolean;
@@ -97,6 +106,9 @@ export function invoiceData(job: Job, shop: InvoiceShop): InvoiceData {
     labor: totals.labor,
     parts: totals.parts,
     subtotal: totals.subtotal,
+    discount: totals.discount,
+    discountRate: appliedDiscountRate(job),
+    discountLabel: discountName(job.discountKind),
     tax: totals.tax,
     taxRate: job.taxExempt ? 0 : job.taxRate ?? shop.taxRate,
     taxExempt: job.taxExempt === true,
@@ -148,6 +160,11 @@ export function invoiceText(data: InvoiceData, money: (value: number) => string)
   if (data.labor > 0) out.push(`Labor: ${money(data.labor)}`);
   if (data.parts > 0) out.push(`Parts: ${money(data.parts)}`);
   out.push(`Subtotal: ${money(data.subtotal)}`);
+  if (data.discount > 0) {
+    out.push(
+      `${data.discountLabel} (${Number((data.discountRate * 100).toFixed(2))}%): -${money(data.discount)}`,
+    );
+  }
   out.push(
     data.taxExempt
       ? 'Tax: exempt'
@@ -198,6 +215,11 @@ export function invoiceHtml(data: InvoiceData, money: (value: number) => string)
   if (data.labor > 0) totals.push(`<div><span>Labor</span><span>${esc(money(data.labor))}</span></div>`);
   if (data.parts > 0) totals.push(`<div><span>Parts</span><span>${esc(money(data.parts))}</span></div>`);
   totals.push(`<div><span>Subtotal</span><span>${esc(money(data.subtotal))}</span></div>`);
+  if (data.discount > 0) {
+    totals.push(
+      `<div class="discount"><span>${esc(data.discountLabel)} (${Number((data.discountRate * 100).toFixed(2))}%)</span><span>-${esc(money(data.discount))}</span></div>`,
+    );
+  }
   totals.push(
     data.taxExempt
       ? '<div><span>Tax</span><span>Exempt</span></div>'
@@ -240,7 +262,7 @@ export function invoiceHtml(data: InvoiceData, money: (value: number) => string)
   .totals div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-variant-numeric: tabular-nums; }
   .totals .grand { border-top: 1px solid #16202c; margin-top: 4px; padding-top: 6px; font-weight: 700; font-size: 15px; }
   .totals .due { font-weight: 700; color: #b42318; }
-  .totals .credit { color: #067647; }
+  .totals .credit, .totals .discount { color: #067647; }
   .payments { margin-top: 18px; }
   .payments h2 { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.07em; color: #7a8794; margin: 0 0 4px; }
   .thanks { margin-top: 18px; color: #4a5a6b; }

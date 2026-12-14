@@ -397,3 +397,35 @@ describe('JobModal tax rate', () => {
     confirm.mockRestore();
   });
 });
+
+describe('JobModal discount', () => {
+  it('saves the senior discount chosen in the Discount row', () => {
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+
+    fireEvent.change(screen.getByLabelText('Discount type'), { target: { value: 'senior' } });
+    const rate = screen.getByLabelText(/work order discount/i) as HTMLInputElement;
+    expect(rate.value).toBe('20');
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'job/save',
+      job: expect.objectContaining({ id: 'job-1', discountKind: 'senior', discountRate: 0.2 }),
+    });
+  });
+
+  it('clears the discount when No discount is chosen', () => {
+    const discounted = {
+      ...mocks.job,
+      discountKind: 'pwd',
+      discountRate: 0.2,
+    } as unknown as Job;
+    render(<JobModal job={discounted} onClose={mocks.onClose} />);
+
+    fireEvent.change(screen.getByLabelText('Discount type'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    const saved = mocks.dispatch.mock.calls[0][0] as { job: Job };
+    expect(saved.job.discountKind).toBeUndefined();
+    expect(saved.job.discountRate).toBeUndefined();
+  });
+});

@@ -5,6 +5,7 @@ import {
   JOB_STATUS,
   JOB_STATUS_ORDER,
   addDays,
+  discountName,
   jobTotals,
   plural,
   prettyDate,
@@ -61,6 +62,9 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
     );
   });
   const [taxInput, setTaxInput] = useState(() => rateText(job?.taxRate ?? state.taxRate));
+  // A saved work order shows the discount it was written with, even when that
+  // is zero. A new one starts at 20%, ready for the kind the shop picks.
+  const [discountInput, setDiscountInput] = useState(() => rateText(job ? job.discountRate ?? 0 : 0.2));
   // Text typed into a line's quantity, price or cost, kept while the field is
   // edited so a half-typed number does not jump back to the saved one.
   const [lineText, setLineText] = useState<
@@ -85,9 +89,32 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
   const jobTaxRate = taxValid
     ? Math.round(typedTax * 100) / 10000
     : form.taxRate ?? state.taxRate;
-  const totals = jobTotals({ ...form, taxRate: jobTaxRate }, state.taxRate);
+  const typedDiscount = Number(discountInput);
+  const discountValid =
+    discountInput.trim() !== '' &&
+    Number.isFinite(typedDiscount) &&
+    typedDiscount >= 0 &&
+    typedDiscount <= 100;
+  // A discount belongs to this work order only while a kind is chosen, so
+  // clearing the kind clears the money off the bill too.
+  const jobDiscountRate = form.discountKind
+    ? discountValid
+      ? Math.round(typedDiscount * 100) / 10000
+      : (form.discountRate ?? 0)
+    : 0;
+  const totals = jobTotals(
+    { ...form, taxRate: jobTaxRate, discountRate: jobDiscountRate },
+    state.taxRate,
+  );
   // What the shop keeps on this work order, from the lines as they stand now.
-  const earned = jobProfit(form);
+  const earned = jobProfit({ ...form, discountRate: jobDiscountRate });
+  const discountHint = !form.discountKind
+    ? 'Choose Senior citizen or PWD to take a discount off labor and parts.'
+    : !discountValid
+      ? 'Enter a discount between 0 and 100.'
+      : jobDiscountRate === 0
+        ? 'Type a percent above 0 to take money off labor and parts.'
+        : `${discountName(form.discountKind)} of ${taxPercent(jobDiscountRate)} takes ${money(totals.discount)} off labor and parts. Tax is added after the discount. For a VAT-exempt sale, tick Tax exempt too.`;
   // Offer the shop rate whenever this work order is not already quoted at it.
   const offerShopRate = !taxValid || jobTaxRate !== state.taxRate;
   // Payments always attach to the saved work order, not to unsaved edits above.
@@ -107,6 +134,8 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
         taxExempt: form.taxExempt === true,
         taxRate: jobTaxRate,
         items: form.items,
+        discountKind: form.discountKind,
+        discountRate: jobDiscountRate,
       }
     : null;
   const stagedTotals = stagedJob
@@ -273,6 +302,11 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
             <span>
               Tax <strong>{form.taxExempt ? 'Exempt' : money(totals.tax)}</strong>
             </span>
+            {totals.discount > 0 ? (
+              <span>
+                Discount <strong>-{money(totals.discount)}</strong>
+              </span>
+            ) : null}
             <span className="grand">
               Total <strong>{money(totals.total)}</strong>
             </span>
@@ -282,7 +316,7 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
               Cancel
             </Button>
             <Button
-              disabled={!valid || !taxValid || unfundedCredit > 0}
+              disabled={!valid || !taxValid || !discountValid || unfundedCredit > 0}
               onClick={() => {
                 if (leavesOwing && stagedTotals) {
                   const confirmed = window.confirm(
@@ -290,7 +324,10 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
                   );
                   if (!confirmed) return;
                 }
-                dispatch({ type: 'job/save', job: { ...form, taxRate: jobTaxRate } });
+                const discount = form.discountKind
+                  ? { discountKind: form.discountKind, discountRate: jobDiscountRate }
+                  : { discountKind: undefined, discountRate: undefined };
+                dispatch({ type: 'job/save', job: { ...form, taxRate: jobTaxRate, ...discount } });
                 onClose();
               }}
             >
@@ -428,6 +465,45 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
               {requoteNote}
             </span>
           ) : null}
+        </div>
+        <div className="field">
+          <span className="field-label">Discount</span>
+          <div className="tax-row">
+            <select
+              className="discount-type"
+              aria-label="Discount type"
+              value={form.discountKind ?? ''}
+              onChange={(event) => {
+                const kind = event.target.value as Job['discountKind'] | '';
+                setDiscountInput('20');
+                patch(
+                  kind
+                    ? { discountKind: kind, discountRate: 0.2 }
+                    : { discountKind: undefined, discountRate: undefined },
+                );
+              }}
+            >
+              <option value="">No discount</option>
+              <option value="senior">Senior citizen</option>
+              <option value="pwd">PWD</option>
+            </select>
+            {form.discountKind ? (
+              <span className="tax-rate">
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.01"
+                  inputMode="decimal"
+                  aria-label="Work order discount (%)"
+                  value={discountInput}
+                  onChange={(event) => setDiscountInput(event.target.value)}
+                />
+                <span>%</span>
+              </span>
+            ) : null}
+          </div>
+          <span className="field-hint">{discountHint}</span>
         </div>
         <Field label="Notes" className="span-2">
           <textarea

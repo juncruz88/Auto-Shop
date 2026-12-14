@@ -62,6 +62,34 @@ describe('invoiceData', () => {
     expect(data.lines[1].amount).toBe(500);
   });
 
+  it('takes the discount off before tax and shows it to the customer', () => {
+    const discounted: Job = { ...job, discountKind: 'senior', discountRate: 0.2 };
+    const data = invoiceData(discounted, shop());
+    expect(data.subtotal).toBe(1000);
+    expect(data.discount).toBe(200);
+    expect(data.tax).toBe(96);
+    expect(data.total).toBe(896);
+    const text = invoiceText(data, money);
+    expect(text).toContain('Senior citizen discount (20%)');
+    expect(text).toContain(`-${money(200)}`);
+    expect(invoiceHtml(data, money)).toContain('Senior citizen discount');
+  });
+
+  it('charges no tax and nothing at all at a 100% discount', () => {
+    const free: Job = { ...job, discountKind: 'pwd', discountRate: 1 };
+    const data = invoiceData(free, shop());
+    expect(data.discount).toBe(1000);
+    expect(data.tax).toBe(0);
+    expect(data.total).toBe(0);
+  });
+
+  it('keeps a tax-exempt sale at the discounted amount', () => {
+    const exempt: Job = { ...job, taxExempt: true, discountKind: 'senior', discountRate: 0.2 };
+    const data = invoiceData(exempt, shop());
+    expect(data.tax).toBe(0);
+    expect(data.total).toBe(800);
+  });
+
   it('calls a fully paid work order a receipt', () => {
     const data = invoiceData(job, shop([payment(1120)]));
     expect(data.title).toBe('Receipt');

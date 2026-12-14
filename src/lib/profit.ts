@@ -1,4 +1,5 @@
 import type { ID, Job, LineItem, Payment } from '../types';
+import { appliedDiscountRate } from './format';
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
@@ -23,8 +24,11 @@ export interface JobProfit {
   costMissing: number;
 }
 
-/** What one work order earned: the billed amount without tax, less its costs. */
-export function jobProfit(job: Pick<Job, 'items'>): JobProfit {
+/**
+ * What one work order earned: the billed amount without tax, less the discount
+ * a customer was given and the cost of the lines.
+ */
+export function jobProfit(job: Pick<Job, 'items' | 'discountRate'>): JobProfit {
   let billed = 0;
   let cost = 0;
   let costMissing = 0;
@@ -34,7 +38,9 @@ export function jobProfit(job: Pick<Job, 'items'>): JobProfit {
     if (lineTotal === undefined) costMissing += 1;
     else cost += lineTotal;
   });
-  billed = round2(billed);
+  // Rounded the same way as the work order totals, so the two cannot differ.
+  const discount = round2(billed * appliedDiscountRate(job));
+  billed = round2(billed - discount);
   cost = round2(cost);
   return { billed, cost, profit: round2(billed - cost), costMissing };
 }

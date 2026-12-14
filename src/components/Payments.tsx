@@ -12,6 +12,7 @@ import {
   paymentDeleteShortfall,
 } from '../lib/payments';
 import { isDayClosed } from '../lib/cashUp';
+import { customerDebts } from '../lib/aging';
 import { periodProfit } from '../lib/profit';
 import { Badge, Button, Empty, PageHeader, Stat } from './ui';
 import { UndoBar, useUndo } from './UndoBar';
@@ -134,6 +135,14 @@ export default function Payments() {
     0,
   );
   const owing = balances.filter((entry) => entry.totals.balance > 0).length;
+  const debts = customerDebts(
+    state.jobs,
+    state.customers,
+    state.payments,
+    state.taxRate,
+    state.creditMoves,
+  );
+  const owedTotal = debts.reduce((sum, debt) => sum + debt.due, 0);
   const average = summary.count > 0 ? summary.receiptTotal / summary.count : 0;
 
   return (
@@ -190,6 +199,49 @@ export default function Payments() {
           hint={plural(monthTotals.receiptCount, 'receipt')}
         />
       </div>
+
+      <section className="card">
+        <div className="card-head head-stack">
+          <h2>Who owes money</h2>
+          <span className="muted">
+            {debts.length > 0 ? `${money(owedTotal)} due in total` : 'No money due'} · oldest
+            first
+          </span>
+        </div>
+        {debts.length === 0 ? (
+          <Empty
+            title="No money owed"
+            text="Every work order that is not an estimate is paid in full."
+          />
+        ) : (
+          <>
+            <ul className="rows wrap-lines">
+              {debts.map((debt) => (
+                <li key={debt.customerId} className="row">
+                  <div className="row-main">
+                    <span className="row-title">{debt.name}</span>
+                    <span className="row-sub">
+                      {plural(debt.jobCount, 'work order')} · since {prettyDate(debt.oldest)}
+                    </span>
+                  </div>
+                  <span className="row-side">
+                    <Badge tone={debt.days >= 30 ? 'red' : 'amber'}>
+                      {debt.days === 0
+                        ? 'Today'
+                        : `${debt.days} ${debt.days === 1 ? 'day' : 'days'}`}
+                    </Badge>
+                    <span className="amount">{money(debt.due)}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="muted profit-note">
+              Each age counts from the day the work order was finished, or from the day it opened
+              when it is still open. A part payment does not reset it.
+            </p>
+          </>
+        )}
+      </section>
 
       <div className="grid-2">
         <section className="card">
@@ -310,7 +362,8 @@ export default function Payments() {
               ))}
             </div>
             <p className="muted profit-note">
-              Profit is what you billed without tax, minus the cost on each line.{' '}
+              Profit is what you billed without tax and after any senior or PWD discount, minus
+              the cost on each line.{' '}
               {allProfit.costMissing > 0
                 ? `Add a cost to ${plural(allProfit.costMissing, 'line')} to make this figure exact.`
                 : 'Every line on a completed work order has a cost.'}

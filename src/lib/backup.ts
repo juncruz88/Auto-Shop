@@ -229,6 +229,22 @@ function linesFrom(input: unknown, itemIds: Set<string>): LineItem[] {
   return lines;
 }
 
+/**
+ * A discount needs a kind and a rate. A backup with only one of them is half a
+ * discount, so both are dropped and the work order reads as it did on paper.
+ */
+function discountFrom(
+  entry: Record<string, unknown>,
+): Pick<Job, 'discountKind' | 'discountRate'> | Record<string, never> {
+  const kind = entry.discountKind === 'senior' || entry.discountKind === 'pwd' ? entry.discountKind : undefined;
+  const rate =
+    typeof entry.discountRate === 'number'
+      ? clampNumber(entry.discountRate, 0, 0, 1)
+      : undefined;
+  if (!kind || rate === undefined) return {};
+  return { discountKind: kind, discountRate: rate };
+}
+
 function jobsFrom(
   input: unknown[],
   customerIds: Set<string>,
@@ -273,6 +289,7 @@ function jobsFrom(
       ...(entry.taxExempt === true ? { taxExempt: true } : {}),
       // Jobs restored from a backup keep the rate they were written with.
       taxRate: clampNumber(entry.taxRate, taxRate, 0, 0.5),
+      ...discountFrom(entry),
     });
   }
 

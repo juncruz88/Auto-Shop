@@ -95,6 +95,14 @@ function Paper({ data, money }: { data: InvoiceData; money: (value: number) => s
           <span>Subtotal</span>
           <b>{money(data.subtotal)}</b>
         </div>
+        {data.discount > 0 ? (
+          <div className="invoice-total-row invoice-credit">
+            <span>
+              {data.discountLabel} ({taxPercent(data.discountRate)})
+            </span>
+            <b>-{money(data.discount)}</b>
+          </div>
+        ) : null}
         <div className="invoice-total-row">
           <span>{data.taxExempt ? 'Tax' : `Tax (${taxPercent(data.taxRate)})`}</span>
           <b>{data.taxExempt ? 'Exempt' : money(data.tax)}</b>

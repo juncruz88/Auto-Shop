@@ -59,8 +59,23 @@ export function appliedTaxRate(
   return job.taxExempt ? 0 : job.taxRate ?? shopRate;
 }
 
+/** The discount on a work order as a fraction from 0 to 1. */
+export function appliedDiscountRate(job: Pick<Job, 'discountRate'>): number {
+  const value = job.discountRate;
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.min(1, Math.max(0, value))
+    : 0;
+}
+
+/** The words a customer reads for a discount on an invoice. */
+export function discountName(kind?: Job['discountKind']): string {
+  if (kind === 'senior') return 'Senior citizen discount';
+  if (kind === 'pwd') return 'PWD discount';
+  return 'Discount';
+}
+
 export function jobTotals(
-  job: Pick<Job, 'items' | 'taxExempt' | 'taxRate'>,
+  job: Pick<Job, 'items' | 'taxExempt' | 'taxRate' | 'discountRate'>,
   taxRate: number,
 ) {
   const labor = job.items
@@ -70,10 +85,20 @@ export function jobTotals(
     .filter((i) => i.kind === 'part')
     .reduce((sum, i) => sum + i.qty * i.unitPrice, 0);
   const subtotal = labor + parts;
+  // The discount comes off the subtotal, and tax is charged on what is left.
+  const discount = Math.round(subtotal * appliedDiscountRate(job) * 100) / 100;
+  const taxable = Math.round((subtotal - discount) * 100) / 100;
   // The rate frozen on the work order wins; the shop rate is the fallback.
   const rate = appliedTaxRate(job, taxRate);
-  const tax = Math.round(subtotal * rate * 100) / 100;
-  return { labor, parts, subtotal, tax, total: Math.round((subtotal + tax) * 100) / 100 };
+  const tax = Math.round(taxable * rate * 100) / 100;
+  return {
+    labor,
+    parts,
+    subtotal,
+    discount,
+    tax,
+    total: Math.round((taxable + tax) * 100) / 100,
+  };
 }
 
 export const JOB_STATUS: Record<

@@ -102,6 +102,19 @@ with no cost counts as no cost, so the card names how many such lines there are.
 A work order completed before the app saved a completion date counts from the last day it took money,
 or from the day it opened. The card says how many work orders it dated that way.
 
+## Senior and PWD discount
+
+A work order can carry a **Senior citizen** or **PWD** discount. Choose the kind in the **Discount**
+row, then type the percent. It starts at 20%. The discount comes off labor and parts, and tax is
+added after it. The invoice and the receipt show the discount by name and amount. Tick **Tax
+exempt** as well for a VAT-exempt sale. The profit report counts the money after the discount.
+
+## Who owes money
+
+**Collections** lists each customer with money due, the total, and how many days it has been owed.
+The oldest debt comes first. The age counts from the day the work order was finished, or from the
+day it opened when it is still open. A part payment does not reset the age.
+
 ## Automatic backups
 
 On Android, every automatic snapshot is also written to `Downloads/Ridgeline Auto Shop` and the newest 10 are kept. These files are outside the app's private data, so they remain after clearing the app's storage; the Settings page lists them for restore. Android 10 and newer uses MediaStore and needs no storage permission. Android 6–9 asks for the legacy storage permission the first time it saves to shared Downloads and falls back to IndexedDB if permission is denied.

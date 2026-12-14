@@ -87,6 +87,13 @@ export interface Job {
    * rate change applies to new work orders only, never to this one.
    */
   taxRate?: number;
+  /** Who the discount is for, as the customer sees it on the invoice. */
+  discountKind?: 'senior' | 'pwd';
+  /**
+   * Money off labor and parts, as a fraction of the subtotal. Frozen when the
+   * work order is saved, the same way as its tax rate.
+   */
+  discountRate?: number;
 }
 
 /** Money received against a work order. Jobs can be paid in several instalments. */

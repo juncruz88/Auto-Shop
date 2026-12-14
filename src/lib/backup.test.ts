@@ -120,6 +120,21 @@ describe('readBackup', () => {
     expect(readBackup(backup(raw), FALLBACK).state.jobs[0].taxExempt).toBe(true);
   });
 
+  it('keeps a complete discount and drops half of one', () => {
+    const full = fixture();
+    Object.assign(full.jobs[0] as object, { discountKind: 'senior', discountRate: 0.2 });
+    expect(readBackup(backup(full), FALLBACK).state.jobs[0]).toMatchObject({
+      discountKind: 'senior',
+      discountRate: 0.2,
+    });
+
+    const half = fixture();
+    Object.assign(half.jobs[0] as object, { discountKind: 'pwd' });
+    const restored = readBackup(backup(half), FALLBACK).state.jobs[0];
+    expect(restored.discountKind).toBeUndefined();
+    expect(restored.discountRate).toBeUndefined();
+  });
+
   it('rejects JSON from another app', () => {
     expect(() =>
       readBackup(JSON.stringify({ app: 'other-shop', state: fixture() }), FALLBACK),
