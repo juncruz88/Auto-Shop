@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Job, Payment } from '../types';
 import { formatMoney } from './format';
-import { invoiceData, invoiceHtml, invoiceText, type InvoiceShop } from './invoice';
+import { customerText, invoiceData, invoiceHtml, invoiceText, type InvoiceShop } from './invoice';
 
 const money = (value: number) => formatMoney(value, 'PHP');
 
@@ -123,6 +123,22 @@ describe('costs', () => {
     expect(html).not.toContain(money(125.5));
     expect(text.toLowerCase()).not.toContain('cost');
     expect(html.toLowerCase()).not.toContain('cost');
+  });
+});
+
+describe('customerText', () => {
+  it('names the shop, the work order, the vehicle and the amount due', () => {
+    const text = customerText(invoiceData(job, shop()), money);
+    expect(text).toContain('Ridgeline Auto Service');
+    expect(text).toContain('Work order #1042: 2019 Toyota Hilux (ABC 1234)');
+    expect(text).toContain('Amount due: ₱1,120.00');
+  });
+
+  it('shows the balance after a part payment and no minus sign', () => {
+    const text = customerText(invoiceData(job, shop([payment(120)])), money);
+    expect(text).toContain('Amount due: ₱1,000.00');
+    expect(text).toContain('Status: Completed');
+    expect(text).not.toContain('-₱');
   });
 });
 

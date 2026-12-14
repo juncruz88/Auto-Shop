@@ -187,6 +187,19 @@ export function invoiceText(data: InvoiceData, money: (value: number) => string)
   return out.join('\n');
 }
 
+/** A short message for the customer: the work order, the vehicle and what is due. */
+export function customerText(data: InvoiceData, money: (value: number) => string): string {
+  const vehicle = data.plate ? `${data.vehicle} (${data.plate})` : data.vehicle;
+  return [
+    data.shopName,
+    `Hi ${data.customerName},`,
+    `Work order #${data.number}: ${vehicle}`,
+    `Status: ${data.status}`,
+    `Amount due: ${money(Math.max(0, data.balance))}`,
+    'Thank you.',
+  ].join('\n');
+}
+
 /**
  * The same invoice as a stand-alone page. The Android app prints this one, so it
  * carries its own styles and needs no network.

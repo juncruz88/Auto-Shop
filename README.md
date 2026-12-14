@@ -85,6 +85,13 @@ balance. A work order that is paid in full reads as a receipt.
 PDF instead of printing. **Share** sends the amounts as text to Viber, Messages or any app that
 shares. The Android app prints through the system print service, which Android 6 or newer has.
 
+## Message the customer
+
+Open a saved work order and tap **Message customer**. The phone's share sheet sends a short message
+with the shop name, the work order number, the vehicle and the amount due. Send it to Viber,
+Messenger, SMS or any app that shares. When the phone cannot share, the app copies the message and
+says so, ready to paste.
+
 ## Cost and profit
 
 Each catalog item carries an optional **Cost**: what the shop paid for one unit. A work order line

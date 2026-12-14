@@ -4,12 +4,12 @@ import type { Job } from '../types';
 import { useShop } from '../store';
 import { taxPercent } from '../lib/format';
 import { invoiceData, invoiceHtml, invoiceText, type InvoiceData } from '../lib/invoice';
+import { shareText } from '../lib/share';
 import { Button, Modal } from './ui';
 
-/** The print and share methods the Android app adds to the web page. */
+/** The print method the Android app adds to the web page. */
 type AndroidAppBridge = {
   printInvoice?: (html: string) => void;
-  shareText?: (title: string, text: string) => void;
 };
 
 function androidApp(): AndroidAppBridge | undefined {
@@ -168,27 +168,13 @@ export default function InvoiceModal({ job, onClose }: { job: Job; onClose: () =
   }
 
   async function share() {
-    const native = androidApp();
     const title = `${data.title} ${data.number} — ${data.shopName}`;
-    if (native?.shareText) {
-      native.shareText(title, text);
-      return;
-    }
-    if (typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title, text });
-        return;
-      } catch (error) {
-        // A cancelled share is not a failure, so it says nothing and copies nothing.
-        if (error instanceof Error && error.name === 'AbortError') return;
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(text);
-      setNotice('Copied. Paste it into Viber, Messenger or Messages.');
-    } catch {
-      setNotice('This phone cannot share. Use Print / Save as PDF instead.');
-    }
+    const note = await shareText(
+      title,
+      text,
+      'This phone cannot share. Use Print / Save as PDF instead.',
+    );
+    if (note) setNotice(note);
   }
 
   return (

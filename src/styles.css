@@ -1398,6 +1398,13 @@ textarea {
   background: #f8fafc;
 }
 
+/* The two ways out of a saved work order stay together and wrap on a narrow phone. */
+.invoice-open-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 /* The page the customer reads, on screen and on paper. */
 .invoice-paper {
   background: #fff;

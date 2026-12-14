@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import JobModal from './JobModal';
 import { addDays, prettyDate } from '../lib/format';
@@ -105,6 +105,41 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  delete (navigator as { share?: unknown }).share;
+});
+
+describe('JobModal customer message', () => {
+  it('shares the shop name, work order, vehicle and amount due', async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Message customer' }));
+
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    const shared = share.mock.calls[0][0] as { title: string; text: string };
+    expect(shared.text).toContain('Ridgeline Auto Service');
+    expect(shared.text).toContain('Work order #1043: 2020 Toyota Hilux (ABC 123)');
+    expect(shared.text).toContain('Amount due: 108.25');
+  });
+
+  it('copies the message and says so when the phone cannot share', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Message customer' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toContain(
+        'Copied. Paste it into Viber, Messenger or Messages.',
+      ),
+    );
+    expect(writeText).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('JobModal tax rate', () => {

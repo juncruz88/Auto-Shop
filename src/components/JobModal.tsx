@@ -13,6 +13,8 @@ import {
   uid,
 } from '../lib/format';
 import { jobProfit } from '../lib/profit';
+import { customerText, invoiceData } from '../lib/invoice';
+import { shareText } from '../lib/share';
 import {
   PAYMENT_METHOD_LABEL,
   creditMovesForJob,
@@ -73,6 +75,7 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
   const [scanning, setScanning] = useState(false);
   const [paying, setPaying] = useState(false);
   const [invoicing, setInvoicing] = useState(false);
+  const [shareNotice, setShareNotice] = useState('');
   const [custom, setCustom] = useState({
     kind: 'labor' as 'labor' | 'part',
     description: '',
@@ -157,6 +160,14 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
   const leavesOwing = Boolean(
     paymentTotals?.status === 'paid' && stagedTotals && stagedTotals.balance > 0,
   );
+
+  async function messageCustomer() {
+    if (!savedJob) return;
+    const data = invoiceData(savedJob, state);
+    const title = `Work order #${data.number} — ${data.shopName}`;
+    const note = await shareText(title, customerText(data, money));
+    setShareNotice(note);
+  }
   const requoteNote =
     !stagedTotals || !pricingChanged || !hasSettledMoney
       ? null
@@ -338,12 +349,24 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
       }
     >
       {savedJob ? (
-        <div className="invoice-open-row">
-          <span className="muted">Give the customer a copy of this work order.</span>
-          <Button variant="secondary" size="sm" onClick={() => setInvoicing(true)}>
-            Invoice / receipt
-          </Button>
-        </div>
+        <>
+          <div className="invoice-open-row">
+            <span className="muted">Send the customer a copy, or a short message.</span>
+            <div className="invoice-open-actions">
+              <Button variant="secondary" size="sm" onClick={() => void messageCustomer()}>
+                Message customer
+              </Button>
+              <Button variant="secondary" size="sm" onClick={() => setInvoicing(true)}>
+                Invoice / receipt
+              </Button>
+            </div>
+          </div>
+          {shareNotice ? (
+            <p className="field-hint invoice-notice" role="status">
+              {shareNotice}
+            </p>
+          ) : null}
+        </>
       ) : null}
       <div className="form-grid cols-2">
         <Field label="Customer">
