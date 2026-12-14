@@ -5,6 +5,7 @@ import {
   JOB_STATUS,
   JOB_STATUS_ORDER,
   jobTotals,
+  plural,
   prettyDate,
   today,
   vehicleName,
@@ -16,6 +17,7 @@ import {
   type PaymentStatus,
 } from '../lib/payments';
 import { jobClosedDay, jobIncomingCredit } from '../lib/cashUp';
+import { estimatesToFollowUp, waitingText } from '../lib/estimate';
 import { Badge, Button, Empty, PageHeader } from './ui';
 import JobModal from './JobModal';
 import PaymentModal from './PaymentModal';
@@ -25,6 +27,9 @@ const PAY_FLAG: Record<PaymentStatus, string> = {
   partial: 'Partial',
   unpaid: 'Unpaid',
 };
+
+/** How many quotes the follow-up card shows before the chip filter takes over. */
+const FOLLOW_UPS_SHOWN = 5;
 
 function payFlagClass(status: PaymentStatus): string {
   return `paid-flag ${status}`;
@@ -111,6 +116,10 @@ export default function Jobs() {
   const countFor = (status: JobStatus) =>
     state.jobs.filter((job) => job.status === status).length;
 
+  // A quote the customer has not answered goes to the top of the page, so no
+  // estimate is forgotten.
+  const followUps = estimatesToFollowUp(state.jobs);
+
   const openJobs = state.jobs.filter((job) => job.status !== 'completed');
   const outstanding = state.jobs
     .filter((job) => job.status !== 'estimate')
@@ -137,6 +146,51 @@ export default function Jobs() {
           </>
         }
       />
+
+      {followUps.length > 0 ? (
+        <section className="card">
+          <div className="card-head">
+            <h2>Estimates to follow up</h2>
+            <span className="muted">{plural(followUps.length, 'quote')} waiting on a yes</span>
+          </div>
+          <ul className="rows wrap-lines stack-rows">
+            {followUps.slice(0, FOLLOW_UPS_SHOWN).map((job) => {
+              const customer = state.customers.find((c) => c.id === job.customerId);
+              const vehicle = state.vehicles.find((v) => v.id === job.vehicleId);
+              const waiting = waitingText(job.createdAt);
+              return (
+                <li key={job.id}>
+                  <button
+                    className="row row-button"
+                    onClick={() => setEditing(job)}
+                    aria-label={`Open estimate #${job.number} for ${customer?.name ?? 'customer'}`}
+                  >
+                    <span className="row-main">
+                      <span className="row-title">
+                        <span className="job-num">#{job.number}</span>{' '}
+                        {customer?.name ?? 'Customer'}
+                      </span>
+                      <span className="row-sub">
+                        {vehicleName(vehicle)}
+                        {vehicle?.plate ? ` · ${vehicle.plate}` : ''}
+                      </span>
+                    </span>
+                    <span className="row-side">
+                      <span className="amount">{money(jobTotals(job, state.taxRate).total)}</span>
+                      {waiting ? <Badge tone="slate">{waiting}</Badge> : null}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+          {followUps.length > FOLLOW_UPS_SHOWN ? (
+            <button className="link" onClick={() => setFilter('estimate')}>
+              See all {plural(followUps.length, 'estimate')}
+            </button>
+          ) : null}
+        </section>
+      ) : null}
 
       <div className="chips">
         <button

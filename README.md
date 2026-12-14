@@ -104,6 +104,14 @@ The app reads the highest mileage on file for the car: the mileage on the custom
 mileage in on any work order for that car, whichever is higher. It shows nothing when the car has no
 mileage yet.
 
+## Estimates to follow up
+
+The **Work orders** page opens with the quotes that still wait for the customer's yes. The longest
+wait comes first. Each row shows the customer, the vehicle, the quoted amount and the days waited, for
+example **9 days**. Tap a row to open the work order, then tap **Message customer** to ask for the yes.
+
+The card shows five quotes at most. When more are waiting, tap **See all estimates** to list them.
+
 ## Cost and profit
 
 Each catalog item carries an optional **Cost**: what the shop paid for one unit. A work order line

@@ -105,6 +105,51 @@ const close = (date: string): DayClose => ({
 
 const deleteButton = () => screen.getAllByRole('button', { name: 'Delete' })[0];
 
+// The one saved job the mock starts with, kept so a test can put it back.
+const savedJob = mocks.state.jobs[0];
+
+describe('estimates to follow up', () => {
+  afterEach(() => {
+    cleanup();
+    mocks.state.jobs = [savedJob];
+  });
+
+  it('lists a waiting quote with its age, the longest wait first', () => {
+    const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    mocks.state.jobs = [
+      { ...savedJob, id: 'job-new', number: 1045, status: 'estimate', createdAt: twoDaysAgo },
+      {
+        ...savedJob,
+        id: 'job-old',
+        number: 1042,
+        status: 'estimate',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    ];
+
+    render(<Jobs />);
+
+    expect(screen.getByRole('heading', { name: 'Estimates to follow up' })).toBeTruthy();
+    expect(screen.getByText('2 quotes waiting on a yes')).toBeTruthy();
+    const rows = screen.getAllByRole('button', { name: /Open estimate #/ });
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
+      'Open estimate #1042 for Ana Cruz',
+      'Open estimate #1045 for Ana Cruz',
+    ]);
+    expect(screen.getAllByText('₱120.00').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('2 days')).toBeTruthy();
+  });
+
+  it('opens the quote from its row', () => {
+    mocks.state.jobs = [{ ...savedJob, id: 'job-quote', number: 1042, status: 'estimate' }];
+
+    render(<Jobs />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open estimate #1042 for Ana Cruz' }));
+
+    expect(screen.getByText('Work order #1042')).toBeTruthy();
+  });
+});
+
 describe('deleting a work order', () => {
   let confirm: ReturnType<typeof vi.spyOn>;
   let alert: ReturnType<typeof vi.spyOn>;
