@@ -165,6 +165,14 @@ main{padding:12px 14px 96px}
 .low .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;font-weight:600}
 .low .lf{font-size:11px;color:var(--muted);white-space:nowrap}
 
+/* fast keys */
+.fast-lab{margin:2px 2px 6px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.fast-row{display:flex;gap:8px;overflow-x:auto;padding:0 0 8px;-webkit-overflow-scrolling:touch}
+.fast{flex:none;width:92px;min-height:62px;display:flex;flex-direction:column;justify-content:space-between;gap:4px;padding:8px 9px;border-radius:12px;border:1px solid var(--line);background:#fff;text-align:left}
+.fast:active{background:#f4f6f7}
+.fast-nm{font-size:11px;line-height:1.25;font-weight:600;color:var(--ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.fast-pr{font-size:11.5px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--brand-dark);white-space:nowrap}
+
 /* reports */
 .chips{display:flex;gap:6px;overflow-x:auto;padding:2px 0 4px;-webkit-overflow-scrolling:touch}
 .chips button{flex:none;height:34px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:#fff;font-size:12.5px;color:var(--muted)}
@@ -311,6 +319,11 @@ main{padding:12px 14px 96px}
       <p class="hint" id="scanHint"></p>
       <div class="suggest" id="suggest" hidden></div>
 
+      <div id="fastWrap" hidden>
+        <p class="fast-lab">Fast keys</p>
+        <div class="fast-row" id="fastRow"></div>
+      </div>
+
       <ul class="cart" id="cartList"></ul>
       <div class="empty" id="cartEmpty">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="M4 5h2l2.2 10.2a2 2 0 0 0 2 1.6h7.6a2 2 0 0 0 2-1.6L21 8H7"/><circle cx="10" cy="20" r="1.3"/><circle cx="18" cy="20" r="1.3"/></svg>
@@ -386,7 +399,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.37</p>
+        <p class="muted" id="appVersion">Version 1.39</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -469,6 +482,7 @@ main{padding:12px 14px 96px}
   var SCHEMA = 1;
   var LOW_STOCK = 5;
   var FULL_STOCK = 10;
+  var FAST_KEYS = 8;
   var DAY = 86400000;
 
   var SEED = [
@@ -552,6 +566,10 @@ main{padding:12px 14px 96px}
     return d.toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" }) + " \u00B7 " + fmtTime(ts);
   }
 
+  function fmtDate(ts) {
+    return new Date(ts).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" });
+  }
+
   function startOfToday() { var d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); }
 
   function todayStr() {
@@ -596,14 +614,16 @@ main{padding:12px 14px 96px}
     return '<div class="stat"><span>' + esc(label) + "</span><strong>" + esc(value) + "</strong></div>";
   }
 
-  // Money figures that can get long, and the box that sets the right edge
-  // each one may reach. A figure that would run past that edge shrinks.
+  // Money figures that can get long, the box that sets the right edge each one
+  // may reach, and an optional smaller floor for the tight boxes. A figure that
+  // would run past that edge shrinks.
   var FIT_MONEY = [
     [".stat strong", ".stat"],
     ["#todayTotal", ".topbar"],
     [".cb-info strong", ".cb-info"],
     [".ci-total", ".ci-row"],
     [".s-price", ".suggest-item"],
+    [".fast-pr", ".fast", 9],
     [".due strong", ".due"],
     [".disc-line strong", ".disc-line"],
     [".change-box strong", ".change-box"],
@@ -635,7 +655,8 @@ main{padding:12px 14px 96px}
         var br = box.getBoundingClientRect();
         var limit = br.right - (parseFloat(bs.paddingRight) || 0) -
           (parseFloat(bs.borderRightWidth) || 0);
-        var min = Math.max(10, Math.round(max * 0.7));
+        var floor = Number(FIT_MONEY[p][2]) || 10;
+        var min = Math.max(floor, Math.round(max * 0.7));
         var size = max;
         range.selectNodeContents(v);
         // A right-aligned figure touches the edge, so only a real overrun counts.
@@ -879,20 +900,31 @@ main{padding:12px 14px 96px}
   function openUtangSheet(key) {
     var c = creditBalances()[key];
     if (!c) return;
+    // A charge that still has money on it shows how long it has waited.
+    var openTs = {};
+    c.open.forEach(function (o) { openTs[o.ts] = true; });
     var rows = credits.filter(function (e) { return e.key === key; });
     var bal = 0;
     var items = rows.map(function (e) {
       bal += e.type === "paid" ? -e.amount : e.amount;
       var label = e.type === "paid" ? "Paid" : (e.saleNo ? "Utang \u00B7 order #" + padNo(e.saleNo) : "Utang");
-      return '<li><span class="lb">' + esc(label) + "<small>" + fmtDateTime(e.ts) + "</small></span>" +
+      var when = fmtDateTime(e.ts);
+      if (e.type === "charge" && openTs[e.ts]) when = fmtDate(e.ts) + " \u00B7 " + waitText(e.ts) + " unpaid";
+      return '<li><span class="lb">' + esc(label) + "<small>" + when + "</small></span>" +
         '<span class="am">' + (e.type === "paid" ? "\u2212" : "") + money(e.amount) +
         "<small>Balance " + money(Math.max(0, bal)) + "</small></span></li>";
     }).reverse().join("");
 
+    var charges = rows.filter(function (e) { return e.type === "charge"; }).length;
+    var pays = rows.length - charges;
+    var age = c.open.length ? "Oldest unpaid " + fmtDate(c.open[0].ts) + " \u00B7 " + waitText(c.open[0].ts) : "All paid";
     var left = Math.max(0, c.balance);
     openSheet(c.name,
       '<div class="due"><span>Utang balance</span><strong>' + money(left) + "</strong></div>" +
+      '<p class="muted" style="margin:-4px 2px 10px">' + count(charges, "charge") + " \u00B7 " +
+        count(pays, "payment") + " \u00B7 " + age + "</p>" +
       '<ul class="ledger">' + items + "</ul>" +
+      '<button class="btn ghost" id="stmtBtn" style="width:100%;margin-top:10px">Share statement</button>' +
       '<label class="field" style="margin-top:12px"><span>Amount paid now</span>' +
         '<div class="cash-in"><span>\u20B1</span>' +
           '<input id="payIn" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" aria-label="Amount paid now">' +
@@ -905,6 +937,76 @@ main{padding:12px 14px 96px}
     payIn.addEventListener("input", function () { el("payBtn").disabled = !(toCents(payIn.value) > 0); });
     el("payBtn").addEventListener("click", function () { payUtang(key, toCents(payIn.value)); });
     el("paidBtn").addEventListener("click", function () { payUtang(key, 0); });
+    el("stmtBtn").addEventListener("click", function () {
+      shareText("Utang record \u00B7 " + c.name, utangStatement(key));
+    });
+  }
+
+  // The customer's charges and payments as plain text, oldest first.
+  function utangStatement(key) {
+    var c = creditBalances()[key];
+    if (!c) return "";
+    var rows = credits.filter(function (e) { return e.key === key; });
+    var bal = 0;
+    var lines = rows.map(function (e) {
+      bal += e.type === "paid" ? -e.amount : e.amount;
+      var what = e.type === "paid" ? "Paid" : (e.saleNo ? "Utang #" + padNo(e.saleNo) : "Utang");
+      return fmtDate(e.ts) + "  " + what + "  " + (e.type === "paid" ? "\u2212" : "+") + money(e.amount) +
+        "  =  " + money(Math.max(0, bal));
+    });
+    var cut = Math.max(0, lines.length - 20);
+    var body = cut ? ["... " + cut + " older entries not shown ..."].concat(lines.slice(cut)) : lines;
+
+    var text = "Tindahan POS \u00B7 utang record\n" + c.name + "\n" + fmtDate(Date.now()) + "\n\n" +
+      "Balance now: " + money(Math.max(0, c.balance)) + "\n";
+    if (c.open.length) text += "Oldest unpaid: " + fmtDate(c.open[0].ts) + " (" + waitText(c.open[0].ts) + ")\n";
+    return text + "\n" + body.join("\n") + "\n\nPlease check this record. Thank you.";
+  }
+
+  // Text kept while the phone tries to open the share sheet.
+  var sharePending = "";
+
+  // The phone calls this when the share sheet cannot open. The tap never waits.
+  window.shareTextFailed = function () {
+    if (!sharePending) return;
+    var text = sharePending;
+    sharePending = "";
+    saveTextFile(text);
+  };
+
+  // Sends text through the Android share sheet, the browser share, or a text file.
+  // Every path ends with a message, so a tap never looks like nothing happened.
+  function shareText(title, text) {
+    if (window.AndroidFile && typeof window.AndroidFile.shareText === "function") {
+      var sent = false;
+      sharePending = text;
+      try {
+        sent = window.AndroidFile.shareText(title, text);
+      } catch (e) {
+        sent = false;
+      }
+      if (sent) { toast("Choose an app to send it"); return; }
+      sharePending = "";
+      saveTextFile(text);
+      return;
+    }
+    if (navigator.share) {
+      navigator.share({ title: title, text: text }).catch(function (e) {
+        if (e && e.name === "AbortError") return; // The user closed the sheet.
+        saveTextFile(text);
+      });
+      return;
+    }
+    saveTextFile(text);
+  }
+
+  // Last resort: the statement becomes a text file in Downloads.
+  function saveTextFile(text) {
+    if (download("utang-" + stamp() + ".txt", text, "text/plain;charset=utf-8")) {
+      toast("No share app \u2014 saved a text file in Downloads");
+    } else {
+      toast("Cannot share on this device");
+    }
   }
 
   // A payment for part of the utang, or for all of it when no amount is given.
@@ -982,6 +1084,36 @@ main{padding:12px 14px 96px}
     persistCart();
     renderCart();
     fitMoney();
+  }
+
+  // The items sold most in the last 30 days, so one tap adds them.
+  function fastKeys() {
+    var from = startOfToday() - 29 * DAY;
+    var sold = {};
+    sales.forEach(function (s) {
+      if (s.ts < from) return;
+      s.items.forEach(function (it) {
+        var k = it.id || it.name;
+        sold[k] = (sold[k] || 0) + it.qty;
+      });
+    });
+    return products.filter(function (p) { return p.stock > 0; })
+      .sort(function (a, b) {
+        return (sold[b.id] || 0) - (sold[a.id] || 0) || a.name.localeCompare(b.name);
+      })
+      .slice(0, FAST_KEYS);
+  }
+
+  function renderFastKeys() {
+    var wrap = el("fastWrap");
+    if (!wrap) return;
+    var list = fastKeys();
+    wrap.hidden = !list.length;
+    el("fastRow").innerHTML = list.map(function (p) {
+      return '<button class="fast" data-fast="' + esc(p.id) + '" aria-label="Add ' + esc(p.name) + ' to the bag">' +
+        '<span class="fast-nm">' + esc(p.name) + "</span>" +
+        '<span class="fast-pr">' + money(p.price) + "</span></button>";
+    }).join("");
   }
 
   function renderCart() {
@@ -1494,6 +1626,7 @@ main{padding:12px 14px 96px}
       closeSheet();
       renderInventory();
       renderCart();
+      renderFastKeys();
       fitMoney();
       saveToast(p ? "Product updated" : "Product added");
     });
@@ -1508,6 +1641,7 @@ main{padding:12px 14px 96px}
         closeSheet();
         renderInventory();
         renderCart();
+        renderFastKeys();
         fitMoney();
         saveToast("Product deleted");
       });
@@ -2464,6 +2598,7 @@ main{padding:12px 14px 96px}
   function renderAll() {
     renderCart();
     renderToday();
+    renderFastKeys();
     renderInventory();
     renderUtang();
     if (currentTab === "report") renderReports();
@@ -2491,6 +2626,13 @@ main{padding:12px 14px 96px}
       if (e.key === "Escape") { clearScanInput(); }
     });
     el("scanClear").addEventListener("click", function () { clearScanInput(); scanInput.focus(); });
+
+    el("fastRow").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-fast]");
+      if (!b) return;
+      var p = findProduct(b.getAttribute("data-fast"));
+      if (p && addToCart(p, 1)) beep(920, 0.05);
+    });
 
     el("suggest").addEventListener("click", function (e) {
       var b = e.target.closest("[data-id]");

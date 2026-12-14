@@ -207,6 +207,40 @@ public class MainActivity extends Activity {
             return true;
         }
 
+        // Sends plain text, such as an utang statement, through the share sheet.
+        // The text also goes as a .txt file, because some apps take only the file
+        // and some take only the text. Returns at once, so a tap never waits.
+        // If the sheet cannot open, the page gets window.shareTextFailed().
+        @JavascriptInterface
+        public boolean shareText(String subject, String text) {
+            if (text == null || text.length() == 0) return false;
+            final String top = subject == null || subject.length() == 0 ? "Tindahan POS" : subject;
+            final Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, top);
+            send.putExtra(Intent.EXTRA_TEXT, text);
+            File file = shareFile("utang-" + System.currentTimeMillis() + ".txt", text);
+            if (file != null) {
+                Uri uri = ShareFiles.uriFor(getPackageName() + ".share", file);
+                send.putExtra(Intent.EXTRA_STREAM, uri);
+                send.setClipData(ClipData.newRawUri(file.getName(), uri));
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
+            // The chooser starts on the UI thread and this call returns at once,
+            // so the page stays free. A sheet that cannot open tells the page.
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        startActivity(Intent.createChooser(send, "Send statement"));
+                    } catch (Exception e) {
+                        web.evaluateJavascript("window.shareTextFailed&&window.shareTextFailed()", null);
+                    }
+                }
+            });
+            return true;
+        }
+
         // Opens this app's page in Settings, so the user need not hunt menus.
         @JavascriptInterface
         public void openAppSettings() {
@@ -230,10 +264,20 @@ public class MainActivity extends Activity {
             FileOutputStream out = new FileOutputStream(target);
             out.write(text.getBytes("UTF-8"));
             out.close();
+            pruneShare();
             return target;
         } catch (Exception e) {
             return null;
         }
+    }
+
+    // Keeps the newest 5 shared files, so a busy month does not fill the cache.
+    private void pruneShare() {
+        File dir = new File(getCacheDir(), "share");
+        File[] files = dir.listFiles();
+        if (files == null || files.length <= 5) return;
+        Arrays.sort(files, newestFirst());
+        for (int i = 5; i < files.length; i++) files[i].delete();
     }
 
     private boolean save(String name, String mime, String text, boolean auto) {
