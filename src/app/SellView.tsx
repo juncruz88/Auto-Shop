@@ -4,7 +4,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Button } from '../components/Button'
 import { IconButton } from '../components/IconButton'
 import { SearchField } from '../components/SearchField'
-import { barWide, cleanCode, figureFit, periodFor, summarize } from '../lib/format'
+import { barWide, cleanCode, figureFit, periodFor, previousPeriod, summarize, type Period } from '../lib/format'
 import { useStore } from '../lib/store'
 import type { Notify } from '../lib/toast'
 import type { CartLine, Item } from '../lib/types'
@@ -37,19 +37,25 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
   )
   /**
    * The month's best sellers, the same list Reports shows. Only items still on the
-   * shelf, so one tap always lands a line in the basket.
+   * shelf, so one tap always lands a line in the basket. Early in a month there may
+   * be no sales yet, so last month's sellers stand in until this month has some.
    */
   const usuals = useMemo(() => {
     // Ask for a longer list than Reports shows: deleted and sold-out items take places in it.
-    const top = summarize(state.sales, periodFor('month', new Date()), 24).top
-    const picked: Item[] = []
-    for (const entry of top) {
-      const item = entry.id ? state.items.find((i) => i.id === entry.id) : undefined
-      if (!item || item.stock <= 0) continue
-      picked.push(item)
-      if (picked.length === 4) break
+    const pick = (period: Period) => {
+      const picked: Item[] = []
+      for (const entry of summarize(state.sales, period, 24).top) {
+        const item = entry.id ? state.items.find((i) => i.id === entry.id) : undefined
+        if (!item || item.stock <= 0) continue
+        picked.push(item)
+        if (picked.length === 4) break
+      }
+      return picked
     }
-    return picked
+    const month = periodFor('month', new Date())
+    const current = pick(month)
+    if (current.length) return { items: current, lastMonth: false }
+    return { items: pick(previousPeriod(month)), lastMonth: true }
   }, [state.items, state.sales])
 
   const units = lines.reduce((sum, entry) => sum + entry.line.qty, 0)
@@ -151,16 +157,18 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
             </dl>
           </section>
 
-          {usuals.length > 0 && (
+          {usuals.items.length > 0 && (
             <section className="card overflow-hidden">
               <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-b border-line px-4 py-2.5">
                 <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink-2">
                   <Star size={15} /> Usual items
                 </h2>
-                <span className="text-[11.5px] text-muted">tap to add · this month's top sellers</span>
+                <span className="text-[11.5px] text-muted">
+                  tap to add · {usuals.lastMonth ? "last month's" : "this month's"} top sellers
+                </span>
               </header>
               <div className="grid grid-cols-2 gap-2 p-3 sm:grid-cols-4">
-                {usuals.map((item) => {
+                {usuals.items.map((item) => {
                   const price = money(item.price)
                   return (
                     <button
