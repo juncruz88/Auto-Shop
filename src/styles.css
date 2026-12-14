@@ -1000,6 +1000,43 @@ textarea {
   gap: 12px;
 }
 
+/* Work order numbers in the who-owes card. Each one opens its work order. */
+.job-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  /* The row text hides overflow, but a long list of numbers must wrap, not clip. */
+  max-width: 100%;
+  overflow: visible;
+  white-space: normal;
+}
+
+.job-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.job-link:hover {
+  border-color: #cfd6de;
+  background: #f8fafc;
+}
+
+.job-link:focus-visible {
+  outline: 2px solid #f3a26a;
+  outline-offset: 1px;
+}
+
 /* The discount kind sits beside its own rate on one line. */
 .tax-row .discount-type {
   width: auto;

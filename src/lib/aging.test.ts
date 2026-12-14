@@ -51,8 +51,18 @@ describe('daysSince', () => {
 describe('customerDebts', () => {
   it('groups open balances by customer and counts from the oldest day', () => {
     const jobs = [
-      job({ id: 'a1', customerId: 'cust-1', completedAt: '2026-12-01T09:00:00.000Z' }),
-      job({ id: 'a2', customerId: 'cust-1', completedAt: '2026-12-10T09:00:00.000Z' }),
+      job({
+        id: 'a1',
+        number: 1044,
+        customerId: 'cust-1',
+        completedAt: '2026-12-01T09:00:00.000Z',
+      }),
+      job({
+        id: 'a2',
+        number: 1043,
+        customerId: 'cust-1',
+        completedAt: '2026-12-10T09:00:00.000Z',
+      }),
       job({
         id: 'b1',
         customerId: 'cust-2',
@@ -66,14 +76,17 @@ describe('customerDebts', () => {
       customerId: 'cust-1',
       name: 'Ana Cruz',
       due: 200,
-      jobCount: 2,
+      jobs: [
+        { id: 'a2', number: 1043 },
+        { id: 'a1', number: 1044 },
+      ],
       oldest: '2026-12-01',
       days: 12,
     });
     expect(list[1]).toMatchObject({
       customerId: 'cust-2',
       due: 100,
-      jobCount: 1,
+      jobs: [{ id: 'b1', number: 1042 }],
       oldest: '2026-12-05',
       days: 8,
     });

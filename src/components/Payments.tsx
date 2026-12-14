@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ID } from '../types';
 import { useShop } from '../store';
 import { monthRange, prettyDate, plural, today, weekRange } from '../lib/format';
 import {
@@ -16,6 +17,7 @@ import { customerDebts } from '../lib/aging';
 import { periodProfit } from '../lib/profit';
 import { Badge, Button, Empty, PageHeader, Stat } from './ui';
 import { UndoBar, useUndo } from './UndoBar';
+import JobModal from './JobModal';
 
 /** One period's receipts and refunds, by method, with a total row. */
 function PeriodTable({
@@ -90,6 +92,7 @@ function PeriodTable({
 export default function Payments() {
   const { state, dispatch, money } = useShop();
   const [date, setDate] = useState(today());
+  const [openJobId, setOpenJobId] = useState<ID | null>(null);
   const { offer, offerUndo, clearUndo } = useUndo();
 
   const closed = isDayClosed(state.dayCloses, date);
@@ -143,6 +146,9 @@ export default function Payments() {
     state.creditMoves,
   );
   const owedTotal = debts.reduce((sum, debt) => sum + debt.due, 0);
+  const openJob = openJobId
+    ? state.jobs.find((job) => job.id === openJobId) ?? null
+    : null;
   const average = summary.count > 0 ? summary.receiptTotal / summary.count : 0;
 
   return (
@@ -220,9 +226,20 @@ export default function Payments() {
                 <li key={debt.customerId} className="row">
                   <div className="row-main">
                     <span className="row-title">{debt.name}</span>
-                    <span className="row-sub">
-                      {plural(debt.jobCount, 'work order')} · since {prettyDate(debt.oldest)}
+                    <span className="row-sub job-links">
+                      {debt.jobs.map((job) => (
+                        <button
+                          key={job.id}
+                          type="button"
+                          className="job-link"
+                          aria-label={`Open work order ${job.number} for ${debt.name}`}
+                          onClick={() => setOpenJobId(job.id)}
+                        >
+                          #{job.number}
+                        </button>
+                      ))}
                     </span>
+                    <span className="row-sub">since {prettyDate(debt.oldest)}</span>
                   </div>
                   <span className="row-side">
                     <Badge tone={debt.days >= 30 ? 'red' : 'amber'}>
@@ -494,6 +511,8 @@ export default function Payments() {
           </ul>
         )}
       </section>
+
+      {openJob ? <JobModal job={openJob} onClose={() => setOpenJobId(null)} /> : null}
 
       <UndoBar
         offer={offer}

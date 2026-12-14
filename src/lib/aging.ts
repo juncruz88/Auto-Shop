@@ -28,7 +28,8 @@ export interface CustomerDebt {
   name: string;
   /** Money still due on this customer's open work orders, without tax on it. */
   due: number;
-  jobCount: number;
+  /** The work orders that owe money, lowest number first. */
+  jobs: { id: ID; number: number }[];
   /** The earliest day money became due, `YYYY-MM-DD`. */
   oldest: string;
   /** Days from `oldest` to the day the list was made. */
@@ -49,15 +50,15 @@ export function customerDebts(
   creditMoves: CreditMove[] = [],
   on = today(),
 ): CustomerDebt[] {
-  const rows = new Map<ID, { due: number; jobCount: number; oldest: string }>();
+  const rows = new Map<ID, { due: number; jobs: { id: ID; number: number }[]; oldest: string }>();
   jobs.forEach((job) => {
     if (job.status === 'estimate') return;
     const { balance } = jobPaymentTotals(job, payments, taxRate, creditMoves);
     if (balance <= 0.004) return;
     const day = dueDay(job);
-    const row = rows.get(job.customerId) ?? { due: 0, jobCount: 0, oldest: day };
+    const row = rows.get(job.customerId) ?? { due: 0, jobs: [], oldest: day };
     row.due += balance;
-    row.jobCount += 1;
+    row.jobs.push({ id: job.id, number: job.number });
     if (day && (!row.oldest || day < row.oldest)) row.oldest = day;
     rows.set(job.customerId, row);
   });
@@ -69,7 +70,7 @@ export function customerDebts(
         customerId,
         name: customer?.name ?? 'Customer',
         due: round2(row.due),
-        jobCount: row.jobCount,
+        jobs: row.jobs.sort((a, b) => a.number - b.number),
         oldest: row.oldest,
         days: row.oldest ? daysSince(row.oldest, on) : 0,
       };

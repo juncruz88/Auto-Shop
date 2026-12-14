@@ -86,6 +86,7 @@ describe('collections page money safety', () => {
 
   beforeEach(() => {
     mocks.dispatch.mockClear();
+    mocks.state.jobs = [mocks.job];
     mocks.state.payments = [];
     mocks.state.creditMoves = [];
     confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -94,6 +95,21 @@ describe('collections page money safety', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+  });
+
+  it('shows each work order number and opens it', () => {
+    mocks.state.jobs = [
+      mocks.job,
+      { ...mocks.job, id: 'job-2', number: 1047 },
+    ];
+    render(<Payments />);
+
+    expect(screen.getByRole('button', { name: 'Open work order 1047 for Ana Cruz' })).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Open work order 1043 for Ana Cruz' }),
+    );
+
+    expect(screen.getByRole('dialog', { name: 'Work order #1043' })).toBeTruthy();
   });
 
   it('shows the credit the shop owes customers', () => {
