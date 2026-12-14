@@ -80,6 +80,12 @@ const FIGURE_FIT = {
     [26, 'text-[12px]'],
     [Infinity, 'text-[11px]'],
   ],
+  /** Usual-item tile on Sell: about 100 px of text in a half-width tile at 320 px. */
+  tile: [
+    [13, 'text-[12px]'],
+    [16, 'text-[10.5px]'],
+    [Infinity, 'text-[9.5px]'],
+  ],
   /** Today tile in the desktop rail: 180 px of text inside the 236 px rail. */
   rail: [
     [16, 'text-[18px]'],
@@ -95,7 +101,7 @@ const KPI_HALF = FIGURE_FIT.kpi[0][0]
 /** Longest figure that still fits beside the Charge button in the phone bar (168 px). */
 const BAR_BESIDE = 15
 
-export function figureFit(text: string, kind: 'kpi' | 'total' | 'hero' | 'rail' | 'stat' = 'kpi') {
+export function figureFit(text: string, kind: 'kpi' | 'total' | 'hero' | 'rail' | 'stat' | 'tile' = 'kpi') {
   const len = text.trim().length
   const step = FIGURE_FIT[kind].find(([max]) => len <= max) ?? FIGURE_FIT[kind][0]
   return step[1]

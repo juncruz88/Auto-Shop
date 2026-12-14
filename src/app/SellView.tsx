@@ -40,13 +40,12 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
    * shelf, so one tap always lands a line in the basket.
    */
   const usuals = useMemo(() => {
-    // Ask for a longer list than Reports shows: deleted items take up places in it.
+    // Ask for a longer list than Reports shows: deleted and sold-out items take places in it.
     const top = summarize(state.sales, periodFor('month', new Date()), 24).top
     const picked: Item[] = []
     for (const entry of top) {
       const item = entry.id ? state.items.find((i) => i.id === entry.id) : undefined
       if (!item || item.stock <= 0) continue
-      if (picked.some((p) => p.id === item.id)) continue
       picked.push(item)
       if (picked.length === 4) break
     }
@@ -171,7 +170,8 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
                       className="flex min-w-0 flex-col rounded-[12px] bg-shell px-2.5 py-2 text-left ring-1 ring-line transition-colors hover:bg-shell-2 hover:ring-accent/40"
                     >
                       <span className="line-clamp-2 text-[13px] leading-snug font-medium">{item.name}</span>
-                      <span className={`mt-1 shrink-0 whitespace-nowrap font-semibold tabular-nums ${figureFit(price, 'stat')}`}>
+                      {/* A long price shrinks a step instead of running into the next tile. */}
+                      <span className={`mt-1 shrink-0 whitespace-nowrap font-semibold tabular-nums ${figureFit(price, 'tile')}`}>
                         {price}
                       </span>
                     </button>
