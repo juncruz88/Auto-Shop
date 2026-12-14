@@ -36,25 +36,19 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
     [cart, state.items],
   )
   /**
-   * The month's best sellers, the same list Reports shows. Only items still on the
-   * shelf, so one tap always lands a line in the basket. Early in a month there may
-   * be no sales yet, so last month's sellers stand in until this month has some.
+   * The month's best sellers, ranked like Reports, but only items still on the shelf.
+   * Early in a month there may be no sales yet, so last month's sellers stand in.
    */
   const usuals = useMemo(() => {
-    // Ask for a longer list than Reports shows: deleted and sold-out items take places in it.
-    const pick = (period: Period) => {
-      const picked: Item[] = []
-      for (const entry of summarize(state.sales, period, 24).top) {
-        const item = entry.id ? state.items.find((i) => i.id === entry.id) : undefined
-        if (!item || item.stock <= 0) continue
-        picked.push(item)
-        if (picked.length === 4) break
-      }
-      return picked
-    }
+    // Ask for more than the 8 Reports shows: deleted and sold-out items hold places in the list.
+    const pick = (period: Period) =>
+      summarize(state.sales, period, 24)
+        .top.map((entry) => state.items.find((i) => i.id === entry.id))
+        .filter((item): item is Item => item !== undefined && item.stock > 0)
+        .slice(0, 4)
     const month = periodFor('month', new Date())
-    const current = pick(month)
-    if (current.length) return { items: current, lastMonth: false }
+    const thisMonth = pick(month)
+    if (thisMonth.length) return { items: thisMonth, lastMonth: false }
     return { items: pick(previousPeriod(month)), lastMonth: true }
   }, [state.items, state.sales])
 
