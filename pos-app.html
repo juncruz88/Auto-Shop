@@ -406,7 +406,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.47</p>
+        <p class="muted" id="appVersion">Version 1.48</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -729,7 +729,7 @@ main{padding:12px 14px 96px}
   function persistExpenses() { return noteSave("expenses", writeJSON(E_KEY, expenses)); }
 
   function persistAll() {
-    // Write all four, then judge them together.
+    // Write all of them, then judge them together.
     noteSave("products", writeJSON(P_KEY, products));
     noteSave("sales", writeJSON(S_KEY, sales));
     noteSave("meta", writeJSON(M_KEY, meta));
@@ -1729,15 +1729,18 @@ main{padding:12px 14px 96px}
     return rows.join("");
   }
 
+  // The cash out total for the picked range, for the sheet.
+  function cashOutLine() {
+    return "Cash out \u00B7 " + rangeName(reportRange) + ": " +
+      money(cashOutBetween(rangeStart(reportRange), Infinity));
+  }
+
   // Redraws the sheet's own list and total after a change, without closing it.
   function paintExpenseSheet() {
     var list = el("expList");
     if (list) list.innerHTML = expenseRows();
     var total = el("expTotal");
-    if (total) {
-      total.textContent = "Cash out \u00B7 " + rangeName(reportRange) + ": " +
-        money(cashOutBetween(rangeStart(reportRange), Infinity));
-    }
+    if (total) total.textContent = cashOutLine();
     fitMoney(el("sheetBody"));
   }
 
@@ -1750,15 +1753,13 @@ main{padding:12px 14px 96px}
   function openFloatSheet() {
     var cur = floatCents();
     openSheet("Opening float",
-      '<p class="muted" style="margin:-4px 2px 10px">Cash already in the drawer at the start of the day. The cash count adds it in.</p>' +
+      '<p class="muted" style="margin:-4px 2px 10px">Cash in the drawer before the first sale. It is kept day to day, and the cash count adds it in. Empty means zero.</p>' +
       '<label class="field"><span>Opening float</span>' +
         '<div class="cash-in"><span>\u20B1</span>' +
           '<input id="floatIn" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" aria-label="Opening float"' +
             ' value="' + (cur ? (cur / 100).toFixed(2) : "") + '">' +
         "</div></label>" +
-      '<button class="btn primary big" id="floatSave" style="width:100%;margin-top:10px">Save float</button>' +
-      '<button class="btn ghost" id="floatClear" style="width:100%;margin-top:8px"' +
-        (cur ? "" : " disabled") + ">Clear float</button>");
+      '<button class="btn primary big" id="floatSave" style="width:100%;margin-top:10px">Save float</button>');
 
     el("floatSave").addEventListener("click", function () {
       meta.float = toCents(el("floatIn").value);
@@ -1766,13 +1767,6 @@ main{padding:12px 14px 96px}
       closeSheet();
       afterDrawerChange();
       saveToast(meta.float ? "Opening float " + money(meta.float) : "Opening float cleared");
-    });
-    el("floatClear").addEventListener("click", function () {
-      meta.float = 0;
-      persistMeta();
-      closeSheet();
-      afterDrawerChange();
-      saveToast("Opening float cleared");
     });
   }
 
@@ -1787,7 +1781,7 @@ main{padding:12px 14px 96px}
           '<input id="expIn" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" aria-label="Cash out amount">' +
         "</div></label>" +
       '<button class="btn primary big" id="expAdd" style="width:100%;margin-top:8px" disabled>Add cash out</button>' +
-      '<p class="muted" id="expTotal" style="margin:12px 2px 4px"></p>' +
+      '<p class="muted" id="expTotal" style="margin:12px 2px 4px">' + cashOutLine() + "</p>" +
       '<ul class="ledger" id="expList">' + expenseRows() + "</ul>");
 
     var what = el("expWhat");
@@ -1799,7 +1793,8 @@ main{padding:12px 14px 96px}
       var v = toCents(amt.value);
       if (!v) return;
       expenses.push({ ts: Date.now(), what: what.value.trim() || "Cash out", amount: v });
-      persistExpenses();
+      // The toast is the one place the storage warning can show above the sheet.
+      if (!persistExpenses()) saveToast("Not saved");
       what.value = "";
       amt.value = "";
       add.disabled = true;
@@ -1819,7 +1814,6 @@ main{padding:12px 14px 96px}
       afterDrawerChange();
       saveToast("Cash out removed");
     });
-    paintExpenseSheet();
   }
 
   function renderReports() {
@@ -2869,7 +2863,7 @@ main{padding:12px 14px 96px}
     el("undoImportBtn").addEventListener("click", undoImport);
     el("voidLastBtn").addEventListener("click", voidLastSale);
     el("clearDataBtn").addEventListener("click", function () {
-      if (!confirm("Erase all products, sales, utang and the current bag on this device?")) return;
+      if (!confirm("Erase all products, sales, utang, cash out and the current bag on this device?")) return;
       if (!confirm("This can't be undone unless you have a backup file. Continue?")) return;
       products = [];
       sales = [];
