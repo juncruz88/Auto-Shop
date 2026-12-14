@@ -88,7 +88,8 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
         }
       />
 
-      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_300px] md:items-start">
+      {/* Two columns only from lg: at 768–1023 px the rail plus a 300 px aside left the basket too narrow for a long price. */}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
         <div className="min-w-0 space-y-4">
           <section className="relative overflow-hidden rounded-[18px] bg-rail p-5 text-white">
             <div className="pointer-events-none absolute -top-16 -right-10 size-48 rounded-full bg-lime/10 blur-2xl" />
@@ -245,7 +246,7 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
           </section>
         </div>
 
-        <aside className="hidden md:block">
+        <aside className="hidden lg:block">
           <div className="card sticky top-6 p-5">
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Amount due</p>
             <p className={`mt-1 leading-none font-semibold break-all tabular-nums ${figureFit(money(total), 'hero')}`}>
@@ -268,7 +269,7 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
       </div>
 
       {lines.length > 0 && (
-        <div className="sticky bottom-0 z-20 -mx-4 mt-3 border-t border-line bg-shell/95 px-4 py-3 backdrop-blur md:hidden">
+        <div className="sticky bottom-0 z-20 -mx-4 mt-3 border-t border-line bg-shell/95 px-4 py-3 backdrop-blur lg:hidden">
           <div className="flex flex-wrap items-center gap-3">
             <div className={`min-w-0 flex-1 ${barWide(money(total)) ? 'basis-full' : ''}`}>
               <p className="text-[11px] text-muted">
