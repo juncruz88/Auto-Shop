@@ -399,7 +399,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.40</p>
+        <p class="muted" id="appVersion">Version 1.41</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -963,38 +963,16 @@ main{padding:12px 14px 96px}
     return text + "\n" + body.join("\n") + "\n\nPlease check this record. Thank you.";
   }
 
-  // Text kept while the phone opens the share sheet.
-  var sharePending = "";
-
-  // The phone calls this after the share sheet opens. The tap never waits.
-  window.shareTextOpened = function () {
-    if (!sharePending) return;
-    sharePending = "";
-    toast("Choose an app to send it");
-  };
-
-  // The phone calls this when the share sheet cannot open. The tap never waits.
-  window.shareTextFailed = function () {
-    if (!sharePending) return;
-    var text = sharePending;
-    sharePending = "";
-    saveTextFile(text);
-  };
-
   // Sends text through the Android share sheet, the browser share, or a text file.
-  // The phone says which way it went, so the message is never an empty promise.
+  // In the app, the phone shows the result itself, so the page keeps no state
+  // that a late or missing answer could spoil.
   function shareText(title, text) {
     if (window.AndroidFile && typeof window.AndroidFile.shareText === "function") {
-      var ok = false;
-      sharePending = text;
       try {
-        ok = window.AndroidFile.shareText(title, text);
+        window.AndroidFile.shareText(title, text, "utang-" + stamp() + ".txt");
       } catch (e) {
-        ok = false;
+        saveTextFile(text);
       }
-      if (ok) return; // Wait for shareTextOpened or shareTextFailed.
-      sharePending = "";
-      saveTextFile(text);
       return;
     }
     if (navigator.share) {

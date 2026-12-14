@@ -24,6 +24,7 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -210,17 +211,19 @@ public class MainActivity extends Activity {
         // Sends plain text, such as an utang statement, through the share sheet.
         // The text also goes as a .txt file, because some apps take only the file
         // and some take only the text. Returns at once, so a tap never waits.
-        // When the sheet opens, the page gets window.shareTextOpened().
-        // If the sheet cannot open, the page gets window.shareTextFailed().
+        // This method also says what happened, so the page needs no answer.
         @JavascriptInterface
-        public boolean shareText(String subject, String text) {
-            if (text == null || text.length() == 0) return false;
+        public void shareText(String subject, String text, String fileName) {
+            if (text == null || text.length() == 0) return;
             final String top = subject == null || subject.length() == 0 ? "Tindahan POS" : subject;
+            final String body = text;
+            final String name = fileName == null || fileName.length() == 0
+                    ? "utang-" + System.currentTimeMillis() + ".txt" : fileName;
             final Intent send = new Intent(Intent.ACTION_SEND);
             send.setType("text/plain");
             send.putExtra(Intent.EXTRA_SUBJECT, top);
-            send.putExtra(Intent.EXTRA_TEXT, text);
-            File file = shareFile("utang-" + System.currentTimeMillis() + ".txt", text);
+            send.putExtra(Intent.EXTRA_TEXT, body);
+            File file = shareFile(name, body);
             if (file != null) {
                 Uri uri = ShareFiles.uriFor(getPackageName() + ".share", file);
                 send.putExtra(Intent.EXTRA_STREAM, uri);
@@ -228,19 +231,21 @@ public class MainActivity extends Activity {
                 send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
             }
             // The chooser starts on the UI thread and this call returns at once,
-            // so the page stays free. The page gets the real result from here.
+            // so the page stays free. A phone toast shows over the sheet, where
+            // a message inside the page would be hidden.
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
                     try {
                         startActivity(Intent.createChooser(send, "Send statement"));
-                        web.evaluateJavascript("window.shareTextOpened&&window.shareTextOpened()", null);
+                        say("Choose an app to send it");
                     } catch (Exception e) {
-                        web.evaluateJavascript("window.shareTextFailed&&window.shareTextFailed()", null);
+                        boolean saved = save(name, "text/plain", body, false);
+                        say(saved ? "No share app \u2014 saved a text file in Downloads"
+                                  : "Cannot share on this device");
                     }
                 }
             });
-            return true;
         }
 
         // Opens this app's page in Settings, so the user need not hunt menus.
@@ -253,6 +258,11 @@ public class MainActivity extends Activity {
                 // The page still tells the user to allow storage in Settings.
             }
         }
+    }
+
+    // A short phone message that stays visible over other apps.
+    private void say(String msg) {
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
     }
 
     // Writes the file the share sheet will attach. Old copies stay, so a slow send still works.
