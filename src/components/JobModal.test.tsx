@@ -142,6 +142,16 @@ describe('JobModal customer message', () => {
   });
 });
 
+describe('JobModal service due', () => {
+  it('shows when the next service is due from the mileage on the work order', () => {
+    const job = { ...mocks.job, mileageIn: 46000 } as unknown as Job;
+
+    render(<JobModal job={job} onClose={mocks.onClose} />);
+
+    expect(screen.getByText('Next service at 50,000 km — 4,000 km to go.')).toBeTruthy();
+  });
+});
+
 describe('JobModal tax rate', () => {
   it('shows the frozen rate and saves a re-quoted one from the Tax row', () => {
     render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);

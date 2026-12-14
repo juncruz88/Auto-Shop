@@ -15,6 +15,7 @@ import {
 import { jobProfit } from '../lib/profit';
 import { customerText, invoiceData } from '../lib/invoice';
 import { shareText } from '../lib/share';
+import { odometerOf, serviceDue } from '../lib/serviceDue';
 import {
   PAYMENT_METHOD_LABEL,
   creditMovesForJob,
@@ -84,6 +85,13 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
   });
 
   const vehicles = state.vehicles.filter((vehicle) => vehicle.customerId === form.customerId);
+  // The next service comes from the highest mileage the app holds for this car.
+  const service = serviceDue(
+    Math.max(
+      form.mileageIn || 0,
+      odometerOf(state.vehicles.find((vehicle) => vehicle.id === form.vehicleId), state.jobs),
+    ),
+  );
   const typedTax = Number(taxInput);
   const taxValid =
     taxInput.trim() !== '' && Number.isFinite(typedTax) && typedTax >= 0 && typedTax <= 50;
@@ -427,7 +435,7 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
             onChange={(event) => patch({ promisedAt: event.target.value })}
           />
         </Field>
-        <Field label="Mileage in">
+        <Field label="Mileage in" hint={service?.label}>
           <input
             type="number"
             value={form.mileageIn || ''}

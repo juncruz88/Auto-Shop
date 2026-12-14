@@ -92,6 +92,18 @@ with the shop name, the work order number, the vehicle and the amount due. Send 
 Messenger, SMS or any app that shares. When the phone cannot share, the app copies the message and
 says so, ready to paste.
 
+## Service due
+
+The app uses the car's mileage to say when the next service is due. It counts to the next 5,000 km
+mark. Open a work order or a customer's **Edit** screen and look under the mileage field. It shows
+the mark and the distance left, for example **Next service at 80,000 km — 1,580 km to go**.
+
+In the last 500 km it says **Service due soon**, and on the mark it says **Service due now**.
+
+The app reads the highest mileage on file for the car: the mileage on the customer's vehicle, or the
+mileage in on any work order for that car, whichever is higher. It shows nothing when the car has no
+mileage yet.
+
 ## Cost and profit
 
 Each catalog item carries an optional **Cost**: what the shop paid for one unit. A work order line
