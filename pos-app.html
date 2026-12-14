@@ -406,7 +406,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.48</p>
+        <p class="muted" id="appVersion">Version 1.49</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -1592,6 +1592,7 @@ main{padding:12px 14px 96px}
             '<input id="pfStock" type="number" inputmode="numeric" min="0" step="1" value="' + (v.stock || 0) + '"></label>' +
         "</div>" +
         '<button class="btn primary big" type="submit">' + (isNew ? "Add product" : "Save changes") + "</button>" +
+        (isNew ? "" : '<button class="btn ghost" type="button" id="pfReceive">Receive stock</button>') +
         (isNew ? "" : '<button class="btn danger" type="button" id="pfDelete">Delete product</button>') +
       "</form>");
 
@@ -1640,6 +1641,7 @@ main{padding:12px 14px 96px}
     });
 
     if (!isNew) {
+      el("pfReceive").addEventListener("click", function () { openReceiveSheet(p.id); });
       el("pfDelete").addEventListener("click", function () {
         if (!confirm("Delete “" + p.name + "” from inventory?")) return;
         products = products.filter(function (x) { return x.id !== p.id; });
@@ -1654,6 +1656,63 @@ main{padding:12px 14px 96px}
         saveToast("Product deleted");
       });
     }
+  }
+
+  // New stock arrives: add the count, and move the item cost to the average of
+  // the stock on hand and the new delivery, so profit stays right.
+  function openReceiveSheet(id) {
+    var p = findProduct(id);
+    if (!p) return;
+    openSheet("Receive stock",
+      '<p class="muted" style="margin:-4px 2px 10px">' + esc(p.name) + " \u00B7 " +
+        count(p.stock, "item") + " in stock now.</p>" +
+      '<label class="field"><span>Qty received</span>' +
+        '<input id="recQty" type="number" inputmode="numeric" min="1" step="1" placeholder="0" aria-label="Qty received">' +
+      "</label>" +
+      '<label class="field" style="margin-top:10px"><span>Cost each (what you paid)</span>' +
+        '<div class="cash-in"><span>\u20B1</span>' +
+          '<input id="recCost" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" aria-label="Cost each" value="' +
+            (p.cost ? (p.cost / 100).toFixed(2) : "") + '">' +
+        "</div></label>" +
+      '<p class="muted" id="recPreview" style="margin:10px 2px 0"></p>' +
+      '<button class="btn primary big" id="recSave" style="width:100%;margin-top:8px" disabled>Add to stock</button>');
+
+    var qtyIn = el("recQty");
+    var costIn = el("recCost");
+    var save = el("recSave");
+
+    function readQty() { return Math.max(0, Math.floor(Number(qtyIn.value) || 0)); }
+
+    // Keeps the old cost when the box is empty, and when nothing is on the shelf yet.
+    function nextCost(qty, cost) {
+      if (!cost) return p.cost;
+      if (!p.stock || !p.cost) return cost;
+      return Math.round((p.cost * p.stock + cost * qty) / (p.stock + qty));
+    }
+
+    // Shows the shelf and cost after the change, before it is made.
+    function paint() {
+      var qty = readQty();
+      save.disabled = !qty;
+      el("recPreview").textContent = qty
+        ? "Stock " + p.stock + " \u2192 " + (p.stock + qty) + " \u00B7 cost " + money(p.cost) +
+          " \u2192 " + money(nextCost(qty, toCents(costIn.value)))
+        : "Type how many arrived. The new cost is the average of the old and new stock.";
+    }
+
+    qtyIn.addEventListener("input", paint);
+    costIn.addEventListener("input", paint);
+    save.addEventListener("click", function () {
+      var qty = readQty();
+      if (!qty) return;
+      p.cost = nextCost(qty, toCents(costIn.value));
+      p.stock += qty;
+      persistProducts();
+      closeSheet();
+      renderAll();
+      saveToast("Stock +" + qty + " \u00B7 " + p.stock + " now");
+    });
+    paint();
   }
 
   /* ---------------------------------------------------------------- reports */
