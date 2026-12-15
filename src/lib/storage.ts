@@ -1,6 +1,6 @@
 import { demoStore } from './demo'
 import { cleanCode, MAX_ITEMS, monthOf, round2 } from './format'
-import type { ActionResult, Item, Payment, Sale, StoreState } from './types'
+import type { ActionResult, DayClose, Item, Payment, Sale, StoreState } from './types'
 
 /*
   Where the shop lives on the phone.
@@ -132,6 +132,26 @@ function toPayment(raw: unknown): Payment | null {
 const toPayments = (raw: unknown): Payment[] =>
   Array.isArray(raw) ? raw.map(toPayment).filter((p): p is Payment => p !== null) : []
 
+function toClose(raw: unknown): DayClose | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const day = text(r.day)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null
+  const counted = round2(Math.max(0, num(r.counted)))
+  const expected = round2(Math.max(0, num(r.expected)))
+  return { day, at: num(r.at, Date.now()), counted, expected, gap: round2(num(r.gap, counted - expected)) }
+}
+
+/** One close per day, newest day first. */
+const toCloses = (raw: unknown): DayClose[] => {
+  const byDay = new Map<string, DayClose>()
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const close = toClose(item)
+    if (close) byDay.set(close.day, close)
+  }
+  return [...byDay.values()].sort((a, b) => (a.day < b.day ? 1 : -1))
+}
+
 const toSales = (raw: unknown): Sale[] =>
   Array.isArray(raw) ? raw.map(toSale).filter((s): s is Sale => s !== null) : []
 
@@ -147,6 +167,7 @@ function normalize(raw: Record<string, unknown>): StoreState {
     items,
     sales: toSales(raw.sales),
     payments: toPayments(raw.payments),
+    closes: toCloses(raw.closes),
     seededDemo: raw.seededDemo === true,
     settingsVersion: num(raw.settingsVersion, 0),
   }
@@ -157,6 +178,7 @@ const emptyState = (): StoreState => ({
   items: [],
   sales: [],
   payments: [],
+  closes: [],
 })
 
 /** Saves made before the shop moved to pesos pick up the new default once. */
@@ -216,6 +238,18 @@ export function mergePayments(...groups: Payment[][]): Payment[] {
   return out.sort((a, b) => b.at - a.at)
 }
 
+/** Closes from a restore and from the phone: the newer save for a day wins. */
+export function mergeCloses(...groups: DayClose[][]): DayClose[] {
+  const byDay = new Map<string, DayClose>()
+  for (const group of groups) {
+    for (const close of group) {
+      const known = byDay.get(close.day)
+      if (!known || close.at > known.at) byDay.set(close.day, close)
+    }
+  }
+  return [...byDay.values()].sort((a, b) => (a.day < b.day ? 1 : -1))
+}
+
 /* ------------------------------------------------------------------- files */
 
 const salesKey = (month: string) => `${SALES_PREFIX}${month}`
@@ -271,6 +305,7 @@ function shopText(state: StoreState): string {
     settings: state.settings,
     items: state.items,
     ...(state.payments?.length ? { payments: state.payments } : {}),
+    ...(state.closes?.length ? { closes: state.closes } : {}),
     ...(state.seededDemo ? { seededDemo: true } : {}),
     settingsVersion: CURRENT_SETTINGS_VERSION,
   })

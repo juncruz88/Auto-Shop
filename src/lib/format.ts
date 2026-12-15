@@ -338,6 +338,12 @@ export function dateLabel(ts: number) {
   return new Date(ts).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 }
 
+/** The date word for a day key like 2026-12-14, e.g. "Dec 14, 2026". */
+export function dayLabel(day: string) {
+  const [year, month, date] = day.split('-').map(Number)
+  return dateLabel(new Date(year, month - 1, date).getTime())
+}
+
 /** The local month a sale belongs to, e.g. 2026-11. It also names the month's sales file. */
 export function monthOf(at: number) {
   const date = new Date(at)

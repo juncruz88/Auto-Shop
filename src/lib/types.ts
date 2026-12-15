@@ -51,6 +51,20 @@ export type Payment = {
   at: number
 }
 
+/** The cash count saved for one day, so the close can be checked later. */
+export type DayClose = {
+  /** Local day key, e.g. 2026-12-14. One close is kept per day. */
+  day: string
+  /** When the cashier saved the count. */
+  at: number
+  /** Money counted in the drawer. */
+  counted: number
+  /** What the drawer should have held that day. */
+  expected: number
+  /** `counted - expected`. Below zero when the cash is short. */
+  gap: number
+}
+
 export type Settings = {
   storeName: string
   /** ISO 4217 code used for every price in the app. */
@@ -65,6 +79,8 @@ export type StoreState = {
   sales: Sale[]
   /** Payments against utang sales, newest first. */
   payments?: Payment[]
+  /** Saved day closes, newest day first. One per day. */
+  closes?: DayClose[]
   /** True while sample data from the first run is still in the store. */
   seededDemo?: boolean
   /** Bumped when a stored default changes, so older saves can be migrated once. */

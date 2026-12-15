@@ -6,7 +6,7 @@ import { Field, TextInput } from '../components/Field'
 import { AUTO_BACKUP_NAME, AUTO_DAYS, autoDayName, daysOnPhone, lastAutoSave, manualSaveLanded } from '../lib/auto-backup'
 import { isNativeApp, readQuietFile, saveTextFile, testFolderSave } from '../lib/save-file'
 import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, salesByMonth, timeLabel, type SalesMonth } from '../lib/format'
-import { mergePayments, mergeSaleLists, readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
+import { mergeCloses, mergePayments, mergeSaleLists, readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
 import type { Notify } from '../lib/toast'
 import { PageHeading } from './SellView'
 
@@ -132,12 +132,13 @@ export function SettingsView({ notify }: { notify: Notify }) {
   const applyBackup = () => {
     if (!pending) return
     // A day copy holds one month of sales. The older sales on this phone stay,
-    // and so do the utang payments made after that day.
+    // and so do the utang payments and closes saved after that day.
     const sales = pending.dayCopy ? mergeSaleLists(state.sales, pending.state.sales) : pending.state.sales
     const payments = pending.dayCopy
       ? mergePayments(state.payments ?? [], pending.state.payments ?? [])
       : pending.state.payments
-    actions.replaceAll({ ...pending.state, sales, payments })
+    const closes = pending.dayCopy ? mergeCloses(state.closes ?? [], pending.state.closes ?? []) : pending.state.closes
+    actions.replaceAll({ ...pending.state, sales, payments, closes })
     notify(`Backup restored — ${pending.state.items.length.toLocaleString()} items and ${sales.length.toLocaleString()} sales`)
     setPending(null)
   }

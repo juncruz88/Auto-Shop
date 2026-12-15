@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Clock, ReceiptText, RotateCcw, Share2, TrendingUp, Wallet } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, ClipboardCheck, Clock, ReceiptText, RotateCcw, Share2, TrendingUp, Wallet } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { BarChart } from '../components/BarChart'
@@ -10,6 +10,7 @@ import { parseMoney } from '../lib/csv'
 import {
   cashExpected,
   currentBucketIndex,
+  dayLabel,
   isCurrentPeriod,
   buckets,
   figureFit,
@@ -142,6 +143,8 @@ export function ReportsView({ notify }: { notify: Notify }) {
           </section>
 
           {mode === 'day' && <CashCount key={period.key} period={period} salesCount={summary.count} notify={notify} />}
+
+          {mode === 'day' && <SavedCloses />}
 
           {mode === 'day' && (
             <section className="card overflow-hidden">
@@ -317,8 +320,9 @@ async function copyText(text: string) {
 
 /** Day close: what the drawer should hold, the money the cashier counts, and the gap. */
 function CashCount({ period, salesCount, notify }: { period: Period; salesCount: number; notify: Notify }) {
-  const { state, money } = useStore()
-  const [counted, setCounted] = useState('')
+  const { state, actions, money } = useStore()
+  const saved = (state.closes ?? []).find((close) => close.day === period.key)
+  const [counted, setCounted] = useState(saved ? String(saved.counted) : '')
   const cash = useMemo(
     () => cashExpected(state.sales, state.payments ?? [], period),
     [state.sales, state.payments, period],
@@ -330,6 +334,13 @@ function CashCount({ period, salesCount, notify }: { period: Period; salesCount:
   const kind = gap === null ? 'none' : gap === 0 ? 'even' : gap > 0 ? 'over' : 'short'
   const expectedText = money(cash.expected)
   const gapText = gap === null ? '—' : money(Math.abs(gap))
+  const unsaved = countedValue !== null && (!saved || saved.counted !== countedValue || saved.expected !== cash.expected)
+
+  const saveClose = () => {
+    if (countedValue === null) return
+    actions.saveDayClose(period.key, countedValue, cash.expected)
+    notify('Day close saved')
+  }
 
   const shareClose = async () => {
     if (countedValue === null) return
@@ -382,10 +393,52 @@ function CashCount({ period, salesCount, notify }: { period: Period; salesCount:
       {cash.utang > 0 && (
         <p className="mt-2 text-[11px] leading-snug text-muted">Utang of {money(cash.utang)} on this day took no cash.</p>
       )}
+      {saved && <p className="mt-2 text-[11px] leading-snug text-muted">Close saved at {timeLabel(saved.at)}.</p>}
 
-      <Button variant="secondary" className="mt-3 w-full" disabled={countedValue === null} onClick={shareClose}>
+      <Button variant="primary" className="mt-3 w-full" disabled={!unsaved} onClick={saveClose}>
+        <Check size={15} /> Save the close
+      </Button>
+      <Button variant="secondary" className="mt-2 w-full" disabled={countedValue === null} onClick={shareClose}>
         <Share2 size={15} /> Share the close
       </Button>
+    </section>
+  )
+}
+
+/** Saved day closes, newest day first, so a past count can be checked later. */
+function SavedCloses() {
+  const { state, money } = useStore()
+  const closes = state.closes ?? []
+  if (!closes.length) return null
+  return (
+    <section className="card overflow-hidden">
+      <header className="flex items-center justify-between border-b border-line px-4 py-3">
+        <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink-2">
+          <ClipboardCheck size={15} /> Saved closes
+        </h2>
+        <span className="text-[11.5px] text-muted tabular-nums">{closes.length} total</span>
+      </header>
+      <ul className="divide-y divide-line">
+        {closes.slice(0, 12).map((close) => {
+          const kind = close.gap === 0 ? 'even' : close.gap > 0 ? 'over' : 'short'
+          return (
+            <li key={close.day} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2.5">
+              <span className="min-w-0">
+                <span className="block text-[12.5px] font-medium text-ink-2">{dayLabel(close.day)}</span>
+                <span className="block break-words text-[11px] text-muted tabular-nums">Counted {money(close.counted)}</span>
+              </span>
+              <span
+                className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11.5px] font-semibold tabular-nums ${GAP_KIND[kind].tone}`}
+              >
+                {kind === 'even' ? 'No gap' : `${GAP_KIND[kind].label} ${money(Math.abs(close.gap))}`}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      {closes.length > 12 && (
+        <p className="border-t border-line px-4 py-2 text-[11.5px] text-muted">Showing 12 of {closes.length} closes.</p>
+      )}
     </section>
   )
 }
