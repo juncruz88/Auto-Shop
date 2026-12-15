@@ -129,6 +129,14 @@ with no cost counts as no cost, so the card names how many such lines there are.
 A work order completed before the app saved a completion date counts from the last day it took money,
 or from the day it opened. The card says how many work orders it dated that way.
 
+## Parts cost and margin
+
+The **Inventory** page shows each part's cost and margin under its price, for example
+**Cost ₱80.00 · Margin ₱170.00 (68%)**. The margin is the price less the cost, and the percent is
+the margin as a share of the price. A part with no cost shows **No cost recorded**.
+
+Open a part to edit it, and the margin changes as you type the price and cost.
+
 ## Sales and tax by month
 
 **Collections** shows a **Sales and tax** card for one month at a time. Pick a month, or tap

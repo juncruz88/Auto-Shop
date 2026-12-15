@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Job, LineItem, Payment } from '../types';
-import { jobProfit, periodProfit } from './profit';
+import { itemMargin, jobProfit, periodProfit } from './profit';
 
 const line = (overrides: Partial<LineItem> = {}): LineItem => ({
   id: 'line-1',
@@ -34,6 +34,26 @@ const payment = (jobId: string, date: string, amount = 100): Payment => ({
   reference: '',
   date,
   createdAt: `${date}T10:00:00.000Z`,
+});
+
+describe('itemMargin', () => {
+  it('gives the money and the percent a part makes over its cost', () => {
+    expect(itemMargin(250, 80)).toEqual({ cost: 80, amount: 170, percent: 68 });
+  });
+
+  it('returns no margin when the item has no cost', () => {
+    expect(itemMargin(250)).toBeNull();
+    expect(itemMargin(250, Number.NaN)).toBeNull();
+    expect(itemMargin(250, -1)).toBeNull();
+  });
+
+  it('shows a loss below cost', () => {
+    expect(itemMargin(40, 50)).toEqual({ cost: 50, amount: -10, percent: -25 });
+  });
+
+  it('has no percent when the price is zero', () => {
+    expect(itemMargin(0, 0)).toEqual({ cost: 0, amount: 0, percent: null });
+  });
 });
 
 describe('jobProfit', () => {

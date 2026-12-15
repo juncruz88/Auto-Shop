@@ -14,6 +14,31 @@ export function lineCost(line: LineItem): number | undefined {
   return unit === undefined ? undefined : round2(unit * line.qty);
 }
 
+export interface ItemMargin {
+  /** What one unit cost the shop. */
+  cost: number;
+  /** Price less cost, for one unit. Negative when it sells below cost. */
+  amount: number;
+  /** The amount as a percent of the price. Null when the price is zero. */
+  percent: number | null;
+}
+
+/**
+ * What one unit of a catalog item makes over its cost. Returns null when the
+ * item has no cost recorded.
+ */
+export function itemMargin(price: number, cost?: number): ItemMargin | null {
+  const unit = costOf(cost);
+  if (unit === undefined) return null;
+  const safePrice = Number.isFinite(price) && price > 0 ? price : 0;
+  const amount = round2(safePrice - unit);
+  return {
+    cost: unit,
+    amount,
+    percent: safePrice > 0 ? round2((amount / safePrice) * 100) : null,
+  };
+}
+
 export interface JobProfit {
   /** What the shop billed for labor and parts, without tax. */
   billed: number;

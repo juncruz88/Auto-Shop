@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useShop } from '../store';
 import type { CatalogItem } from '../types';
 import { uid } from '../lib/format';
+import { itemMargin, type ItemMargin } from '../lib/profit';
 import { Badge, Button, Empty, Field, Modal, PageHeader } from './ui';
 import ScanModal from './ScanModal';
 
@@ -23,6 +24,27 @@ export default function Inventory() {
   const labor = state.items.filter((item) => item.kind === 'labor');
   const parts = state.items.filter((item) => item.kind === 'part');
   const lowStock = parts.filter((part) => (part.stock ?? 0) <= (part.reorderAt ?? 0));
+
+  /** The money a part makes over its cost, with the percent of its price. */
+  function marginLine(margin: ItemMargin): string {
+    const percent = margin.percent === null ? '' : ` (${Math.round(margin.percent)}%)`;
+    return `Margin ${money(margin.amount)}${percent}`;
+  }
+
+  /** A part's cost and margin on one line, or a note that it has no cost yet. */
+  function marginNote(price: number, cost?: number): string {
+    const margin = itemMargin(price, cost);
+    if (!margin) return 'No cost recorded';
+    return `Cost ${money(margin.cost)} · ${marginLine(margin)}`;
+  }
+
+  const costHint = !draft
+    ? ''
+    : draft.kind === 'part'
+      ? draft.cost === undefined
+        ? 'Optional. Type what you paid for one unit to see the margin.'
+        : `Optional. What you paid for one unit. ${marginNote(draft.price, draft.cost)}.`
+      : 'Optional. What you paid for one unit. The profit report uses it.';
 
   function adjustStock(item: CatalogItem, delta: number) {
     dispatch({ type: 'item/adjustStock', id: item.id, delta });
@@ -165,13 +187,24 @@ export default function Inventory() {
                 <tbody>
                   {parts.map((part) => {
                     const low = (part.stock ?? 0) <= (part.reorderAt ?? 0);
+                    const margin = itemMargin(part.price, part.cost);
                     return (
                       <tr key={part.id}>
                         <td>
                           <span className="cell-title">{part.name}</span>
                           <span className="cell-sub">{part.sku || 'No SKU'}</span>
                         </td>
-                        <td className="right amount">{money(part.price)}</td>
+                        <td className="right">
+                          <span className="amount">{money(part.price)}</span>
+                          {margin ? (
+                            <>
+                              <span className="cell-sub part-margin">Cost {money(margin.cost)}</span>
+                              <span className="cell-sub part-margin">{marginLine(margin)}</span>
+                            </>
+                          ) : (
+                            <span className="cell-sub">No cost recorded</span>
+                          )}
+                        </td>
                         <td className="center">
                           <div className="stock-cell">
                             <button
@@ -213,12 +246,21 @@ export default function Inventory() {
           <div className="mobile-cards wrap-lines">
             {parts.map((part) => {
               const low = (part.stock ?? 0) <= (part.reorderAt ?? 0);
+              const margin = itemMargin(part.price, part.cost);
               return (
                 <article className="part-card" key={part.id}>
                   <div className="part-card-head">
                     <span className="row-main">
                       <span className="row-title">{part.name}</span>
                       <span className="row-sub">{part.sku || 'No SKU'}</span>
+                      {margin ? (
+                        <>
+                          <span className="row-sub">Cost {money(margin.cost)}</span>
+                          <span className="row-sub">{marginLine(margin)}</span>
+                        </>
+                      ) : (
+                        <span className="row-sub">No cost recorded</span>
+                      )}
                     </span>
                     <span className="amount">{money(part.price)}</span>
                   </div>
@@ -307,7 +349,7 @@ export default function Inventory() {
                 onChange={(event) => setDraft({ ...draft, price: Number(event.target.value) })}
               />
             </Field>
-            <Field label="Cost" hint="Optional. What you paid for one unit. The profit report uses it.">
+            <Field label="Cost" hint={costHint}>
               <input
                 type="number"
                 min="0"

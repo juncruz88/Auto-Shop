@@ -603,6 +603,11 @@ textarea {
   color: var(--ink-soft);
 }
 
+/* A part's cost and margin under its price stay on their own lines. */
+.cell-sub.part-margin {
+  white-space: nowrap;
+}
+
 .right {
   text-align: right;
 }
