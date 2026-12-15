@@ -4,8 +4,9 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { Button } from '../components/Button'
 import { Field, TextInput } from '../components/Field'
 import { AUTO_BACKUP_NAME, AUTO_DAYS, autoDayName, daysOnPhone, lastAutoSave, manualSaveLanded } from '../lib/auto-backup'
+import { parseMoney } from '../lib/csv'
 import { isNativeApp, readQuietFile, saveTextFile, testFolderSave } from '../lib/save-file'
-import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, salesByMonth, timeLabel, type SalesMonth } from '../lib/format'
+import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, round2, salesByMonth, timeLabel, type SalesMonth } from '../lib/format'
 import { mergeCloses, mergePayments, mergeSaleLists, readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
 import type { Notify } from '../lib/toast'
 import { PageHeading } from './SellView'
@@ -16,6 +17,7 @@ type KeptFile = { key: string; label: string; count: number; name: string; where
 export function SettingsView({ notify }: { notify: Notify }) {
   const { state, actions, money } = useStore()
   const [name, setName] = useState(state.settings.storeName)
+  const [startingCash, setStartingCash] = useState(state.settings.startingCash ? String(state.settings.startingCash) : '')
   const [confirmReset, setConfirmReset] = useState(false)
   const [pending, setPending] = useState<Backup | null>(null)
   const [kept, setKept] = useState<KeptFile | null>(null)
@@ -33,6 +35,13 @@ export function SettingsView({ notify }: { notify: Notify }) {
   useEffect(() => {
     setName(state.settings.storeName)
   }, [state.settings.storeName])
+
+  // Follow a restore or reset, but keep the text as typed while the shop saves it.
+  useEffect(() => {
+    const typed = parseMoney(startingCash)
+    const shown = Number.isFinite(typed) ? round2(Math.max(0, typed)) : 0
+    if (shown !== state.settings.startingCash) setStartingCash(state.settings.startingCash ? String(state.settings.startingCash) : '')
+  }, [state.settings.startingCash, startingCash])
 
   // The folder is the record, so the days show up again after a reinstall.
   useEffect(() => {
@@ -251,6 +260,26 @@ export function SettingsView({ notify }: { notify: Notify }) {
                   if (Number.isFinite(next)) actions.setSettings({ lowStockAt: next })
                 }}
                 inputMode="numeric"
+                className="tabular-nums"
+              />
+            </Field>
+            <Field label="Starting cash" htmlFor="starting-cash" hint="change money in the drawer at open">
+              <TextInput
+                id="starting-cash"
+                value={startingCash}
+                onChange={(event) => {
+                  const raw = event.target.value
+                  setStartingCash(raw)
+                  if (raw.trim() === '') {
+                    actions.setSettings({ startingCash: 0 })
+                    return
+                  }
+                  const typed = parseMoney(raw)
+                  if (Number.isFinite(typed)) actions.setSettings({ startingCash: typed })
+                }}
+                inputMode="decimal"
+                autoComplete="off"
+                placeholder="0"
                 className="tabular-nums"
               />
             </Field>

@@ -102,7 +102,7 @@ export function demoStore(): StoreState {
   sales.sort((a, b) => b.at - a.at)
 
   return {
-    settings: { storeName: 'Corner Market', currency: 'PHP', lowStockAt: 5 },
+    settings: { storeName: 'Corner Market', currency: 'PHP', lowStockAt: 5, startingCash: 0 },
     items,
     sales,
     seededDemo: true,

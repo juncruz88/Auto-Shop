@@ -69,6 +69,8 @@ export type Settings = {
   currency: string
   /** Default low-stock threshold for new items. */
   lowStockAt: number
+  /** Change money kept in the drawer at the start of each day, added to the cash expected at close. */
+  startingCash: number
 }
 
 export type StoreState = {

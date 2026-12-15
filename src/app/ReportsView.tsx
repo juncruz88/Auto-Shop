@@ -327,8 +327,8 @@ function CashCount({ period, salesCount, notify }: { period: Period; salesCount:
   const saved = (state.closes ?? []).find((close) => close.day === period.key)
   const [counted, setCounted] = useState(saved ? String(saved.counted) : '')
   const cash = useMemo(
-    () => cashExpected(state.sales, state.payments ?? [], period),
-    [state.sales, state.payments, period],
+    () => cashExpected(state.sales, state.payments ?? [], period, state.settings.startingCash),
+    [state.sales, state.payments, period, state.settings.startingCash],
   )
 
   const typed = parseMoney(counted)
@@ -349,6 +349,7 @@ function CashCount({ period, salesCount, notify }: { period: Period; salesCount:
     if (countedValue === null) return
     const text = [
       `Day close — ${period.short}`,
+      ...(cash.starting > 0 ? [`Starting cash: ${money(cash.starting)}`] : []),
       `Cash expected: ${expectedText}`,
       `Cash counted: ${money(countedValue)}`,
       kind === 'even' ? 'No gap' : `${GAP_KIND[kind].label}: ${gapText}`,
@@ -366,6 +367,7 @@ function CashCount({ period, salesCount, notify }: { period: Period; salesCount:
       </h2>
 
       <dl className="mt-2 space-y-1.5 text-[12.5px]">
+        {cash.starting > 0 && <Row label="Starting cash" value={money(cash.starting)} />}
         <Row label="Cash sales" value={money(cash.sales)} />
         {cash.payments > 0 && <Row label="Paid on utang" value={money(cash.payments)} />}
       </dl>

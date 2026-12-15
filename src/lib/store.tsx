@@ -266,6 +266,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           storeName: next.storeName.trim() || prev.settings.storeName,
           currency: next.currency || prev.settings.currency,
           lowStockAt: Math.max(0, Math.floor(next.lowStockAt)),
+          startingCash: round2(Math.max(0, Number.isFinite(next.startingCash) ? next.startingCash : 0)),
         },
       }
     })

@@ -293,18 +293,20 @@ export function summarize(sales: Sale[], period: Period, topLimit = 8): Summary 
 
 /** What the drawer should hold for a period, and where the rest of the money went. */
 export type CashExpected = {
+  /** Change money in the drawer at the start of the day. */
+  starting: number
   /** Money from cash sales in the period, change already given back. */
   sales: number
   /** Money handed over against utang in the period. */
   payments: number
   /** Utang written in the period: goods went out, no cash came in. */
   utang: number
-  /** What should sit in the drawer now. */
+  /** What should sit in the drawer now: starting cash, cash sales and utang payments. */
   expected: number
 }
 
-/** Cash sales and money paid on utang make the cash a day should show. */
-export function cashExpected(sales: Sale[], payments: Payment[], period: Period): CashExpected {
+/** Starting cash, cash sales and money paid on utang make the cash a day should show. */
+export function cashExpected(sales: Sale[], payments: Payment[], period: Period, starting = 0): CashExpected {
   let cashSales = 0
   let utang = 0
   for (const sale of sales) {
@@ -317,11 +319,13 @@ export function cashExpected(sales: Sale[], payments: Payment[], period: Period)
     if (payment.at < period.start || payment.at >= period.end) continue
     paid += payment.amount
   }
+  const start = round2(Math.max(0, starting))
   return {
+    starting: start,
     sales: round2(cashSales),
     payments: round2(paid),
     utang: round2(utang),
-    expected: round2(cashSales + paid),
+    expected: round2(start + cashSales + paid),
   }
 }
 
