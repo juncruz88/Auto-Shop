@@ -510,7 +510,7 @@ export default function Payments() {
       <section className="card">
         <div className="card-head head-stack">
           <h2>Sales and tax</h2>
-          <span className="muted">{prettyMonth(month)}</span>
+          <span className="muted">Completed work orders</span>
         </div>
         <div className="month-pick">
           <input
@@ -557,9 +557,8 @@ export default function Payments() {
               </div>
             </div>
             <p className="muted profit-note">
-              Sales are labor and parts after any senior or PWD discount, without tax. Tax uses
-              each work order's own rate, and a tax-exempt work order adds none. Work orders
-              count by the day they were completed.
+              Sales are labor and parts after any discount, without tax. Tax uses each work
+              order's own rate. Work orders count by the day they were completed.
               {salesTax.undated > 0
                 ? ' A work order with no completion date counts from the last day it took money, or from the day it opened.'
                 : ''}

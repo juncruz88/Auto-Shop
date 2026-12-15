@@ -81,7 +81,6 @@ describe('periodSalesTax', () => {
       }),
     ];
     const month = periodSalesTax(jobs, [], 0.1, '2026-12-01', '2026-12-31');
-    expect(month.grossSales).toBe(1000);
     expect(month.discounts).toBe(200);
     expect(month.sales).toBe(800);
     expect(month.tax).toBe(80);

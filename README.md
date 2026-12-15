@@ -132,8 +132,7 @@ or from the day it opened. The card says how many work orders it dated that way.
 ## Sales and tax by month
 
 **Collections** shows a **Sales and tax** card for one month at a time. Pick a month, or tap
-**This month**. The card shows the sales before tax, the tax collected and the total with tax,
-for a chosen month of completed work orders.
+**This month**. The card shows the sales before tax, the tax collected and the total with tax.
 
 Sales are labor and parts after any senior or PWD discount, without tax. Tax uses each work
 order's own rate, and a tax-exempt work order adds no tax. Work orders count by the day they were

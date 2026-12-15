@@ -53,7 +53,7 @@ export interface ProfitTotal extends JobProfit {
 }
 
 /** The latest day money was taken on each work order. */
-export function lastMoneyDay(payments: Payment[]): Map<ID, string> {
+function lastMoneyDay(payments: Payment[]): Map<ID, string> {
   const days = new Map<ID, string>();
   payments.forEach((payment) => {
     const day = payment.date.slice(0, 10);
@@ -69,12 +69,31 @@ export function lastMoneyDay(payments: Payment[]): Map<ID, string> {
  * the app kept that day falls back to the last day it took money, then to the
  * day it opened, so an older job still lands in a real week.
  */
-export function completionDay(
+function completionDay(
   job: Pick<Job, 'id' | 'completedAt' | 'createdAt'>,
   moneyDays: Map<ID, string>,
 ): string {
   const stamp = job.completedAt ?? moneyDays.get(job.id) ?? job.createdAt ?? '';
   return stamp.slice(0, 10);
+}
+
+/**
+ * Completed work orders dated between two days, both ends included. Leave the
+ * range out for every completed work order.
+ */
+export function completedInPeriod(
+  jobs: Job[],
+  payments: Payment[],
+  from?: string,
+  to?: string,
+): Job[] {
+  const moneyDays = lastMoneyDay(payments);
+  return jobs.filter((job) => {
+    if (job.status !== 'completed') return false;
+    if (!from || !to) return true;
+    const day = completionDay(job, moneyDays);
+    return day >= from && day <= to;
+  });
 }
 
 /**
@@ -87,7 +106,6 @@ export function periodProfit(
   from?: string,
   to?: string,
 ): ProfitTotal {
-  const moneyDays = lastMoneyDay(payments);
   const total: ProfitTotal = {
     billed: 0,
     cost: 0,
@@ -96,12 +114,7 @@ export function periodProfit(
     jobCount: 0,
     undated: 0,
   };
-  jobs.forEach((job) => {
-    if (job.status !== 'completed') return;
-    if (from && to) {
-      const day = completionDay(job, moneyDays);
-      if (day < from || day > to) return;
-    }
+  completedInPeriod(jobs, payments, from, to).forEach((job) => {
     const entry = jobProfit(job);
     total.billed += entry.billed;
     total.cost += entry.cost;

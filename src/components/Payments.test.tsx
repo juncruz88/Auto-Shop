@@ -325,7 +325,9 @@ describe('sales and tax by month', () => {
       target: { value: '2020-01' },
     });
 
-    expect(card.textContent).toContain('January 2020');
+    expect((screen.getByLabelText('Sales and tax month') as HTMLInputElement).value).toBe(
+      '2020-01',
+    );
     expect(card.textContent).toContain('₱250.00');
     expect(card.textContent).toContain('₱25.00');
     expect(card.textContent).toContain('₱275.00');
