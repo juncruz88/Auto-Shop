@@ -1,0 +1,27 @@
+# Keep the action pins used by .github/workflows current, so they do not drift
+# onto a deprecated runner runtime between manual bumps.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    # One grouped pull request instead of one per action, so the default
+    # open-pull-requests-limit of 5 cannot push any bump out of the queue.
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    # React and React DOM must move together with their type packages. Splitting
+    # them leaves react-dom 18 installed against React 19 types, so npm ci fails.
+    groups:
+      react:
+        patterns:
+          - "react"
+          - "react-dom"
+          - "@types/react"
+          - "@types/react-dom"

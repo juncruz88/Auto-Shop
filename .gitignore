@@ -1,3 +1,25 @@
+# Default branch rules
+node_modules/
+dist/
+test-results/
+playwright-report/
+public/downloads/
+.wrangler/
+.singlefile-build/
+.apk-build/
+.manongtom-apk-build/
+dist-manongtom/
+artifacts/
+*.idsig
+downloads/*.signing
+# Signing keys stay out of the repo.
+*.jks
+*.keystore
+.DS_Store
+*.log
+keys-private/
+
+# Sheet cleaner local files
 /freebuff-sites-build/
 /android/build/
 /Sente-Retail.apk

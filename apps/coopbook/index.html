@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Coopbook — farm records</title>
+    <meta
+      name="description"
+      content="Offline record book for piggeries, poultry, cattle and goats: batches, feed, weights, health, sales and backups."
+    />
+    <meta name="theme-color" content="#1f5d3a" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="icon.svg" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <p class="brand"><img src="icon.svg" alt="" width="26" height="26" />Coopbook</p>
+      <p class="farm" id="farm-name">Your farm</p>
+    </header>
+    <nav class="tabs" aria-label="Sections">
+      <a href="#dashboard" data-tab="dashboard">Dashboard</a>
+      <a href="#batches" data-tab="batches">Batches</a>
+      <a href="#feed" data-tab="feed">Feed</a>
+      <a href="#growth" data-tab="growth">Growth</a>
+      <a href="#health" data-tab="health">Health</a>
+      <a href="#sales" data-tab="sales">Sales</a>
+      <a href="#reports" data-tab="reports">Reports</a>
+      <a href="#settings" data-tab="settings">Settings</a>
+    </nav>
+    <main id="view" class="view"></main>
+    <p class="foot-note">
+      Records stay on this device. Download a backup in Settings before changing phones or clearing the browser.
+    </p>
+    <div id="modal-root"></div>
+    <input id="restore-file" type="file" accept="application/json,.json" hidden />
+    <script type="module" src="app.js"></script>
+  </body>
+</html>

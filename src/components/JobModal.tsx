@@ -1,0 +1,656 @@
+import { useState } from 'react';
+import { useShop } from '../store';
+import type { CatalogItem, Job, LineItem } from '../types';
+import {
+  JOB_STATUS,
+  JOB_STATUS_ORDER,
+  addDays,
+  jobTotals,
+  prettyDate,
+  taxPercent,
+  uid,
+} from '../lib/format';
+import {
+  PAYMENT_METHOD_LABEL,
+  creditMovesForJob,
+  editCreditHandback,
+  jobPaymentTotals,
+  pastDayDeleteNote,
+  paymentDeleteShortfall,
+  paymentsForJob,
+} from '../lib/payments';
+import { Button, Field, Modal } from './ui';
+import ScanModal from './ScanModal';
+import PaymentModal from './PaymentModal';
+import InvoiceModal from './InvoiceModal';
+
+/** A tax rate as a percentage typed into the field: 0.0825 → "8.25". */
+function rateText(rate: number): string {
+  return Number.isFinite(rate) ? String(Number((rate * 100).toFixed(2))) : '0';
+}
+
+function blankJob(defaultNumber: number, customerId: string, vehicleId: string, mileage: number): Job {
+  return {
+    id: uid(),
+    number: defaultNumber,
+    customerId,
+    vehicleId,
+    status: 'estimate',
+    technician: '',
+    promisedAt: addDays(1),
+    mileageIn: mileage,
+    notes: '',
+    createdAt: new Date().toISOString(),
+    items: [],
+  };
+}
+
+export default function JobModal({ job, onClose }: { job: Job | null; onClose: () => void }) {
+  const { state, dispatch, money } = useShop();
+  const [form, setForm] = useState<Job>(() => {
+    if (job) return { ...job, items: job.items.map((item) => ({ ...item })) };
+    const customer = state.customers[0];
+    const vehicle = state.vehicles.find((v) => v.customerId === customer?.id);
+    return blankJob(
+      state.nextJobNumber,
+      customer?.id ?? '',
+      vehicle?.id ?? '',
+      vehicle?.mileage ?? 0,
+    );
+  });
+  const [taxInput, setTaxInput] = useState(() => rateText(job?.taxRate ?? state.taxRate));
+  // Text typed into a line's quantity or price, kept while the field is edited
+  // so a half-typed number does not jump back to the saved one.
+  const [lineText, setLineText] = useState<Record<string, { qty?: string; price?: string }>>({});
+  const [scanning, setScanning] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const [invoicing, setInvoicing] = useState(false);
+  const [custom, setCustom] = useState({
+    kind: 'labor' as 'labor' | 'part',
+    description: '',
+    qty: '1',
+    price: '',
+  });
+
+  const vehicles = state.vehicles.filter((vehicle) => vehicle.customerId === form.customerId);
+  const typedTax = Number(taxInput);
+  const taxValid =
+    taxInput.trim() !== '' && Number.isFinite(typedTax) && typedTax >= 0 && typedTax <= 50;
+  // A saved work order keeps the rate it was written with until the shop types a
+  // new one in the Tax row to re-quote it; a new one starts on the shop rate.
+  const jobTaxRate = taxValid
+    ? Math.round(typedTax * 100) / 10000
+    : form.taxRate ?? state.taxRate;
+  const totals = jobTotals({ ...form, taxRate: jobTaxRate }, state.taxRate);
+  // Offer the shop rate whenever this work order is not already quoted at it.
+  const offerShopRate = !taxValid || jobTaxRate !== state.taxRate;
+  // Payments always attach to the saved work order, not to unsaved edits above.
+  const savedJob = job ? state.jobs.find((entry) => entry.id === job.id) ?? null : null;
+  const jobPayments = savedJob ? paymentsForJob(state.payments, savedJob.id) : [];
+  const jobMoves = savedJob ? creditMovesForJob(state.creditMoves, savedJob.id) : [];
+  const jobNumber = (id?: string) =>
+    state.jobs.find((entry) => entry.id === id)?.number ?? '?';
+  const paymentTotals = savedJob
+    ? jobPaymentTotals(savedJob, state.payments, state.taxRate, state.creditMoves)
+    : null;
+  // What the money on this work order looks like once the staged rate and lines
+  // are saved, so a re-quote shows its effect on paid and due before saving.
+  const stagedJob = savedJob
+    ? {
+        ...savedJob,
+        taxExempt: form.taxExempt === true,
+        taxRate: jobTaxRate,
+        items: form.items,
+      }
+    : null;
+  const stagedTotals = stagedJob
+    ? jobPaymentTotals(stagedJob, state.payments, state.taxRate, state.creditMoves)
+    : null;
+  const hasSettledMoney = jobPayments.length > 0 || jobMoves.length > 0;
+  // Any edit that moves the total — a re-quote or changed lines — is measured
+  // against the money already on the work order.
+  const pricingChanged = Boolean(
+    paymentTotals && stagedTotals && Math.abs(stagedTotals.total - paymentTotals.total) > 0.004,
+  );
+  // Credit already moved off this work order must not become refundable again,
+  // whether a cheaper line or a lower rate dropped the total.
+  const unfundedCredit =
+    savedJob && stagedJob && pricingChanged
+      ? editCreditHandback(savedJob, stagedJob, state.payments, state.taxRate, state.creditMoves)
+      : 0;
+  // A settled work order must not quietly start owing money again.
+  const leavesOwing = Boolean(
+    paymentTotals?.status === 'paid' && stagedTotals && stagedTotals.balance > 0,
+  );
+  const requoteNote =
+    !stagedTotals || !pricingChanged || !hasSettledMoney
+      ? null
+      : unfundedCredit > 0
+        ? `Saving would hand back ${money(unfundedCredit)} of credit this work order already sent to another job or refunded. Raise the total back, or undo that move first.`
+        : stagedTotals.balance > 0
+          ? `After saving: ${money(stagedTotals.paid)} paid, ${money(stagedTotals.balance)} due.`
+          : stagedTotals.credit > 0
+            ? `After saving: ${money(stagedTotals.paid)} paid, ${money(stagedTotals.credit)} credit to refund or move.`
+            : `After saving: ${money(stagedTotals.paid)} paid — settled.`;
+  const labor = state.items.filter((item) => item.kind === 'labor');
+  const parts = state.items.filter((item) => item.kind === 'part');
+  const technicians = Array.from(
+    new Set(state.jobs.map((entry) => entry.technician).filter(Boolean)),
+  );
+
+  const patch = (next: Partial<Job>) => setForm((current) => ({ ...current, ...next }));
+
+  function chooseCustomer(customerId: string) {
+    const firstVehicle = state.vehicles.find((vehicle) => vehicle.customerId === customerId);
+    setForm((current) => ({
+      ...current,
+      customerId,
+      vehicleId: firstVehicle?.id ?? '',
+      mileageIn: firstVehicle?.mileage ?? current.mileageIn,
+    }));
+  }
+
+  /** Re-price a saved line from its quantity or price field. */
+  function editLine(line: LineItem, field: 'qty' | 'price', text: string) {
+    setLineText((current) => ({
+      ...current,
+      [line.id]: { ...current[line.id], [field]: text },
+    }));
+    const value = Number(text);
+    if (text.trim() === '' || !Number.isFinite(value)) return;
+    const qty = field === 'qty' ? value : line.qty;
+    const price = field === 'price' ? value : line.unitPrice;
+    if (qty <= 0 || price < 0) return;
+    patch({
+      items: form.items.map((entry) =>
+        entry.id === line.id
+          ? {
+              ...entry,
+              qty: field === 'qty' ? value : entry.qty,
+              unitPrice: field === 'price' ? value : entry.unitPrice,
+            }
+          : entry,
+      ),
+    });
+  }
+
+  /** Put a line's field back on its saved number when the edit ends. */
+  function clearLineText(id: string) {
+    setLineText((current) => {
+      if (!current[id]) return current;
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  }
+
+  function addItemLine(item: CatalogItem) {
+    const line: LineItem = {
+      id: uid(),
+      itemId: item.id,
+      kind: item.kind,
+      description: item.name,
+      qty: 1,
+      unitPrice: item.price,
+    };
+    patch({ items: [...form.items, line] });
+  }
+
+  function addCatalogLine(id: string) {
+    const item = state.items.find((entry) => entry.id === id);
+    if (!item) return;
+    if (item.kind === 'part' && (item.stock ?? 0) <= 0) return;
+    addItemLine(item);
+  }
+
+  function addCustomLine() {
+    const price = Number(custom.price);
+    const qty = Number(custom.qty);
+    if (!custom.description.trim() || !Number.isFinite(price) || price < 0) return;
+    if (!Number.isFinite(qty) || qty <= 0) return;
+    const line: LineItem = {
+      id: uid(),
+      kind: custom.kind,
+      description: custom.description.trim(),
+      qty,
+      unitPrice: price,
+    };
+    patch({ items: [...form.items, line] });
+    setCustom({ kind: custom.kind, description: '', qty: '1', price: '' });
+  }
+
+  const valid = Boolean(form.customerId && form.vehicleId);
+
+  return (
+    <Modal
+      title={job ? `Work order #${job.number}` : 'New work order'}
+      subtitle={
+        job
+          ? `${state.customers.find((c) => c.id === job.customerId)?.name ?? 'Customer'} · ${
+              state.vehicles.find((v) => v.id === job.vehicleId)?.plate ?? 'No plate'
+            }`
+          : 'Write up the job, add labor and parts, then send it for approval.'
+      }
+      onClose={onClose}
+      size="lg"
+      footer={
+        <>
+          <div className="totals-inline">
+            <span>
+              Labor <strong>{money(totals.labor)}</strong>
+            </span>
+            <span>
+              Parts <strong>{money(totals.parts)}</strong>
+            </span>
+            <span>
+              Tax <strong>{form.taxExempt ? 'Exempt' : money(totals.tax)}</strong>
+            </span>
+            <span className="grand">
+              Total <strong>{money(totals.total)}</strong>
+            </span>
+          </div>
+          <div className="foot-actions">
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              disabled={!valid || !taxValid || unfundedCredit > 0}
+              onClick={() => {
+                if (leavesOwing && stagedTotals) {
+                  const confirmed = window.confirm(
+                    `This work order is already paid in full. Saving leaves ${money(stagedTotals.balance)} due. Save anyway?`,
+                  );
+                  if (!confirmed) return;
+                }
+                dispatch({ type: 'job/save', job: { ...form, taxRate: jobTaxRate } });
+                onClose();
+              }}
+            >
+              {job ? 'Save changes' : 'Create work order'}
+            </Button>
+          </div>
+        </>
+      }
+    >
+      {savedJob ? (
+        <div className="invoice-open-row">
+          <span className="muted">Give the customer a copy of this work order.</span>
+          <Button variant="secondary" size="sm" onClick={() => setInvoicing(true)}>
+            Invoice / receipt
+          </Button>
+        </div>
+      ) : null}
+      <div className="form-grid cols-2">
+        <Field label="Customer">
+          <select value={form.customerId} onChange={(event) => chooseCustomer(event.target.value)}>
+            <option value="">Select a customer…</option>
+            {state.customers.map((customer) => (
+              <option key={customer.id} value={customer.id}>
+                {customer.name} · {customer.phone}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Vehicle">
+          <select
+            value={form.vehicleId}
+            onChange={(event) => {
+              const vehicle = state.vehicles.find((v) => v.id === event.target.value);
+              patch({ vehicleId: event.target.value, mileageIn: vehicle?.mileage ?? form.mileageIn });
+            }}
+            disabled={vehicles.length === 0}
+          >
+            <option value="">{vehicles.length ? 'Select a vehicle…' : 'No vehicles on file'}</option>
+            {vehicles.map((vehicle) => (
+              <option key={vehicle.id} value={vehicle.id}>
+                {vehicle.year} {vehicle.make} {vehicle.model} · {vehicle.plate}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Status">
+          <select
+            value={form.status}
+            onChange={(event) => patch({ status: event.target.value as Job['status'] })}
+          >
+            {JOB_STATUS_ORDER.map((status) => (
+              <option key={status} value={status}>
+                {JOB_STATUS[status].label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Technician">
+          <input
+            value={form.technician}
+            list="technicians"
+            onChange={(event) => patch({ technician: event.target.value })}
+            placeholder="Assign to…"
+          />
+          <datalist id="technicians">
+            {technicians.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+        </Field>
+        <Field label="Promised date">
+          <input
+            type="date"
+            value={form.promisedAt}
+            onChange={(event) => patch({ promisedAt: event.target.value })}
+          />
+        </Field>
+        <Field label="Mileage in">
+          <input
+            type="number"
+            value={form.mileageIn || ''}
+            onChange={(event) => patch({ mileageIn: Number(event.target.value) || 0 })}
+          />
+        </Field>
+        <div className="field">
+          <span className="field-label">Tax</span>
+          <div className="tax-row">
+            <span className="check-row">
+              <input
+                type="checkbox"
+                aria-label="Tax exempt"
+                checked={form.taxExempt === true}
+                onChange={(event) => patch({ taxExempt: event.target.checked })}
+              />
+              <span>Tax exempt</span>
+            </span>
+            <span className="tax-rate">
+              <input
+                type="number"
+                min="0"
+                max="50"
+                step="0.01"
+                inputMode="decimal"
+                aria-label="Work order tax rate (%)"
+                value={taxInput}
+                onChange={(event) => setTaxInput(event.target.value)}
+              />
+              <span>%</span>
+            </span>
+            {offerShopRate ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setTaxInput(rateText(state.taxRate))}
+              >
+                Use shop rate ({taxPercent(state.taxRate)})
+              </Button>
+            ) : null}
+          </div>
+          <span className="field-hint">
+            {form.taxExempt
+              ? 'No tax is added to this work order.'
+              : !taxValid
+                ? 'Enter a rate between 0 and 50.'
+                : jobTaxRate !== state.taxRate
+                  ? `Quoted at ${taxPercent(jobTaxRate)}. New work orders use ${taxPercent(state.taxRate)} — tap Use shop rate to re-quote this one.`
+                  : `Tax ${taxPercent(jobTaxRate)} is added to labor and parts.`}
+          </span>
+          {requoteNote ? (
+            <span
+              className={
+                unfundedCredit > 0 ? 'field-hint tax-preview blocked' : 'field-hint tax-preview'
+              }
+            >
+              {requoteNote}
+            </span>
+          ) : null}
+        </div>
+        <Field label="Notes" className="span-2">
+          <textarea
+            rows={2}
+            value={form.notes}
+            onChange={(event) => patch({ notes: event.target.value })}
+            placeholder="Customer concern, inspection findings, approvals…"
+          />
+        </Field>
+      </div>
+
+      <div className="section-head">
+        <h3>Labor & parts</h3>
+        <div className="section-actions">
+          <span className="muted">{form.items.length} line items</span>
+          <Button variant="secondary" size="sm" onClick={() => setScanning(true)}>
+            Scan part
+          </Button>
+        </div>
+      </div>
+
+      <div className="line-items">
+        {form.items.length === 0 ? (
+          <p className="muted">No lines yet. Add a service or part from the catalog below.</p>
+        ) : (
+          form.items.map((line) => (
+            <div className="line-item line-item-edit" key={line.id}>
+              <div className="line-main">
+                <span className="line-name">{line.description}</span>
+                <span className="line-meta">{line.kind === 'labor' ? 'Labor' : 'Part'}</span>
+              </div>
+              <div className="line-edit">
+                <label className="line-edit-field qty">
+                  <span>Qty</span>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    inputMode="decimal"
+                    aria-label={`Quantity for ${line.description}`}
+                    value={lineText[line.id]?.qty ?? String(line.qty)}
+                    onChange={(event) => editLine(line, 'qty', event.target.value)}
+                    onBlur={() => clearLineText(line.id)}
+                  />
+                </label>
+                <label className="line-edit-field">
+                  <span>Price</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    aria-label={`Unit price for ${line.description}`}
+                    value={lineText[line.id]?.price ?? line.unitPrice.toFixed(2)}
+                    onChange={(event) => editLine(line, 'price', event.target.value)}
+                    onBlur={() => clearLineText(line.id)}
+                  />
+                </label>
+              </div>
+              <span className="line-total">{money(line.qty * line.unitPrice)}</span>
+              <button
+                className="icon-btn small"
+                aria-label={`Remove ${line.description}`}
+                onClick={() =>
+                  patch({ items: form.items.filter((entry) => entry.id !== line.id) })
+                }
+              >
+                ×
+              </button>
+            </div>
+          ))
+        )}
+      </div>
+
+      <div className="add-line">
+        <select
+          className="catalog-select"
+          value=""
+          onChange={(event) => addCatalogLine(event.target.value)}
+        >
+          <option value="">Add from catalog…</option>
+          <optgroup label="Services">
+            {labor.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name} — {money(item.price)}
+              </option>
+            ))}
+          </optgroup>
+          <optgroup label="Parts">
+            {parts.map((item) => (
+              <option key={item.id} value={item.id} disabled={(item.stock ?? 0) <= 0}>
+                {item.name} — {money(item.price)} ({item.stock ?? 0} in stock)
+              </option>
+            ))}
+          </optgroup>
+        </select>
+      </div>
+
+      <div className="custom-line">
+        <select
+          value={custom.kind}
+          onChange={(event) =>
+            setCustom({ ...custom, kind: event.target.value as 'labor' | 'part' })
+          }
+          aria-label="Line type"
+        >
+          <option value="labor">Labor</option>
+          <option value="part">Part</option>
+        </select>
+        <input
+          placeholder="Custom description"
+          value={custom.description}
+          onChange={(event) => setCustom({ ...custom, description: event.target.value })}
+        />
+        <input
+          className="narrow"
+          type="number"
+          min="1"
+          value={custom.qty}
+          onChange={(event) => setCustom({ ...custom, qty: event.target.value })}
+          aria-label="Quantity"
+        />
+        <input
+          className="narrow"
+          type="number"
+          min="0"
+          step="0.01"
+          placeholder="Price"
+          value={custom.price}
+          onChange={(event) => setCustom({ ...custom, price: event.target.value })}
+          aria-label="Unit price"
+        />
+        <Button variant="secondary" onClick={addCustomLine}>
+          Add line
+        </Button>
+      </div>
+
+      <div className="section-head">
+        <h3>Payments</h3>
+        {stagedTotals ? (
+          <div className="section-actions section-actions-note">
+            <span className="muted">
+              {money(stagedTotals.paid)} paid ·{' '}
+              {stagedTotals.balance > 0
+                ? `${money(stagedTotals.balance)} due`
+                : stagedTotals.credit > 0
+                  ? `${money(stagedTotals.credit)} credit`
+                  : 'settled'}
+            </span>
+            {stagedTotals.balance > 0 ? (
+              <Button variant="secondary" size="sm" onClick={() => setPaying(true)}>
+                Record payment
+              </Button>
+            ) : stagedTotals.paid > 0 ? (
+              <Button variant="ghost" size="sm" onClick={() => setPaying(true)}>
+                Payments
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+
+      {!savedJob ? (
+        <p className="muted">Save this work order to start recording payments against it.</p>
+      ) : jobPayments.length === 0 ? (
+        <p className="muted">No payments recorded yet.</p>
+      ) : (
+        <div className="line-items">
+          {jobPayments.map((payment) => (
+            <div className="line-item" key={payment.id}>
+              <div className="line-main">
+                <span className="line-name">
+                  {PAYMENT_METHOD_LABEL[payment.method]}
+                  {payment.reference ? ` · ${payment.reference}` : ''}
+                </span>
+                <span className="line-meta">{prettyDate(payment.date)}</span>
+              </div>
+              <span className="line-total">{money(payment.amount)}</span>
+              <button
+                className="icon-btn small"
+                aria-label={`Delete payment of ${money(payment.amount)}`}
+                onClick={() => {
+                  if (savedJob) {
+                    const uncovered = paymentDeleteShortfall(
+                      savedJob,
+                      state.payments,
+                      payment,
+                      state.taxRate,
+                      state.creditMoves,
+                    );
+                    if (uncovered > 0) {
+                      window.alert(
+                        `This payment covers ${money(uncovered)} of credit that already moved off this work order. Undo that credit move before deleting the payment.`,
+                      );
+                      return;
+                    }
+                  }
+                  const note = pastDayDeleteNote('receipt', payment.date);
+                  if (window.confirm(`${note}Delete this ${money(payment.amount)} payment?`)) {
+                    dispatch({ type: 'payment/delete', id: payment.id });
+                  }
+                }}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {jobMoves.length > 0 ? (
+        <>
+          <div className="section-head">
+            <h3>Credit activity</h3>
+          </div>
+          <div className="line-items">
+            {jobMoves.map((move) => {
+              const incoming = move.toJobId === savedJob?.id;
+              const label =
+                move.kind === 'refund'
+                  ? `Refund · ${PAYMENT_METHOD_LABEL[move.method ?? 'cash']}`
+                  : incoming
+                    ? `Credit from #${jobNumber(move.fromJobId)}`
+                    : `Credit applied to #${jobNumber(move.toJobId)}`;
+              return (
+                <div className="line-item" key={move.id}>
+                  <div className="line-main">
+                    <span className="line-name">{label}</span>
+                    <span className="line-meta">
+                      {prettyDate(move.date)}
+                      {move.reference ? ` · ${move.reference}` : ''}
+                    </span>
+                  </div>
+                  <span className={incoming ? 'line-total credit' : 'line-total'}>
+                    {incoming ? '+' : '-'}
+                    {money(move.amount)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      ) : null}
+
+      {scanning ? <ScanModal onClose={() => setScanning(false)} onPick={addItemLine} /> : null}
+      {paying && savedJob ? (
+        <PaymentModal job={savedJob} onClose={() => setPaying(false)} />
+      ) : null}
+      {invoicing && savedJob ? (
+        <InvoiceModal job={savedJob} onClose={() => setInvoicing(false)} />
+      ) : null}
+    </Modal>
+  );
+}
