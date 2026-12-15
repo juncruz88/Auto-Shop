@@ -14,10 +14,19 @@ import { PageHeading } from './SellView'
 /** A month whose file was just saved, still on the phone until the user takes it off. */
 type KeptFile = { key: string; label: string; count: number; name: string; where: string | null }
 
+/** Text for the starting cash box; zero shows as empty so the placeholder shows. */
+const cashText = (value: number) => (value > 0 ? String(value) : '')
+
+/** Stored number for typed starting cash text; empty or bad text counts as zero. */
+const cashValue = (raw: string) => {
+  const typed = parseMoney(raw)
+  return Number.isFinite(typed) ? round2(Math.max(0, typed)) : 0
+}
+
 export function SettingsView({ notify }: { notify: Notify }) {
   const { state, actions, money } = useStore()
   const [name, setName] = useState(state.settings.storeName)
-  const [startingCash, setStartingCash] = useState(state.settings.startingCash ? String(state.settings.startingCash) : '')
+  const [startingCash, setStartingCash] = useState(cashText(state.settings.startingCash))
   const [confirmReset, setConfirmReset] = useState(false)
   const [pending, setPending] = useState<Backup | null>(null)
   const [kept, setKept] = useState<KeptFile | null>(null)
@@ -38,9 +47,7 @@ export function SettingsView({ notify }: { notify: Notify }) {
 
   // Follow a restore or reset, but keep the text as typed while the shop saves it.
   useEffect(() => {
-    const typed = parseMoney(startingCash)
-    const shown = Number.isFinite(typed) ? round2(Math.max(0, typed)) : 0
-    if (shown !== state.settings.startingCash) setStartingCash(state.settings.startingCash ? String(state.settings.startingCash) : '')
+    if (cashValue(startingCash) !== state.settings.startingCash) setStartingCash(cashText(state.settings.startingCash))
   }, [state.settings.startingCash, startingCash])
 
   // The folder is the record, so the days show up again after a reinstall.
@@ -263,22 +270,17 @@ export function SettingsView({ notify }: { notify: Notify }) {
                 className="tabular-nums"
               />
             </Field>
-            <Field label="Starting cash" htmlFor="starting-cash" hint="change money in the drawer at open">
+            <Field label="Starting cash" htmlFor="starting-cash" hint="change in the drawer at open">
               <TextInput
                 id="starting-cash"
                 value={startingCash}
                 onChange={(event) => {
                   const raw = event.target.value
                   setStartingCash(raw)
-                  if (raw.trim() === '') {
-                    actions.setSettings({ startingCash: 0 })
-                    return
-                  }
-                  const typed = parseMoney(raw)
+                  const typed = raw.trim() === '' ? 0 : parseMoney(raw)
                   if (Number.isFinite(typed)) actions.setSettings({ startingCash: typed })
                 }}
                 inputMode="decimal"
-                autoComplete="off"
                 placeholder="0"
                 className="tabular-nums"
               />

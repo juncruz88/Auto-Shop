@@ -306,7 +306,7 @@ export type CashExpected = {
 }
 
 /** Starting cash, cash sales and money paid on utang make the cash a day should show. */
-export function cashExpected(sales: Sale[], payments: Payment[], period: Period, starting = 0): CashExpected {
+export function cashExpected(sales: Sale[], payments: Payment[], period: Period, starting: number): CashExpected {
   let cashSales = 0
   let utang = 0
   for (const sale of sales) {
