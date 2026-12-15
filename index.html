@@ -286,7 +286,8 @@ label[hidden],.recipe[hidden]{display:none}
     <p class="note" id="checkNote"></p>
     <div id="balWrap" hidden>
       <p class="hint" style="margin:16px 0 8px"><b>Balance check</b> for a bank statement. Each row's balance must equal the balance on the row above plus that row's amount. The opening balance plus all the amounts must equal the closing balance. This reads the rows in the order of the file, so sorting does not change it.</p>
-      <div class="grid" style="margin:0 0 10px">
+      <p class="note" id="balNeed" hidden></p>
+      <div class="grid" id="balPick" style="margin:0 0 10px">
         <label>Balance column
           <select id="balCol"></select>
         </label>
@@ -1299,11 +1300,16 @@ function renderControls(){
     +state.cols.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('');
   cc.value=keepCol&&state.cols.some(c=>c.orig===+keepCol)?keepCol:'-1';
   /* the two money columns: a guess from the titles, and the lists for any table */
-  const pick=re=>visible.find(c=>kindAt(c.orig)==='num'&&!NOT_MONEY.test(c.title)
-    &&re.test(c.title.trim().replace(/[\s._\/-]+/g,' ')));
+  const moneyT=c=>c.title.trim().replace(/[\s._\-\/]+/g,' ');
+  const pick=re=>numeric.find(c=>!NOT_MONEY.test(c.title)&&re.test(moneyT(c)));
   let guessOut=pick(OUT_TITLE), guessIn=pick(IN_TITLE);
   /* one title that names both sides ("Debit/Credit") picks neither */
   if(guessOut&&guessIn&&guessOut===guessIn) guessOut=guessIn=null;
+  /* a column that holds only money out (Debit, Withdrawal) or only money in (Credit, Deposit) is not one amount */
+  const sideCol=c=>{
+    const t=moneyT(c);
+    return !NOT_MONEY.test(c.title)&&OUT_TITLE.test(t)!==IN_TITLE.test(t);
+  };
   const fill=(sel,guess)=>{
     const old=sel.value===''?-1:+sel.value;
     /* only a column that holds numbers can be money, so a text column never appears */
@@ -1339,16 +1345,28 @@ function renderControls(){
   if(bc&&ba){
     const balGuess=numeric.find(c=>BAL_TITLE.test(c.title.trim()));
     const col=numeric.some(c=>c.orig===balPick.col)?balPick.col:(balGuess?balGuess.orig:-1);
-    const amtGuess=numeric.find(c=>c.orig!==col&&AMT_TITLE.test(c.title.trim()))
-      ||(state.sumCol>=0?numeric.find(c=>c.orig===state.sumCol&&c.orig!==col):null)
-      ||numeric.find(c=>c.orig!==col);
-    const amt=numeric.some(c=>c.orig===balPick.amt&&c.orig!==col)?balPick.amt:(amtGuess?amtGuess.orig:-1);
+    const singleAmt=numeric.find(c=>c.orig!==col&&AMT_TITLE.test(c.title.trim())&&!sideCol(c));
+    /* a statement with separate Debit and Credit columns has no single amount, so the check
+       cannot run until the two columns are merged; a wrong amount would warn on every row */
+    const needMerge=col>=0&&!singleAmt&&numeric.some(c=>c.orig!==col&&sideCol(c));
+    const amtGuess=singleAmt
+      ||(state.sumCol>=0?numeric.find(c=>c.orig===state.sumCol&&c.orig!==col&&!sideCol(c)):null)
+      ||(needMerge?null:numeric.find(c=>c.orig!==col&&!sideCol(c)));
+    const amt=needMerge?-1:numeric.some(c=>c.orig===balPick.amt&&c.orig!==col)?balPick.amt:(amtGuess?amtGuess.orig:-1);
     balPick={col,amt};
     bc.innerHTML=numeric.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('')||'<option value="-1">No column</option>';
     ba.innerHTML=numeric.map(c=>'<option value="'+c.orig+'">'+esc(c.title)+'</option>').join('')||'<option value="-1">No column</option>';
     bc.value=String(col); ba.value=String(amt);
+    /* say what to do first instead of showing pickers that can only warn falsely */
+    const need=$('#balNeed');
+    if(need){
+      need.hidden=!needMerge;
+      need.textContent=needMerge
+        ?'This statement has separate money out and money in columns, but no single amount column. The balance check needs one amount column. Merge the two columns first: in step 2, pick the Money out column and the Money in column, then press “Make one amount column from these”.':'';
+    }
+    $('#balPick').hidden=needMerge;
     /* a table with no column that looks like a balance is not a statement, so the block stays out of the way */
-    $('#balWrap').hidden=!(col>=0&&amt>=0&&col!==amt);
+    $('#balWrap').hidden=!(col>=0&&(needMerge||(amt>=0&&col!==amt)));
   }
 }
 
@@ -1675,7 +1693,9 @@ function renderBalance(){
   const wrap=$('#balWrap'), list=$('#balList'), status=$('#balStatus');
   if(!wrap||!list||!status) return;
   const col=+($('#balCol')||{value:-1}).value, amt=+($('#balAmtCol')||{value:-1}).value;
-  if(wrap.hidden||col<0||amt<0||col===amt){ list.innerHTML=''; status.textContent=''; return; }
+  /* hidden when the table is no statement, or when its money out and money in columns must be merged first */
+  const need=!!($('#balNeed')&&!$('#balNeed').hidden);
+  if(wrap.hidden||need||col<0||amt<0||col===amt){ list.innerHTML=''; status.textContent=''; return; }
   const at=(r,i)=>{ const s=String(r[i]??'').trim(); if(!s) return null; const v=num(s); return isNaN(v)?null:v; };
   /* the opening and closing lines sit inside the table, so read them before any filter */
   let open=null, close=null;
