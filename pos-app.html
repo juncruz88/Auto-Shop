@@ -406,7 +406,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.51</p>
+        <p class="muted" id="appVersion">Version 1.52</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -962,16 +962,20 @@ main{padding:12px 14px 96px}
     var pays = rows.length - charges;
     var age = c.open.length ? "Oldest unpaid " + fmtDate(c.open[0].ts) + " \u00B7 " + waitText(c.open[0].ts) : "All paid";
     var left = Math.max(0, c.balance);
+    // The SMS reminder is only for a customer who still owes money.
+    var smsHtml = left > 0
+      ? '<label class="field" style="margin-top:12px"><span>Phone for SMS</span>' +
+          '<input id="smsPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="0917 123 4567" value="' +
+            esc(meta.phones[key] || "") + '"></label>' +
+        '<button class="btn ghost" id="smsBtn" style="width:100%;margin-top:8px">Send SMS reminder</button>'
+      : "";
     openSheet(c.name,
       '<div class="due"><span>Utang balance</span><strong>' + money(left) + "</strong></div>" +
       '<p class="muted" style="margin:-4px 2px 10px">' + count(charges, "charge") + " \u00B7 " +
         count(pays, "payment") + " \u00B7 " + age + "</p>" +
       '<ul class="ledger">' + items + "</ul>" +
       '<button class="btn ghost" id="stmtBtn" style="width:100%;margin-top:10px">Share statement</button>' +
-      '<label class="field" style="margin-top:12px"><span>Phone for SMS</span>' +
-        '<input id="smsPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="0917 123 4567" value="' +
-          esc(meta.phones[key] || "") + '"></label>' +
-      '<button class="btn ghost" id="smsBtn" style="width:100%;margin-top:8px">Send SMS reminder</button>' +
+      smsHtml +
       '<label class="field" style="margin-top:12px"><span>Amount paid now</span>' +
         '<div class="cash-in"><span>\u20B1</span>' +
           '<input id="payIn" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" aria-label="Amount paid now">' +
@@ -989,15 +993,17 @@ main{padding:12px 14px 96px}
     });
 
     // The phone stays with the customer, so the next reminder takes one tap.
-    var phoneIn = el("smsPhone");
-    el("smsBtn").addEventListener("click", function () {
-      var phone = cleanPhone(phoneIn.value);
-      if (!phone) { toast("Enter a phone number, 7 digits or more"); phoneIn.focus(); return; }
-      phoneIn.value = phone;
-      meta.phones[key] = phone;
-      persistMeta();
-      sendSms(phone, utangReminder(key));
-    });
+    if (left > 0) {
+      var phoneIn = el("smsPhone");
+      el("smsBtn").addEventListener("click", function () {
+        var phone = cleanPhone(phoneIn.value);
+        if (!phone) { toast("Enter a phone number, 7 to 15 digits"); phoneIn.focus(); return; }
+        phoneIn.value = phone;
+        meta.phones[key] = phone;
+        persistMeta();
+        sendSms(phone, utangReminder(key));
+      });
+    }
   }
 
   // A short reminder in plain characters, so one SMS holds it. "P" stands in
