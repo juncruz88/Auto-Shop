@@ -51,10 +51,34 @@ function blankJob(defaultNumber: number, customerId: string, vehicleId: string, 
   };
 }
 
-export default function JobModal({ job, onClose }: { job: Job | null; onClose: () => void }) {
+export default function JobModal({
+  job,
+  repeatOf = null,
+  onRepeat,
+  onClose,
+}: {
+  job: Job | null;
+  /** A past work order to copy into a new one. */
+  repeatOf?: Job | null;
+  /** Shown on a saved work order when the page can open a repeated copy. */
+  onRepeat?: (job: Job) => void;
+  onClose: () => void;
+}) {
   const { state, dispatch, money } = useShop();
   const [form, setForm] = useState<Job>(() => {
     if (job) return { ...job, items: job.items.map((item) => ({ ...item })) };
+    if (repeatOf) {
+      const vehicle = state.vehicles.find((v) => v.id === repeatOf.vehicleId);
+      return {
+        ...blankJob(
+          state.nextJobNumber,
+          repeatOf.customerId,
+          repeatOf.vehicleId,
+          vehicle?.mileage ?? 0,
+        ),
+        items: repeatOf.items.map((item) => ({ ...item, id: uid() })),
+      };
+    }
     const customer = state.customers[0];
     const vehicle = state.vehicles.find((v) => v.customerId === customer?.id);
     return blankJob(
@@ -187,6 +211,9 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
   const technicians = Array.from(
     new Set(state.jobs.map((entry) => entry.technician).filter(Boolean)),
   );
+  const source = job ?? repeatOf;
+  const sourceCustomer = state.customers.find((c) => c.id === source?.customerId);
+  const sourceVehicle = state.vehicles.find((v) => v.id === source?.vehicleId);
 
   const patch = (next: Partial<Job>) => setForm((current) => ({ ...current, ...next }));
 
@@ -295,12 +322,16 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
 
   return (
     <Modal
-      title={job ? `Work order #${job.number}` : 'New work order'}
-      subtitle={
+      title={
         job
-          ? `${state.customers.find((c) => c.id === job.customerId)?.name ?? 'Customer'} · ${
-              state.vehicles.find((v) => v.id === job.vehicleId)?.plate ?? 'No plate'
-            }`
+          ? `Work order #${job.number}`
+          : repeatOf
+            ? `Repeat work order #${repeatOf.number}`
+            : 'New work order'
+      }
+      subtitle={
+        source
+          ? `${sourceCustomer?.name ?? 'Customer'} · ${sourceVehicle?.plate ?? 'No plate'}`
           : 'Write up the job, add labor and parts, then send it for approval.'
       }
       onClose={onClose}
@@ -369,6 +400,18 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
             <p className="field-hint invoice-notice" role="status">
               {shareNotice}
             </p>
+          ) : null}
+          {onRepeat ? (
+            <div className="invoice-open-row">
+              <span className="muted">
+                Start a new work order for the same customer, vehicle and lines.
+              </span>
+              <div className="invoice-open-actions">
+                <Button variant="secondary" size="sm" onClick={() => onRepeat(savedJob)}>
+                  Repeat work order
+                </Button>
+              </div>
+            </div>
           ) : null}
         </>
       ) : null}

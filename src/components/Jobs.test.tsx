@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Jobs from './Jobs';
 import { addDays, prettyDate } from '../lib/format';
-import type { CreditMove, DayClose, Payment } from '../types';
+import type { CreditMove, DayClose, Job, Payment } from '../types';
 
 const mocks = vi.hoisted(() => ({
   state: {
@@ -295,5 +295,46 @@ describe('deleting a work order', () => {
     expect(confirm).not.toHaveBeenCalled();
     expect(mocks.dispatch).not.toHaveBeenCalled();
     expect(String(alert.mock.calls[0][0])).toContain('closed in Cash-up');
+  });
+});
+
+describe('repeating a work order', () => {
+  afterEach(() => {
+    cleanup();
+    mocks.state.jobs = [savedJob];
+    mocks.dispatch.mockClear();
+  });
+
+  it('opens a new work order with the past lines and saves it as a new job', () => {
+    mocks.state.jobs = [
+      {
+        ...savedJob,
+        status: 'completed',
+        completedAt: '2026-01-05T10:00:00.000Z',
+        taxRate: 0.12,
+        items: [{ ...savedJob.items[0], qty: 2, cost: 40 }],
+      },
+    ] as unknown as typeof mocks.state.jobs;
+
+    render(<Jobs />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    expect(screen.getByText('Work order #1043')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Repeat work order' }));
+
+    expect(screen.getByText('Repeat work order #1043')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Create work order' }));
+
+    expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+    const saved = (mocks.dispatch.mock.calls[0][0] as { job: Job }).job;
+    expect(saved.id).not.toBe('job-1');
+    expect(saved.number).toBe(1044);
+    expect(saved.status).toBe('estimate');
+    expect(saved.taxRate).toBe(0);
+    expect(saved.items).toEqual([
+      expect.objectContaining({ description: 'Brake job', qty: 2, unitPrice: 120, cost: 40 }),
+    ]);
+    expect(mocks.state.jobs).toHaveLength(1);
   });
 });

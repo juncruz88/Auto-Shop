@@ -139,6 +139,16 @@ order's own rate, and a tax-exempt work order adds no tax. Work orders count by 
 completed, the same as the profit report. A work order with no completion date counts from the
 last day it took money, or from the day it opened.
 
+## Repeat a work order
+
+Open a saved work order and tap **Repeat work order**. The app opens a new work order for the same
+customer and vehicle, with the same labor and parts lines and their prices and costs. The new work
+order starts as an estimate with the next work order number, tomorrow's promised date, the
+vehicle's saved mileage and the shop tax rate. Check the lines, then tap **Create work order**.
+
+The new work order has no notes, technician, discount or tax exemption from the old one. The old
+work order keeps its own tax rate, payments, discount and history.
+
 ## Senior and PWD discount
 
 A work order can carry a **Senior citizen** or **PWD** discount. Choose the kind in the **Discount**

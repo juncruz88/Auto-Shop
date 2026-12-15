@@ -60,6 +60,7 @@ const mocks = vi.hoisted(() => {
     job,
     state,
     dispatch: vi.fn(),
+    onRepeat: vi.fn(),
     onClose: vi.fn(),
   };
 });
@@ -98,6 +99,7 @@ const lineTotal = (description: string) =>
 
 beforeEach(() => {
   mocks.dispatch.mockReset();
+  mocks.onRepeat.mockReset();
   mocks.onClose.mockReset();
   mocks.state.payments = [];
   mocks.state.creditMoves = [];
@@ -440,6 +442,92 @@ describe('JobModal tax rate', () => {
       job: expect.objectContaining({ taxRate: 0.0825, items: [] }),
     });
     confirm.mockRestore();
+  });
+});
+
+describe('JobModal repeat work order', () => {
+  it('asks the page to repeat the saved work order', () => {
+    render(
+      <JobModal
+        job={mocks.job as unknown as Job}
+        onRepeat={mocks.onRepeat}
+        onClose={mocks.onClose}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Repeat work order' }));
+
+    expect(mocks.onRepeat).toHaveBeenCalledWith(expect.objectContaining({ id: 'job-1' }));
+  });
+
+  it('starts a new estimate with the same lines and the shop rate', () => {
+    const past = {
+      ...mocks.job,
+      status: 'completed',
+      completedAt: '2026-01-05T10:00:00.000Z',
+      technician: 'Rex',
+      mileageIn: 12345,
+      notes: 'Old note',
+      taxRate: 0.05,
+      taxExempt: true,
+      discountKind: 'senior',
+      discountRate: 0.2,
+      items: [
+        {
+          id: 'line-1',
+          itemId: 'svc-brakes',
+          kind: 'labor' as const,
+          description: 'Brake job',
+          qty: 2,
+          unitPrice: 100,
+          cost: 30,
+        },
+        {
+          id: 'line-2',
+          kind: 'part' as const,
+          description: 'Front pads',
+          qty: 1,
+          unitPrice: 50,
+        },
+      ],
+    } as unknown as Job;
+
+    render(<JobModal job={null} repeatOf={past} onClose={mocks.onClose} />);
+
+    expect(screen.getByText('Repeat work order #1043')).toBeTruthy();
+    expect((screen.getByLabelText('Customer') as HTMLSelectElement).value).toBe('cust-1');
+    expect((screen.getByLabelText('Vehicle') as HTMLSelectElement).value).toBe('veh-1');
+    expect((screen.getByLabelText('Status') as HTMLSelectElement).value).toBe('estimate');
+    expect((screen.getByLabelText(/Mileage in/) as HTMLInputElement).value).toBe('45000');
+    expect((screen.getByLabelText('Technician') as HTMLInputElement).value).toBe('');
+    expect((screen.getByLabelText('Notes') as HTMLTextAreaElement).value).toBe('');
+    expect((screen.getByLabelText(/work order tax rate/i) as HTMLInputElement).value).toBe('10');
+    expect((screen.getByLabelText('Discount type') as HTMLSelectElement).value).toBe('');
+    expect((screen.getByLabelText('Tax exempt') as HTMLInputElement).checked).toBe(false);
+    expect(lineTotal('Brake job')).toBe('200.00');
+    expect(lineTotal('Front pads')).toBe('50.00');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create work order' }));
+
+    expect(mocks.dispatch).toHaveBeenCalledTimes(1);
+    const saved = (mocks.dispatch.mock.calls[0][0] as { job: Job }).job;
+    expect(saved.id).not.toBe('job-1');
+    expect(saved.number).toBe(1044);
+    expect(saved.customerId).toBe('cust-1');
+    expect(saved.vehicleId).toBe('veh-1');
+    expect(saved.status).toBe('estimate');
+    expect(saved.promisedAt).toBe(addDays(1));
+    expect(saved.taxRate).toBe(0.1);
+    expect(saved.completedAt).toBeUndefined();
+    expect(saved.taxExempt).toBeUndefined();
+    expect(saved.discountKind).toBeUndefined();
+    expect(saved.notes).toBe('');
+    expect(saved.technician).toBe('');
+    expect(saved.items.map((item) => item.description)).toEqual(['Brake job', 'Front pads']);
+    expect(saved.items[0].id).not.toBe('line-1');
+    expect(saved.items[0]).toMatchObject({ itemId: 'svc-brakes', qty: 2, unitPrice: 100, cost: 30 });
+    expect(saved.items[1].id).not.toBe('line-2');
+    expect(mocks.onClose).toHaveBeenCalledTimes(1);
   });
 });
 

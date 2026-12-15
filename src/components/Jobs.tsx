@@ -40,6 +40,7 @@ export default function Jobs() {
   const [filter, setFilter] = useState<'all' | JobStatus>('all');
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<Job | null>(null);
+  const [repeating, setRepeating] = useState<Job | null>(null);
   const [creating, setCreating] = useState(false);
   const [paying, setPaying] = useState<Job | null>(null);
 
@@ -410,12 +411,20 @@ export default function Jobs() {
         )}
       </section>
 
-      {creating || editing ? (
+      {creating || editing || repeating ? (
         <JobModal
+          key={editing ? `edit-${editing.id}` : repeating ? `repeat-${repeating.id}` : 'new'}
           job={editing}
+          repeatOf={repeating}
+          onRepeat={(job) => {
+            setCreating(false);
+            setEditing(null);
+            setRepeating(job);
+          }}
           onClose={() => {
             setCreating(false);
             setEditing(null);
+            setRepeating(null);
           }}
         />
       ) : null}
