@@ -53,7 +53,7 @@ export interface ProfitTotal extends JobProfit {
 }
 
 /** The latest day money was taken on each work order. */
-function lastMoneyDay(payments: Payment[]): Map<ID, string> {
+export function lastMoneyDay(payments: Payment[]): Map<ID, string> {
   const days = new Map<ID, string>();
   payments.forEach((payment) => {
     const day = payment.date.slice(0, 10);
@@ -69,7 +69,7 @@ function lastMoneyDay(payments: Payment[]): Map<ID, string> {
  * the app kept that day falls back to the last day it took money, then to the
  * day it opened, so an older job still lands in a real week.
  */
-function completionDay(
+export function completionDay(
   job: Pick<Job, 'id' | 'completedAt' | 'createdAt'>,
   moneyDays: Map<ID, string>,
 ): string {

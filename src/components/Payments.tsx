@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ID } from '../types';
 import { useShop } from '../store';
-import { monthRange, prettyDate, plural, today, weekRange } from '../lib/format';
+import { monthRange, prettyDate, prettyMonth, plural, today, weekRange } from '../lib/format';
 import {
   PAYMENT_METHOD_LABEL,
   collectionDays,
@@ -17,6 +17,7 @@ import {
 import { isDayClosed } from '../lib/cashUp';
 import { customerDebts } from '../lib/aging';
 import { periodProfit } from '../lib/profit';
+import { periodSalesTax } from '../lib/salesTax';
 import { Badge, Button, Empty, PageHeader, Stat } from './ui';
 import { UndoBar, useUndo } from './UndoBar';
 import JobModal from './JobModal';
@@ -94,6 +95,8 @@ function PeriodTable({
 export default function Payments() {
   const { state, dispatch, money } = useShop();
   const [date, setDate] = useState(today());
+  const thisMonth = today().slice(0, 7);
+  const [month, setMonth] = useState(thisMonth);
   const [openJobId, setOpenJobId] = useState<ID | null>(null);
   const { offer, offerUndo, clearUndo } = useUndo();
 
@@ -117,6 +120,14 @@ export default function Payments() {
   const weekProfit = periodProfit(state.jobs, state.payments, week.from, week.to);
   const monthProfit = periodProfit(state.jobs, state.payments, monthDays.from, monthDays.to);
   const allProfit = periodProfit(state.jobs, state.payments);
+  const taxDays = monthRange(`${month}-01`);
+  const salesTax = periodSalesTax(
+    state.jobs,
+    state.payments,
+    state.taxRate,
+    taxDays.from,
+    taxDays.to,
+  );
   // Older completed work orders have no completion day, so the report says how
   // their profit was dated.
   const undatedNote =
@@ -491,6 +502,67 @@ export default function Payments() {
                 ? `Add a cost to ${plural(allProfit.costMissing, 'line')} to make this figure exact.`
                 : 'Every line on a completed work order has a cost.'}
               {undatedNote ? ` ${undatedNote}` : ''}
+            </p>
+          </>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="card-head head-stack">
+          <h2>Sales and tax</h2>
+          <span className="muted">{prettyMonth(month)}</span>
+        </div>
+        <div className="month-pick">
+          <input
+            className="search"
+            type="month"
+            value={month}
+            aria-label="Sales and tax month"
+            onChange={(event) => setMonth(event.target.value || thisMonth)}
+          />
+          <Button variant="secondary" onClick={() => setMonth(thisMonth)}>
+            This month
+          </Button>
+        </div>
+        {salesTax.jobCount === 0 ? (
+          <Empty
+            title="No completed work orders"
+            text={`No work order was marked completed in ${prettyMonth(month)}.`}
+          />
+        ) : (
+          <>
+            <div className="cash-figures">
+              <div className="cash-figure">
+                <span className="cell-sub">Sales before tax</span>
+                <strong>{money(salesTax.sales)}</strong>
+                <span className="muted">
+                  {salesTax.discounts > 0
+                    ? `After ${money(salesTax.discounts)} discount`
+                    : 'No discount given'}
+                </span>
+              </div>
+              <div className="cash-figure">
+                <span className="cell-sub">Tax collected</span>
+                <strong>{money(salesTax.tax)}</strong>
+                <span className="muted">
+                  {salesTax.exemptSales > 0
+                    ? `${money(salesTax.exemptSales)} sales exempt`
+                    : "At each work order's rate"}
+                </span>
+              </div>
+              <div className="cash-figure">
+                <span className="cell-sub">Total with tax</span>
+                <strong>{money(salesTax.total)}</strong>
+                <span className="muted">{plural(salesTax.jobCount, 'work order')}</span>
+              </div>
+            </div>
+            <p className="muted profit-note">
+              Sales are labor and parts after any senior or PWD discount, without tax. Tax uses
+              each work order's own rate, and a tax-exempt work order adds none. Work orders
+              count by the day they were completed.
+              {salesTax.undated > 0
+                ? ' A work order with no completion date counts from the last day it took money, or from the day it opened.'
+                : ''}
             </p>
           </>
         )}

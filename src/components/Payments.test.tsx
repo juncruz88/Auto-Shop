@@ -3,10 +3,10 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Payments from './Payments';
 import { addDays, today } from '../lib/format';
-import type { CreditMove, Payment } from '../types';
+import type { CreditMove, Job, Payment } from '../types';
 
 const mocks = vi.hoisted(() => {
-  const job = {
+  const job: Job = {
     id: 'job-1',
     number: 1043,
     customerId: 'cust-1',
@@ -241,5 +241,94 @@ describe('collections page money safety', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
 
     expect(mocks.dispatch).toHaveBeenLastCalledWith({ type: 'payment/add', payment });
+  });
+});
+
+describe('sales and tax by month', () => {
+  afterEach(() => {
+    cleanup();
+    mocks.state.jobs = [mocks.job];
+  });
+
+  it('shows the sales, tax and total for this month', () => {
+    const thisMonth = `${today().slice(0, 7)}-10T10:00:00.000Z`;
+    mocks.state.jobs = [
+      {
+        ...mocks.job,
+        id: 'job-a',
+        completedAt: thisMonth,
+        taxRate: 0.12,
+        items: [{ ...mocks.job.items[0], kind: 'labor', unitPrice: 1000 }],
+      },
+      {
+        ...mocks.job,
+        id: 'job-b',
+        number: 1044,
+        completedAt: thisMonth,
+        taxRate: 0.12,
+        discountRate: 0.2,
+        items: [{ ...mocks.job.items[0], kind: 'part', unitPrice: 500 }],
+      },
+      {
+        ...mocks.job,
+        id: 'job-c',
+        number: 1045,
+        completedAt: thisMonth,
+        taxRate: 0.12,
+        taxExempt: true,
+        items: [{ ...mocks.job.items[0], kind: 'part', unitPrice: 200 }],
+      },
+      {
+        ...mocks.job,
+        id: 'job-d',
+        number: 1046,
+        status: 'in-progress',
+        completedAt: thisMonth,
+        items: [{ ...mocks.job.items[0], unitPrice: 900 }],
+      },
+    ];
+
+    render(<Payments />);
+
+    const card = screen
+      .getByRole('heading', { name: 'Sales and tax' })
+      .closest('.card') as HTMLElement;
+    // 1000 at 12% is 1120. 500 less a 20% discount is 400, at 12% is 448.
+    // 200 exempt adds 200. Sales before tax: 1000 + 400 + 200 = 1600.
+    expect(card.textContent).toContain('₱1600.00');
+    expect(card.textContent).toContain('₱168.00');
+    expect(card.textContent).toContain('₱1768.00');
+    expect(card.textContent).toContain('₱100.00 discount');
+    expect(card.textContent).toContain('₱200.00 sales exempt');
+    expect(card.textContent).toContain('3 work orders');
+    expect(card.textContent).not.toContain('₱900.00');
+  });
+
+  it('counts a job by another month when that month is picked', () => {
+    mocks.state.jobs = [
+      {
+        ...mocks.job,
+        completedAt: '2020-01-15T10:00:00.000Z',
+        taxRate: 0.1,
+        items: [{ ...mocks.job.items[0], unitPrice: 250 }],
+      },
+    ];
+
+    render(<Payments />);
+
+    const card = screen
+      .getByRole('heading', { name: 'Sales and tax' })
+      .closest('.card') as HTMLElement;
+    expect(card.textContent).toContain('No completed work orders');
+
+    fireEvent.change(screen.getByLabelText('Sales and tax month'), {
+      target: { value: '2020-01' },
+    });
+
+    expect(card.textContent).toContain('January 2020');
+    expect(card.textContent).toContain('₱250.00');
+    expect(card.textContent).toContain('₱25.00');
+    expect(card.textContent).toContain('₱275.00');
+    expect(card.textContent).toContain('1 work order');
   });
 });

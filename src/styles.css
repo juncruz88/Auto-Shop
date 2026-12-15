@@ -2641,6 +2641,21 @@ textarea {
   margin-top: 12px;
 }
 
+/* Month picker for the sales and tax summary. */
+.month-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.month-pick .search {
+  width: 170px;
+  max-width: 100%;
+  min-width: 0;
+}
+
 /* What one work order earns. Shown inside the work order, never on its invoice. */
 .job-profit {
   display: flex;

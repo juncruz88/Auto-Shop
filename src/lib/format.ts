@@ -183,6 +183,13 @@ export function prettyDate(iso: string): string {
   return date.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 }
 
+/** "2026-12" → "December 2026". */
+export function prettyMonth(month: string): string {
+  const date = new Date(`${month}-01T12:00:00`);
+  if (Number.isNaN(date.getTime())) return month;
+  return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+}
+
 export function prettyTime(time: string): string {
   if (!time) return '';
   const [h, m] = time.split(':').map(Number);
