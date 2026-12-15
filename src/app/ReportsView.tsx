@@ -304,10 +304,14 @@ async function copyText(text: string) {
     area.style.position = 'fixed'
     area.style.opacity = '0'
     document.body.appendChild(area)
-    area.select()
-    const ok = document.execCommand('copy')
-    area.remove()
-    return ok
+    try {
+      area.select()
+      return document.execCommand('copy')
+    } catch {
+      return false
+    } finally {
+      area.remove()
+    }
   }
 }
 
@@ -333,7 +337,7 @@ function CashCount({ period, salesCount, notify }: { period: Period; salesCount:
       `Day close — ${period.short}`,
       `Cash expected: ${expectedText}`,
       `Cash counted: ${money(countedValue)}`,
-      `${GAP_KIND[kind].label}: ${gapText}`,
+      kind === 'even' ? 'No gap' : `${GAP_KIND[kind].label}: ${gapText}`,
       `Sales: ${salesCount}`,
     ].join('\n')
     const ok = await copyText(text)
@@ -379,7 +383,7 @@ function CashCount({ period, salesCount, notify }: { period: Period; salesCount:
         <p className="mt-2 text-[11px] leading-snug text-muted">Utang of {money(cash.utang)} on this day took no cash.</p>
       )}
 
-      <Button variant="secondary" className="mt-3 w-full" disabled={countedValue === null} onClick={() => void shareClose()}>
+      <Button variant="secondary" className="mt-3 w-full" disabled={countedValue === null} onClick={shareClose}>
         <Share2 size={15} /> Share the close
       </Button>
     </section>
