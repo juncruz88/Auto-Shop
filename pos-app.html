@@ -156,6 +156,10 @@ main{padding:12px 14px 96px}
 .inv-meta{margin:2px 0 0;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .inv-end{text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex:none}
 .inv-price{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+.count-qty{width:76px;height:40px;border-radius:10px;border:1px solid var(--line);background:#fff;padding:0 8px;text-align:right;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;outline:0;-moz-appearance:textfield;appearance:textfield}
+.count-qty:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+.count-qty::-webkit-outer-spin-button,.count-qty::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.count-diff:empty{display:none}
 .badge{font-size:9.5px;letter-spacing:.03em;padding:2px 7px;border-radius:999px;background:var(--brand-soft);color:var(--brand-dark);white-space:nowrap}
 .badge.low{background:#fef3c7;color:#92400e}
 .badge.out{background:var(--danger-soft);color:var(--danger)}
@@ -341,10 +345,11 @@ main{padding:12px 14px 96px}
     </section>
 
     <section class="view" id="view-stock" hidden>
-      <div class="toolbar">
+      <div class="toolbar" id="stockBar">
         <input id="stockSearch" class="search" type="search" placeholder="Search name, barcode, category" autocomplete="off">
         <button class="btn primary" id="addProductBtn">+ New</button>
       </div>
+      <button class="btn ghost" id="stockCountBtn" style="width:100%;margin-top:8px">Count stock</button>
       <div class="stat-row" id="invStats"></div>
       <div class="card" id="lowCard" hidden>
         <h3 id="lowTitle"></h3>
@@ -352,6 +357,18 @@ main{padding:12px 14px 96px}
         <p class="muted" id="lowNote"></p>
       </div>
       <ul class="inv" id="invList"></ul>
+
+      <div id="countView" hidden>
+        <div class="toolbar">
+          <input id="countSearch" class="search" type="search" placeholder="Search name or scan barcode" autocomplete="off">
+          <button class="btn ghost" id="countStopBtn">Stop</button>
+        </div>
+        <div class="card">
+          <p class="muted" id="countSumText"></p>
+          <button class="btn primary big" id="countApplyBtn" style="width:100%;margin-top:8px" disabled>Fix stock</button>
+        </div>
+        <ul class="inv" id="countList"></ul>
+      </div>
     </section>
 
     <section class="view" id="view-utang" hidden>
@@ -407,7 +424,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.54</p>
+        <p class="muted" id="appVersion">Version 1.55</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -519,6 +536,8 @@ main{padding:12px 14px 96px}
   var undoSnap = null;
   var currentTab = "sell";
   var reportRange = "today";
+  var counting = false;
+  var countMap = {};
   var saveFail = {};
   var scanBuf = "";
   var scanBufAt = 0;
@@ -1572,6 +1591,16 @@ main{padding:12px 14px 96px}
 
   /* ---------------------------------------------------------------- inventory */
   function renderInventory() {
+    el("stockBar").hidden = counting;
+    el("stockCountBtn").hidden = counting;
+    el("invStats").hidden = counting;
+    el("invList").hidden = counting;
+    el("countView").hidden = !counting;
+    if (counting) {
+      el("lowCard").hidden = true;
+      renderCount();
+      return;
+    }
     var q = (el("stockSearch").value || "").trim().toLowerCase();
     var list = products.filter(function (p) {
       if (!q) return true;
@@ -1615,6 +1644,146 @@ main{padding:12px 14px 96px}
           '<span class="' + cls + '">' + label + "</span></div>" +
       "</button></li>";
     }).join("");
+  }
+
+  // Stock count: compare the count typed for each item with the record, then set
+  // the record to the shelf. An empty box leaves that item as it is.
+  function startStockCount() {
+    counting = true;
+    countMap = {};
+    el("countSearch").value = "";
+    el("stockSearch").value = "";
+    renderInventory();
+    fitMoney();
+    el("countSearch").focus();
+  }
+
+  function stopStockCount() {
+    if (hasCount() && !confirm("Stop counting? The typed counts will be lost.")) return;
+    counting = false;
+    countMap = {};
+    el("countSearch").value = "";
+    renderInventory();
+    fitMoney();
+  }
+
+  function hasCount() {
+    for (var id in countMap) if (hasCounted(id)) return true;
+    return false;
+  }
+
+  function hasCounted(id) {
+    return Object.prototype.hasOwnProperty.call(countMap, id);
+  }
+
+  function setCountBadge(node, diff) {
+    node.className = diff == null ? "count-diff" : "badge count-diff" + (diff < 0 ? " low" : "");
+    node.textContent = diff == null ? "" : diff === 0 ? "Match" : diff > 0 ? "Over " + diff : "Short " + (-diff);
+  }
+
+  function renderCount() {
+    var q = (el("countSearch").value || "").trim().toLowerCase();
+    var list = products.filter(function (p) {
+      if (!q) return true;
+      return (p.name + " " + p.barcode + " " + p.cat).toLowerCase().indexOf(q) > -1;
+    }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+
+    if (!list.length) {
+      el("countList").innerHTML = products.length
+        ? '<li class="empty"><h3>No items match</h3><p>Try another name or barcode.</p></li>'
+        : '<li class="empty"><h3>No products</h3><p>Tap “+ New” to add one.</p></li>';
+      paintCountSummary();
+      return;
+    }
+
+    el("countList").innerHTML = list.map(function (p) {
+      return '<li class="inv-item"><div class="inv-main">' +
+        '<p class="inv-name">' + esc(p.name) + "</p>" +
+        '<p class="inv-meta">Record: ' + p.stock + "</p></div>" +
+        '<div class="inv-end">' +
+          '<input class="count-qty" type="number" inputmode="numeric" min="0" step="1" placeholder="\u2014" ' +
+            'data-count="' + esc(p.id) + '" aria-label="Counted stock for ' + esc(p.name) + '"' +
+            (hasCounted(p.id) ? ' value="' + countMap[p.id] + '"' : "") + ">" +
+          '<span class="count-diff"></span>' +
+        "</div></li>";
+    }).join("");
+
+    Array.prototype.forEach.call(el("countList").querySelectorAll("[data-count]"), function (box) {
+      var id = box.getAttribute("data-count");
+      var p = findProduct(id);
+      var node = box.parentNode.querySelector(".count-diff");
+      if (p && node) setCountBadge(node, hasCounted(id) ? countMap[id] - p.stock : null);
+    });
+    paintCountSummary();
+  }
+
+  function paintCountSummary() {
+    var counted = 0, diffs = 0, short = 0, over = 0;
+    products.forEach(function (p) {
+      if (!hasCounted(p.id)) return;
+      counted++;
+      var d = countMap[p.id] - p.stock;
+      if (!d) return;
+      diffs++;
+      if (d < 0) short -= d; else over += d;
+    });
+    var msg;
+    if (!counted) msg = "Type the count for each item you checked. An empty box keeps the record.";
+    else if (!diffs) msg = "Counted " + counted + " of " + products.length + ". All match the record.";
+    else msg = "Counted " + counted + " of " + products.length + ". " + count(diffs, "item") +
+      " differ: short by " + short + ", over by " + over + ".";
+    el("countSumText").textContent = msg;
+    var btn = el("countApplyBtn");
+    btn.disabled = !diffs;
+    btn.textContent = diffs ? "Fix " + count(diffs, "item") : "Fix stock";
+  }
+
+  function applyStockCount() {
+    var fix = [];
+    products.forEach(function (p) {
+      if (hasCounted(p.id) && countMap[p.id] !== p.stock) fix.push(p);
+    });
+    if (!fix.length) return;
+    var short = 0, over = 0;
+    fix.forEach(function (p) {
+      var d = countMap[p.id] - p.stock;
+      if (d < 0) short -= d; else over += d;
+    });
+    var parts = [];
+    if (short) parts.push("Short: " + short + " less on record");
+    if (over) parts.push("Over: " + over + " more on record");
+    if (!confirm("Set stock to the shelf count for " + count(fix.length, "item") + "?\n\n" + parts.join("\n") + ".")) return;
+    fix.forEach(function (p) { p.stock = countMap[p.id]; });
+    persistProducts();
+    counting = false;
+    countMap = {};
+    el("countSearch").value = "";
+    renderAll();
+    saveToast("Stock fixed \u00B7 " + count(fix.length, "item"));
+  }
+
+  // Enter on a scanned code or a single match jumps to that item's count box.
+  function jumpToCount(code) {
+    var p = findByBarcode(code);
+    if (!p) {
+      var low = code.toLowerCase();
+      var hits = products.filter(function (x) {
+        return (x.name + " " + x.barcode + " " + x.cat).toLowerCase().indexOf(low) > -1;
+      });
+      if (hits.length === 1) p = hits[0];
+    }
+    if (!p) return;
+    el("countSearch").value = "";
+    renderCount();
+    var boxes = el("countList").querySelectorAll("[data-count]");
+    for (var i = 0; i < boxes.length; i++) {
+      if (boxes[i].getAttribute("data-count") === p.id) {
+        boxes[i].focus();
+        boxes[i].select();
+        if (boxes[i].scrollIntoView) boxes[i].scrollIntoView({ block: "center" });
+        break;
+      }
+    }
   }
 
   function ean13Check(d12) {
@@ -2975,6 +3144,30 @@ main{padding:12px 14px 96px}
     el("invList").addEventListener("click", function (e) {
       var b = e.target.closest("[data-id]");
       if (b) openProductSheet(b.getAttribute("data-id"), "");
+    });
+
+    el("stockCountBtn").addEventListener("click", startStockCount);
+    el("countStopBtn").addEventListener("click", stopStockCount);
+    el("countApplyBtn").addEventListener("click", applyStockCount);
+    el("countSearch").addEventListener("input", renderCount);
+    el("countSearch").addEventListener("keydown", function (e) {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      var code = el("countSearch").value.trim();
+      if (code) jumpToCount(code);
+    });
+    el("countList").addEventListener("input", function (e) {
+      var box = e.target.closest("[data-count]");
+      if (!box || !counting) return;
+      var id = box.getAttribute("data-count");
+      var p = findProduct(id);
+      if (!p) return;
+      var raw = box.value.trim();
+      if (raw === "") delete countMap[id];
+      else countMap[id] = Math.max(0, Math.floor(Number(raw) || 0));
+      var node = box.parentNode.querySelector(".count-diff");
+      if (node) setCountBadge(node, hasCounted(id) ? countMap[id] - p.stock : null);
+      paintCountSummary();
     });
 
     el("utangList").addEventListener("click", function (e) {
