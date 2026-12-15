@@ -115,9 +115,16 @@ describe('estimates to follow up', () => {
   });
 
   it('lists a waiting quote with its age, the longest wait first', () => {
-    const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    const twoDaysAgo = new Date();
+    twoDaysAgo.setDate(twoDaysAgo.getDate() - 2);
     mocks.state.jobs = [
-      { ...savedJob, id: 'job-new', number: 1045, status: 'estimate', createdAt: twoDaysAgo },
+      {
+        ...savedJob,
+        id: 'job-new',
+        number: 1045,
+        status: 'estimate',
+        createdAt: twoDaysAgo.toISOString(),
+      },
       {
         ...savedJob,
         id: 'job-old',
@@ -147,6 +154,22 @@ describe('estimates to follow up', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open estimate #1042 for Ana Cruz' }));
 
     expect(screen.getByText('Work order #1042')).toBeTruthy();
+  });
+
+  it('caps the card at five quotes and shows all estimates from the link', () => {
+    mocks.state.jobs = Array.from({ length: 6 }, (_, index) => ({
+      ...savedJob,
+      id: `job-quote-${index}`,
+      number: 1040 + index,
+      status: 'estimate' as const,
+      createdAt: new Date(Date.now() - index * 86_400_000).toISOString(),
+    }));
+
+    render(<Jobs />);
+
+    expect(screen.getAllByRole('button', { name: /Open estimate #/ })).toHaveLength(5);
+    fireEvent.click(screen.getByRole('button', { name: 'See all estimates' }));
+    expect(screen.getByRole('button', { name: 'Estimate 6' }).className).toContain('active');
   });
 });
 

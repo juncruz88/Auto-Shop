@@ -49,7 +49,6 @@ export default function Jobs() {
    * user confirms it.
    */
   function deleteWarning(job: Job, held: ReturnType<typeof jobHeldMoney>): string {
-    const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
     const lines = [
       `Work order #${job.number} still holds money.`,
       '',
@@ -149,7 +148,7 @@ export default function Jobs() {
 
       {followUps.length > 0 ? (
         <section className="card">
-          <div className="card-head">
+          <div className="card-head head-stack">
             <h2>Estimates to follow up</h2>
             <span className="muted">{plural(followUps.length, 'quote')} waiting on a yes</span>
           </div>
@@ -186,7 +185,7 @@ export default function Jobs() {
           </ul>
           {followUps.length > FOLLOW_UPS_SHOWN ? (
             <button className="link" onClick={() => setFilter('estimate')}>
-              See all {plural(followUps.length, 'estimate')}
+              See all estimates
             </button>
           ) : null}
         </section>

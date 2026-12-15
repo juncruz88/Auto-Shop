@@ -1,6 +1,6 @@
 import type { Job } from '../types';
-
-const DAY_MS = 86_400_000;
+import { daysSince } from './aging';
+import { isoDate, plural } from './format';
 
 /** Quotes still waiting for the customer's yes, the longest wait first. */
 export function estimatesToFollowUp(jobs: Job[]): Job[] {
@@ -9,11 +9,10 @@ export function estimatesToFollowUp(jobs: Job[]): Job[] {
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
-/** How long a quote has waited: "Today", "1 day" or "9 days". */
-export function waitingText(createdAt: string, now = Date.now()): string {
-  const started = Date.parse(createdAt);
-  if (!Number.isFinite(started)) return '';
-  const days = Math.max(0, Math.floor((now - started) / DAY_MS));
-  if (days === 0) return 'Today';
-  return `${days} day${days === 1 ? '' : 's'}`;
+/** Calendar days a quote has waited: "Today", "1 day" or "9 days". */
+export function waitingText(createdAt: string, now = new Date()): string {
+  const created = new Date(createdAt);
+  if (Number.isNaN(created.getTime())) return '';
+  const days = daysSince(isoDate(created), isoDate(now));
+  return days === 0 ? 'Today' : plural(days, 'day');
 }

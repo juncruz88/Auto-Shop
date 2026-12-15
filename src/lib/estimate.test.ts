@@ -36,15 +36,19 @@ describe('estimatesToFollowUp', () => {
 });
 
 describe('waitingText', () => {
-  const now = Date.parse('2026-03-10T12:00:00.000Z');
+  const on = (day: number, hour = 12) => new Date(2026, 2, day, hour);
 
   it('names the day of the quote and each day after', () => {
-    expect(waitingText('2026-03-10T09:00:00.000Z', now)).toBe('Today');
-    expect(waitingText('2026-03-09T09:00:00.000Z', now)).toBe('1 day');
-    expect(waitingText('2026-03-01T09:00:00.000Z', now)).toBe('9 days');
+    expect(waitingText(on(10).toISOString(), on(10))).toBe('Today');
+    expect(waitingText(on(9).toISOString(), on(10))).toBe('1 day');
+    expect(waitingText(on(1).toISOString(), on(10))).toBe('9 days');
+  });
+
+  it('counts calendar days, not 24-hour blocks', () => {
+    expect(waitingText(on(9, 23).toISOString(), on(10, 8))).toBe('1 day');
   });
 
   it('says nothing when the quote has no date', () => {
-    expect(waitingText('', now)).toBe('');
+    expect(waitingText('', on(10))).toBe('');
   });
 });
