@@ -64,7 +64,7 @@ export interface InvoiceData {
 }
 
 /** A date the customer can read: `2026-12-12` becomes `Dec 12, 2026`. */
-function longDate(iso: string): string {
+export function longDate(iso: string): string {
   const date = new Date(`${iso.slice(0, 10)}T12:00:00`);
   if (Number.isNaN(date.getTime())) return iso;
   return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
@@ -126,7 +126,7 @@ export function invoiceData(job: Job, shop: InvoiceShop): InvoiceData {
   };
 }
 
-const esc = (value: string): string =>
+export const esc = (value: string): string =>
   value.replace(
     /[&<>"']/g,
     (char) =>

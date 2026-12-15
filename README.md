@@ -149,6 +149,16 @@ vehicle's saved mileage and the shop tax rate. Check the lines, then tap **Creat
 The new work order has no notes, technician, discount or tax exemption from the old one. The old
 work order keeps its own tax rate, payments, discount and history.
 
+## Technician job card
+
+Open a saved work order and tap **Technician card**. The card shows the work order number, status,
+promised date, customer, vehicle, plate, mileage in, technician, notes and each labor and parts
+line with its quantity. It shows no prices, costs, totals, tax or payments.
+
+**Share** sends the card as text to Viber, Messages or any app that shares. **Print / Save as
+PDF** sends the card to the phone's print dialog. The Android app prints through the system print
+service, which Android 6 or newer has.
+
 ## Senior and PWD discount
 
 A work order can carry a **Senior citizen** or **PWD** discount. Choose the kind in the **Discount**

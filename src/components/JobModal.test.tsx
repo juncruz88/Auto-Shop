@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import JobModal from './JobModal';
 import { addDays, prettyDate } from '../lib/format';
@@ -528,6 +528,58 @@ describe('JobModal repeat work order', () => {
     expect(saved.items[0]).toMatchObject({ itemId: 'svc-brakes', qty: 2, unitPrice: 100, cost: 30 });
     expect(saved.items[1].id).not.toBe('line-2');
     expect(mocks.onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('JobModal technician card', () => {
+  it('opens a job card with the lines and no prices', () => {
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Technician card' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Technician job card' });
+    expect(dialog.textContent).toContain('No. 1043');
+    expect(dialog.textContent).toContain('Ana Cruz');
+    expect(dialog.textContent).toContain('2020 Toyota Hilux');
+    expect(dialog.textContent).toContain('Brake job');
+    expect(dialog.textContent).toContain('Labor · Qty 1');
+    expect(dialog.textContent).not.toContain('100.00');
+    expect(dialog.textContent).not.toContain('8.25');
+    expect(dialog.textContent).not.toContain('108.25');
+    expect(dialog.textContent).not.toContain('₱');
+
+    const printSheet = document.querySelector('.print-sheet');
+    expect(printSheet?.textContent).toContain('Brake job');
+    expect(printSheet?.textContent).not.toContain('100.00');
+  });
+
+  it('shares the job card without any prices', async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Technician card' }));
+    const dialog = screen.getByRole('dialog', { name: 'Technician job card' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Share' }));
+
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    const shared = share.mock.calls[0][0] as { title: string; text: string };
+    expect(shared.text).toContain('Technician job card #1043');
+    expect(shared.text).toContain('1. Brake job · Labor · qty 1');
+    expect(shared.text).not.toContain('100.00');
+    expect(shared.text).not.toContain('108.25');
+  });
+
+  it('sends the job card to the print dialog', () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Technician card' }));
+    const dialog = screen.getByRole('dialog', { name: 'Technician job card' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Print / Save as PDF' }));
+
+    expect(print).toHaveBeenCalledTimes(1);
+    print.mockRestore();
   });
 });
 

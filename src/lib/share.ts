@@ -8,6 +8,20 @@ function androidApp(): AndroidShare | undefined {
 }
 
 /**
+ * Print a stand-alone HTML page: the Android print service on the app, or the
+ * browser print dialog on other phones.
+ */
+export function printHtml(html: string): void {
+  const bridge = (window as Window & { AndroidApp?: { printInvoice?: (html: string) => void } })
+    .AndroidApp;
+  if (bridge?.printInvoice) {
+    bridge.printInvoice(html);
+    return;
+  }
+  window.print();
+}
+
+/**
  * Send a short text to any app the phone has: the Android bridge first, then the
  * browser share sheet, then the clipboard. Returns a note to show, or an empty
  * string when the phone handled it or the customer closed the sheet.

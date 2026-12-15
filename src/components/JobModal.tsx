@@ -29,6 +29,7 @@ import { Button, Field, Modal } from './ui';
 import ScanModal from './ScanModal';
 import PaymentModal from './PaymentModal';
 import InvoiceModal from './InvoiceModal';
+import JobCardModal from './JobCardModal';
 
 /** A tax rate as a percentage typed into the field: 0.0825 → "8.25". */
 function rateText(rate: number): string {
@@ -100,6 +101,7 @@ export default function JobModal({
   const [scanning, setScanning] = useState(false);
   const [paying, setPaying] = useState(false);
   const [invoicing, setInvoicing] = useState(false);
+  const [carding, setCarding] = useState(false);
   const [shareNotice, setShareNotice] = useState('');
   const [custom, setCustom] = useState({
     kind: 'labor' as 'labor' | 'part',
@@ -401,6 +403,14 @@ export default function JobModal({
               {shareNotice}
             </p>
           ) : null}
+          <div className="invoice-open-row">
+            <span className="muted">Print a job card for the technician without prices.</span>
+            <div className="invoice-open-actions">
+              <Button variant="secondary" size="sm" onClick={() => setCarding(true)}>
+                Technician card
+              </Button>
+            </div>
+          </div>
           {onRepeat ? (
             <div className="invoice-open-row">
               <span className="muted">
@@ -856,6 +866,9 @@ export default function JobModal({
       ) : null}
       {invoicing && savedJob ? (
         <InvoiceModal job={savedJob} onClose={() => setInvoicing(false)} />
+      ) : null}
+      {carding && savedJob ? (
+        <JobCardModal job={savedJob} onClose={() => setCarding(false)} />
       ) : null}
     </Modal>
   );

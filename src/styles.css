@@ -1378,6 +1378,8 @@ textarea {
 
 .foot-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
   margin-left: auto;
 }
@@ -1583,6 +1585,11 @@ textarea {
 
 .invoice-notice {
   margin-top: 10px;
+}
+
+.job-card-notes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .invoice-foot-note {
