@@ -19,7 +19,7 @@ export interface ItemMargin {
   cost: number;
   /** Price less cost, for one unit. Negative when it sells below cost. */
   amount: number;
-  /** The amount as a percent of the price. Null when the price is zero. */
+  /** The amount as a whole percent of the price. Null when the price is zero. */
   percent: number | null;
 }
 
@@ -35,7 +35,7 @@ export function itemMargin(price: number, cost?: number): ItemMargin | null {
   return {
     cost: unit,
     amount,
-    percent: safePrice > 0 ? round2((amount / safePrice) * 100) : null,
+    percent: safePrice > 0 ? Math.round((amount / safePrice) * 100) : null,
   };
 }
 

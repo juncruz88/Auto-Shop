@@ -27,24 +27,21 @@ export default function Inventory() {
 
   /** The money a part makes over its cost, with the percent of its price. */
   function marginLine(margin: ItemMargin): string {
-    const percent = margin.percent === null ? '' : ` (${Math.round(margin.percent)}%)`;
+    const percent = margin.percent === null ? '' : ` (${margin.percent}%)`;
     return `Margin ${money(margin.amount)}${percent}`;
   }
 
-  /** A part's cost and margin on one line, or a note that it has no cost yet. */
-  function marginNote(price: number, cost?: number): string {
-    const margin = itemMargin(price, cost);
-    if (!margin) return 'No cost recorded';
-    return `Cost ${money(margin.cost)} · ${marginLine(margin)}`;
+  const draftMargin = draft?.kind === 'part' ? itemMargin(draft.price, draft.cost) : null;
+  let costHint = '';
+  if (draft) {
+    if (draft.kind !== 'part') {
+      costHint = 'Optional. What you paid for one unit. The profit report uses it.';
+    } else if (draftMargin) {
+      costHint = `Optional. What you paid for one unit. ${marginLine(draftMargin)}.`;
+    } else {
+      costHint = 'Optional. Type what you paid for one unit to see the margin.';
+    }
   }
-
-  const costHint = !draft
-    ? ''
-    : draft.kind === 'part'
-      ? draft.cost === undefined
-        ? 'Optional. Type what you paid for one unit to see the margin.'
-        : `Optional. What you paid for one unit. ${marginNote(draft.price, draft.cost)}.`
-      : 'Optional. What you paid for one unit. The profit report uses it.';
 
   function adjustStock(item: CatalogItem, delta: number) {
     dispatch({ type: 'item/adjustStock', id: item.id, delta });

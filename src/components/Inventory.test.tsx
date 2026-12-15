@@ -80,7 +80,7 @@ describe('parts cost and margin', () => {
     render(<Inventory />);
 
     const dialog = openPart('Oil filter');
-    expect(dialog.textContent).toContain('Cost ₱80.00 · Margin ₱170.00 (68%)');
+    expect(dialog.textContent).toContain('Margin ₱170.00 (68%)');
 
     fireEvent.change(within(dialog).getByLabelText(/^Cost/), { target: { value: '100' } });
     expect(dialog.textContent).toContain('Margin ₱150.00 (60%)');
@@ -96,6 +96,6 @@ describe('parts cost and margin', () => {
     expect(dialog.textContent).toContain('Type what you paid for one unit to see the margin.');
 
     fireEvent.change(within(dialog).getByLabelText(/^Cost/), { target: { value: '25' } });
-    expect(dialog.textContent).toContain('Cost ₱25.00 · Margin ₱15.00 (38%)');
+    expect(dialog.textContent).toContain('Margin ₱15.00 (38%)');
   });
 });
