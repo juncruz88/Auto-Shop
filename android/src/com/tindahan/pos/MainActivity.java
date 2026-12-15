@@ -257,7 +257,7 @@ public class MainActivity extends Activity {
                 @Override
                 public void run() {
                     try {
-                        startActivity(Intent.createChooser(send, "Send statement"));
+                        startActivity(Intent.createChooser(send, "Share with"));
                         say("Choose an app to send it");
                     } catch (Exception e) {
                         boolean saved = save(name, "text/plain", body, false);

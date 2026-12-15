@@ -390,6 +390,7 @@ main{padding:12px 14px 96px}
           <button class="smallbtn" id="floatBtn">Opening float</button>
           <button class="smallbtn" id="expenseBtn">Cash out</button>
         </div>
+        <button class="btn ghost" id="daySummaryBtn" style="width:100%;margin-top:8px">Share day summary</button>
         <p class="muted">Cash in is cash sales plus utang payments, not utang sales. The drawer also adds the opening float and takes off cash out.</p>
       </div>
 
@@ -406,7 +407,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.52</p>
+        <p class="muted" id="appVersion">Version 1.53</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -1053,28 +1054,30 @@ main{padding:12px 14px 96px}
   // Sends text through the Android share sheet, the browser share, or a text file.
   // In the app, the phone shows the result itself, so the page keeps no state
   // that a late or missing answer could spoil.
-  function shareText(title, text) {
+  function shareText(title, text, fileName) {
+    var name = fileName || "utang-" + stamp() + ".txt";
     if (window.AndroidFile && typeof window.AndroidFile.shareText === "function") {
       try {
-        window.AndroidFile.shareText(title, text, "utang-" + stamp() + ".txt");
+        window.AndroidFile.shareText(title, text, name);
       } catch (e) {
-        saveTextFile(text);
+        saveTextFile(text, name);
       }
       return;
     }
     if (navigator.share) {
       navigator.share({ title: title, text: text }).catch(function (e) {
         if (e && e.name === "AbortError") return; // The user closed the sheet.
-        saveTextFile(text);
+        saveTextFile(text, name);
       });
       return;
     }
-    saveTextFile(text);
+    saveTextFile(text, name);
   }
 
-  // Last resort: the statement becomes a text file in Downloads.
-  function saveTextFile(text) {
-    if (download("utang-" + stamp() + ".txt", text, "text/plain;charset=utf-8")) {
+  // Last resort: the text becomes a file in Downloads.
+  function saveTextFile(text, fileName) {
+    var name = fileName || "utang-" + stamp() + ".txt";
+    if (download(name, text, "text/plain;charset=utf-8")) {
       toast("No share app \u2014 saved a text file in Downloads");
     } else {
       toast("Cannot share on this device");
@@ -1837,6 +1840,54 @@ main{padding:12px 14px 96px}
     box.className = "change-box " + (diff === 0 ? "ok" : "short");
     el("closeBoxLabel").textContent = diff === 0 ? "Result" : diff > 0 ? "Over by" : "Short by";
     el("closeBoxValue").textContent = diff === 0 ? "Exact match" : money(Math.abs(diff));
+  }
+
+  // Today's numbers as plain text, for a partner or a notes app.
+  function daySummary() {
+    var from = startOfToday();
+    var to = from + DAY;
+    var list = sales.filter(function (s) { return s.ts >= from && s.ts < to; });
+    var total = list.reduce(function (a, s) { return a + s.total; }, 0);
+    var cogs = list.reduce(function (a, s) {
+      return a + s.items.reduce(function (b, it) { return b + itemCost(it) * it.qty; }, 0);
+    }, 0);
+    var credit = list.reduce(function (a, s) { return a + (s.credit ? s.total : 0); }, 0);
+    var paid = credits.reduce(function (a, e) {
+      return e.ts >= from && e.ts < to && e.type === "paid" ? a + e.amount : a;
+    }, 0);
+    var cashIn = cashInBetween(from, to);
+    var cashOut = cashOutBetween(from, to);
+    var floatAmt = floatCents();
+    var expect = floatAmt + cashIn - cashOut;
+    var owed = creditBalances();
+
+    var text = "Tindahan POS \u00B7 Day summary\n" +
+      new Date().toLocaleDateString("en-PH", { weekday: "short", month: "short", day: "numeric", year: "numeric" }) + "\n\n" +
+      "Sales: " + money(total) + " (" + count(list.length, "sale") + ")\n" +
+      "Cost of goods: " + money(cogs) + "\n" +
+      "Profit: " + money(total - cogs) + "\n" +
+      "Utang given: " + money(credit) + "\n" +
+      "Utang paid: " + money(paid) + "\n" +
+      "Cash in: " + money(cashIn) + "\n" +
+      "Cash out: " + money(cashOut) + "\n" +
+      "Opening float: " + money(floatAmt) + "\n\n" +
+      "Drawer should hold: " + money(expect) + "\n";
+
+    // The counted cash, when the owner typed it in before sharing.
+    var raw = el("countIn").value.trim();
+    if (raw) {
+      var diff = toCents(raw) - expect;
+      text += "Counted: " + money(toCents(raw)) + "\n" +
+        (diff === 0 ? "Exact match" : (diff > 0 ? "Over by " : "Short by ") + money(Math.abs(diff))) + "\n";
+    }
+
+    var keys = Object.keys(owed);
+    var still = keys.reduce(function (a, k) { return a + Math.max(0, owed[k].balance); }, 0);
+    return text + "\nUtang still owed: " + money(still);
+  }
+
+  function shareDaySummary() {
+    shareText("Day summary \u00B7 " + fmtDate(Date.now()), daySummary(), "day-summary-" + todayStr() + ".txt");
   }
 
   /* ---------------------------------------------------------------- cash out & float */
@@ -2947,6 +2998,7 @@ main{padding:12px 14px 96px}
 
     el("floatBtn").addEventListener("click", openFloatSheet);
     el("expenseBtn").addEventListener("click", openExpenseSheet);
+    el("daySummaryBtn").addEventListener("click", shareDaySummary);
 
     el("countIn").addEventListener("input", function () {
       renderClose();
