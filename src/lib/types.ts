@@ -61,8 +61,6 @@ export type DayClose = {
   counted: number
   /** What the drawer should have held that day. */
   expected: number
-  /** `counted - expected`. Below zero when the cash is short. */
-  gap: number
 }
 
 export type Settings = {

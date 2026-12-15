@@ -136,21 +136,23 @@ function toClose(raw: unknown): DayClose | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
   const day = text(r.day)
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null
-  const counted = round2(Math.max(0, num(r.counted)))
-  const expected = round2(Math.max(0, num(r.expected)))
-  return { day, at: num(r.at, Date.now()), counted, expected, gap: round2(num(r.gap, counted - expected)) }
+  const at = num(r.at)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !at) return null
+  return { day, at, counted: round2(Math.max(0, num(r.counted))), expected: round2(Math.max(0, num(r.expected))) }
 }
 
-/** One close per day, newest day first. */
-const toCloses = (raw: unknown): DayClose[] => {
+/** One close per day, newest day first; the newer save wins. */
+function byDayNewest(closes: DayClose[]): DayClose[] {
   const byDay = new Map<string, DayClose>()
-  for (const item of Array.isArray(raw) ? raw : []) {
-    const close = toClose(item)
-    if (close) byDay.set(close.day, close)
+  for (const close of closes) {
+    const known = byDay.get(close.day)
+    if (!known || close.at > known.at) byDay.set(close.day, close)
   }
   return [...byDay.values()].sort((a, b) => (a.day < b.day ? 1 : -1))
 }
+
+const toCloses = (raw: unknown): DayClose[] =>
+  byDayNewest((Array.isArray(raw) ? raw : []).map(toClose).filter((close): close is DayClose => close !== null))
 
 const toSales = (raw: unknown): Sale[] =>
   Array.isArray(raw) ? raw.map(toSale).filter((s): s is Sale => s !== null) : []
@@ -240,14 +242,7 @@ export function mergePayments(...groups: Payment[][]): Payment[] {
 
 /** Closes from a restore and from the phone: the newer save for a day wins. */
 export function mergeCloses(...groups: DayClose[][]): DayClose[] {
-  const byDay = new Map<string, DayClose>()
-  for (const group of groups) {
-    for (const close of group) {
-      const known = byDay.get(close.day)
-      if (!known || close.at > known.at) byDay.set(close.day, close)
-    }
-  }
-  return [...byDay.values()].sort((a, b) => (a.day < b.day ? 1 : -1))
+  return byDayNewest(groups.flat())
 }
 
 /* ------------------------------------------------------------------- files */
@@ -299,7 +294,7 @@ function readMonth(raw: string | null): Sale[] | null {
   }
 }
 
-/** The shop file as it goes to the phone: settings, items and the utang payments. */
+/** The shop file as it goes to the phone: settings, items, utang payments and saved closes. */
 function shopText(state: StoreState): string {
   return JSON.stringify({
     settings: state.settings,

@@ -22,7 +22,7 @@ export type Actions = {
   recordPayment: (customer: string, amount: number) => ActionResult<Payment>
   removePayment: (id: string) => void
   /** Saves the cash count for one day. A newer count for the same day replaces the old one. */
-  saveDayClose: (day: string, counted: number, expected: number) => DayClose
+  saveDayClose: (day: string, counted: number, expected: number) => void
   /** Takes one month off the phone. Returns how many sales left. */
   archiveSales: (month: string) => number
   /** Puts sales from a month file back. Returns how many were new. */
@@ -230,17 +230,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setState((prev) => ({ ...prev, payments: (prev.payments ?? []).filter((payment) => payment.id !== id) }))
   }, [])
 
-  const saveDayClose = useCallback((day: string, counted: number, expected: number): DayClose => {
-    const c = round2(Math.max(0, counted))
-    const e = round2(Math.max(0, expected))
-    const existing = (stateRef.current.closes ?? []).find((close) => close.day === day)
-    if (existing && existing.counted === c && existing.expected === e) return existing
-    const close: DayClose = { day, at: Date.now(), counted: c, expected: e, gap: round2(c - e) }
+  const saveDayClose = useCallback((day: string, counted: number, expected: number) => {
+    const close: DayClose = {
+      day,
+      at: Date.now(),
+      counted: round2(Math.max(0, counted)),
+      expected: round2(Math.max(0, expected)),
+    }
     setState((prev) => ({
       ...prev,
       closes: [close, ...(prev.closes ?? []).filter((item) => item.day !== day)].sort((a, b) => (a.day < b.day ? 1 : -1)),
     }))
-    return close
   }, [])
 
   const archiveSales = useCallback((month: string) => {    const archived = stateRef.current.sales.filter((sale) => monthOf(sale.at) === month)

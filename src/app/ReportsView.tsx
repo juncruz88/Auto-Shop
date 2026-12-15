@@ -295,6 +295,9 @@ const GAP_KIND = {
   short: { label: 'Short by', tone: 'bg-danger-tint text-danger' },
 } as const
 
+/** Which gap tone a counted amount gets. A gap of zero is even. */
+const gapKind = (gap: number) => (gap === 0 ? 'even' : gap > 0 ? 'over' : 'short')
+
 /** Writes text to the clipboard, with the old copy command as a fallback. */
 async function copyText(text: string) {
   try {
@@ -331,7 +334,7 @@ function CashCount({ period, salesCount, notify }: { period: Period; salesCount:
   const typed = parseMoney(counted)
   const countedValue = Number.isFinite(typed) ? round2(Math.max(0, typed)) : null
   const gap = countedValue === null ? null : round2(countedValue - cash.expected)
-  const kind = gap === null ? 'none' : gap === 0 ? 'even' : gap > 0 ? 'over' : 'short'
+  const kind = gap === null ? 'none' : gapKind(gap)
   const expectedText = money(cash.expected)
   const gapText = gap === null ? '—' : money(Math.abs(gap))
   const unsaved = countedValue !== null && (!saved || saved.counted !== countedValue || saved.expected !== cash.expected)
@@ -420,7 +423,8 @@ function SavedCloses() {
       </header>
       <ul className="divide-y divide-line">
         {closes.slice(0, 12).map((close) => {
-          const kind = close.gap === 0 ? 'even' : close.gap > 0 ? 'over' : 'short'
+          const gap = round2(close.counted - close.expected)
+          const kind = gapKind(gap)
           return (
             <li key={close.day} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-2.5">
               <span className="min-w-0">
@@ -430,7 +434,7 @@ function SavedCloses() {
               <span
                 className={`inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11.5px] font-semibold tabular-nums ${GAP_KIND[kind].tone}`}
               >
-                {kind === 'even' ? 'No gap' : `${GAP_KIND[kind].label} ${money(Math.abs(close.gap))}`}
+                {kind === 'even' ? 'No gap' : `${GAP_KIND[kind].label} ${money(Math.abs(gap))}`}
               </span>
             </li>
           )
