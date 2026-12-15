@@ -31,6 +31,12 @@ jobs:
       - name: Run tests
         run: npm test
 
+      # The sheet cleaner is a single HTML file with its own jsdom check script.
+      # These checks prove that saved files open again and keep widths and number
+      # formats, so run them on every pull request.
+      - name: Run sheet cleaner checks
+        run: npm run test:sheet-cleaner
+
       # The single-file page is built from the app's sources and committed, so a
       # source change that was never rebuilt ships a page that no longer matches
       # the app; nothing else compares the two.

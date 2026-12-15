@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "node scripts/sync-downloads.mjs && vite",
     "test": "vitest run",
+    "test:sheet-cleaner": "node tests/sheet-cleaner-checks.cjs",
     "test:browser": "playwright test",
     "build": "node scripts/sync-downloads.mjs && tsc --noEmit && vite build",
     "preview": "vite preview",
