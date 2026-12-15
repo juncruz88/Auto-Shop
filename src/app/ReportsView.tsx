@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Clock, ReceiptText, RotateCcw, TrendingUp, Wallet } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Clock, ReceiptText, RotateCcw, Share2, TrendingUp, Wallet } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { BarChart } from '../components/BarChart'
@@ -141,7 +141,7 @@ export function ReportsView({ notify }: { notify: Notify }) {
             )}
           </section>
 
-          {mode === 'day' && <CashCount key={period.key} period={period} />}
+          {mode === 'day' && <CashCount key={period.key} period={period} salesCount={summary.count} notify={notify} />}
 
           {mode === 'day' && (
             <section className="card overflow-hidden">
@@ -292,8 +292,27 @@ const GAP_KIND = {
   short: { label: 'Short by', tone: 'bg-danger-tint text-danger' },
 } as const
 
+/** Writes text to the clipboard, with the old copy command as a fallback. */
+async function copyText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    const area = document.createElement('textarea')
+    area.value = text
+    area.setAttribute('readonly', '')
+    area.style.position = 'fixed'
+    area.style.opacity = '0'
+    document.body.appendChild(area)
+    area.select()
+    const ok = document.execCommand('copy')
+    area.remove()
+    return ok
+  }
+}
+
 /** Day close: what the drawer should hold, the money the cashier counts, and the gap. */
-function CashCount({ period }: { period: Period }) {
+function CashCount({ period, salesCount, notify }: { period: Period; salesCount: number; notify: Notify }) {
   const { state, money } = useStore()
   const [counted, setCounted] = useState('')
   const cash = useMemo(
@@ -302,10 +321,25 @@ function CashCount({ period }: { period: Period }) {
   )
 
   const typed = parseMoney(counted)
-  const gap = Number.isFinite(typed) ? round2(Math.max(0, typed) - cash.expected) : null
+  const countedValue = Number.isFinite(typed) ? round2(Math.max(0, typed)) : null
+  const gap = countedValue === null ? null : round2(countedValue - cash.expected)
   const kind = gap === null ? 'none' : gap === 0 ? 'even' : gap > 0 ? 'over' : 'short'
   const expectedText = money(cash.expected)
   const gapText = gap === null ? '—' : money(Math.abs(gap))
+
+  const shareClose = async () => {
+    if (countedValue === null) return
+    const text = [
+      `Day close — ${period.short}`,
+      `Cash expected: ${expectedText}`,
+      `Cash counted: ${money(countedValue)}`,
+      `${GAP_KIND[kind].label}: ${gapText}`,
+      `Sales: ${salesCount}`,
+    ].join('\n')
+    const ok = await copyText(text)
+    if (ok) notify('Day close copied')
+    else notify('Could not copy the day close', undefined, 'error')
+  }
 
   return (
     <section className="card p-4">
@@ -344,6 +378,10 @@ function CashCount({ period }: { period: Period }) {
       {cash.utang > 0 && (
         <p className="mt-2 text-[11px] leading-snug text-muted">Utang of {money(cash.utang)} on this day took no cash.</p>
       )}
+
+      <Button variant="secondary" className="mt-3 w-full" disabled={countedValue === null} onClick={() => void shareClose()}>
+        <Share2 size={15} /> Share the close
+      </Button>
     </section>
   )
 }
