@@ -39,10 +39,10 @@ function Paper({ data }: { data: JobCardData }) {
             <b>{data.promisedOn}</b>
           </div>
         ) : null}
-        {data.mileage > 0 ? (
+        {data.mileage ? (
           <div className="invoice-field">
             <span className="invoice-label">Mileage in</span>
-            <b>{data.mileage.toLocaleString('en-US')} km</b>
+            <b>{data.mileage}</b>
           </div>
         ) : null}
         {data.technician ? (

@@ -58,15 +58,17 @@ describe('jobCardData', () => {
     expect(data.customerName).toBe('Grace Okafor');
     expect(data.vehicle).toBe('2019 Toyota Hilux');
     expect(data.plate).toBe('ABC 1234');
+    expect(data.mileage).toBe('88,000 km');
     expect(data.technician).toBe('Ben');
     expect(data.notes).toBe('Check the rear brakes too.');
     expect(data.lines).toEqual([
       { id: 'line-1', description: 'Oil change', kind: 'labor', qty: 1 },
       { id: 'line-2', description: 'Oil filter', kind: 'part', qty: 2 },
     ]);
-    expect(Object.keys(data)).not.toEqual(
-      expect.arrayContaining(['total', 'tax', 'payments', 'paid']),
-    );
+    const keys = Object.keys(data);
+    ['total', 'tax', 'payments', 'paid', 'discountRate'].forEach((key) => {
+      expect(keys).not.toContain(key);
+    });
   });
 });
 
@@ -101,6 +103,7 @@ describe('jobCardHtml', () => {
     const html = jobCardHtml(jobCardData(job, shop));
     expect(html).toContain('Technician job card');
     expect(html).toContain('Grace Okafor');
+    expect(html).toContain('88,000 km');
     expect(html).toContain('Oil change');
     expect(html).toContain('Check the rear brakes too.');
     const lower = html.toLowerCase();

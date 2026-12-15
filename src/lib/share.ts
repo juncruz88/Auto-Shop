@@ -1,21 +1,21 @@
-/** The share method the Android app adds to the web page. */
-type AndroidShare = {
+/** The share and print methods the Android app adds to the web page. */
+type AndroidApp = {
   shareText?: (title: string, text: string) => void;
+  printInvoice?: (html: string) => void;
 };
 
-function androidApp(): AndroidShare | undefined {
-  return (window as Window & { AndroidApp?: AndroidShare }).AndroidApp;
+function androidApp(): AndroidApp | undefined {
+  return (window as Window & { AndroidApp?: AndroidApp }).AndroidApp;
 }
 
 /**
- * Print a stand-alone HTML page: the Android print service on the app, or the
- * browser print dialog on other phones.
+ * Print a stand-alone HTML page: the system print service on the Android app,
+ * or the browser print dialog on other phones.
  */
 export function printHtml(html: string): void {
-  const bridge = (window as Window & { AndroidApp?: { printInvoice?: (html: string) => void } })
-    .AndroidApp;
-  if (bridge?.printInvoice) {
-    bridge.printInvoice(html);
+  const native = androidApp();
+  if (native?.printInvoice) {
+    native.printInvoice(html);
     return;
   }
   window.print();

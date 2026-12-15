@@ -4,17 +4,8 @@ import type { Job } from '../types';
 import { useShop } from '../store';
 import { taxPercent } from '../lib/format';
 import { invoiceData, invoiceHtml, invoiceText, type InvoiceData } from '../lib/invoice';
-import { shareText } from '../lib/share';
+import { printHtml, shareText } from '../lib/share';
 import { Button, Modal } from './ui';
-
-/** The print method the Android app adds to the web page. */
-type AndroidAppBridge = {
-  printInvoice?: (html: string) => void;
-};
-
-function androidApp(): AndroidAppBridge | undefined {
-  return (window as Window & { AndroidApp?: AndroidAppBridge }).AndroidApp;
-}
 
 function Paper({ data, money }: { data: InvoiceData; money: (value: number) => string }) {
   return (
@@ -158,15 +149,6 @@ export default function InvoiceModal({ job, onClose }: { job: Job; onClose: () =
   const text = invoiceText(data, money);
   const [notice, setNotice] = useState('');
 
-  function print() {
-    const native = androidApp();
-    if (native?.printInvoice) {
-      native.printInvoice(invoiceHtml(data, money));
-      return;
-    }
-    window.print();
-  }
-
   async function share() {
     const title = `${data.title} ${data.number} — ${data.shopName}`;
     const note = await shareText(
@@ -195,7 +177,9 @@ export default function InvoiceModal({ job, onClose }: { job: Job; onClose: () =
             <Button variant="secondary" onClick={() => void share()}>
               Share
             </Button>
-            <Button onClick={print}>Print / Save as PDF</Button>
+            <Button onClick={() => printHtml(invoiceHtml(data, money))}>
+              Print / Save as PDF
+            </Button>
           </div>
         </>
       }

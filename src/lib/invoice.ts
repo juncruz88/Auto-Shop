@@ -203,6 +203,28 @@ export function customerText(data: InvoiceData, money: (value: number) => string
 }
 
 /**
+ * Styles every printed sheet shares: the invoice, the receipt and the job card.
+ * The Android app prints a stand-alone page, so the styles travel with it.
+ */
+export const printBaseCss = `  @page { margin: 14mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #16202c; font-size: 13px; line-height: 1.45; }
+  .shop { border-bottom: 2px solid #16202c; padding-bottom: 10px; margin-bottom: 16px; }
+  .shop strong { display: block; font-size: 19px; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
+  .head h1 { margin: 0; font-size: 15px; letter-spacing: 0.1em; text-transform: uppercase; }
+  .head .meta { text-align: right; color: #4a5a6b; font-size: 12.5px; }
+  .party { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; margin-bottom: 16px; }
+  .label { display: block; font-size: 10.5px; letter-spacing: 0.07em; text-transform: uppercase; color: #7a8794; }
+  .party b { font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
+  th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.07em; color: #7a8794; border-bottom: 1px solid #d8e0e8; padding: 6px 4px; }
+  td { padding: 7px 4px; border-bottom: 1px solid #eef2f6; vertical-align: top; }
+  th.num, td.num { text-align: right; white-space: nowrap; }
+  .kind { display: block; color: #7a8794; font-size: 11px; }
+`;
+
+/**
  * The same invoice as a stand-alone page. The Android app prints this one, so it
  * carries its own styles and needs no network.
  */
@@ -256,23 +278,7 @@ export function invoiceHtml(data: InvoiceData, money: (value: number) => string)
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(`${data.title} ${data.number} — ${data.shopName}`)}</title>
 <style>
-  @page { margin: 14mm; }
-  * { box-sizing: border-box; }
-  body { margin: 0; padding: 24px; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #16202c; font-size: 13px; line-height: 1.45; }
-  .shop { border-bottom: 2px solid #16202c; padding-bottom: 10px; margin-bottom: 16px; }
-  .shop strong { display: block; font-size: 19px; }
-  .shop span { display: block; color: #4a5a6b; font-size: 12.5px; }
-  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
-  .head h1 { margin: 0; font-size: 15px; letter-spacing: 0.1em; text-transform: uppercase; }
-  .head .meta { text-align: right; color: #4a5a6b; font-size: 12.5px; }
-  .party { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; margin-bottom: 16px; }
-  .label { display: block; font-size: 10.5px; letter-spacing: 0.07em; text-transform: uppercase; color: #7a8794; }
-  .party b { font-weight: 600; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
-  th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.07em; color: #7a8794; border-bottom: 1px solid #d8e0e8; padding: 6px 4px; }
-  td { padding: 7px 4px; border-bottom: 1px solid #eef2f6; vertical-align: top; }
-  th.num, td.num { text-align: right; white-space: nowrap; }
-  .kind { display: block; color: #7a8794; font-size: 11px; }
+${printBaseCss}  .shop span { display: block; color: #4a5a6b; font-size: 12.5px; }
   .totals { width: 240px; margin-left: auto; margin-top: 12px; }
   .totals div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-variant-numeric: tabular-nums; }
   .totals .grand { border-top: 1px solid #16202c; margin-top: 4px; padding-top: 6px; font-weight: 700; font-size: 15px; }

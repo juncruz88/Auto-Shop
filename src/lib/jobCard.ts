@@ -1,6 +1,6 @@
 import type { AppState, Job } from '../types';
 import { JOB_STATUS, vehicleName } from './format';
-import { esc, longDate } from './invoice';
+import { esc, longDate, printBaseCss } from './invoice';
 
 /** The shop records a technician job card reads. No money records are needed. */
 export type JobCardShop = Pick<AppState, 'settings' | 'customers' | 'vehicles'>;
@@ -21,7 +21,8 @@ export interface JobCardData {
   customerName: string;
   vehicle: string;
   plate: string;
-  mileage: number;
+  /** Mileage in with its unit, e.g. `88,000 km`. Empty when not recorded. */
+  mileage: string;
   technician: string;
   notes: string;
   lines: JobCardLine[];
@@ -38,7 +39,7 @@ export function jobCardData(job: Job, shop: JobCardShop): JobCardData {
     customerName: customer?.name ?? 'Customer',
     vehicle: vehicleName(vehicle),
     plate: vehicle?.plate ?? '',
-    mileage: job.mileageIn,
+    mileage: job.mileageIn > 0 ? `${job.mileageIn.toLocaleString('en-US')} km` : '',
     technician: job.technician,
     notes: job.notes,
     lines: job.items.map((line) => ({
@@ -60,7 +61,7 @@ export function jobCardText(data: JobCardData): string {
   out.push('');
   out.push(`Customer: ${data.customerName}`);
   out.push(`Vehicle: ${data.vehicle}${data.plate ? ` (${data.plate})` : ''}`);
-  if (data.mileage > 0) out.push(`Mileage in: ${data.mileage.toLocaleString('en-US')} km`);
+  if (data.mileage) out.push(`Mileage in: ${data.mileage}`);
   if (data.technician) out.push(`Technician: ${data.technician}`);
   out.push('');
   if (data.lines.length === 0) {
@@ -100,23 +101,7 @@ export function jobCardHtml(data: JobCardData): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(`Technician job card #${data.number} — ${data.shopName}`)}</title>
 <style>
-  @page { margin: 14mm; }
-  * { box-sizing: border-box; }
-  body { margin: 0; padding: 24px; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #16202c; font-size: 13px; line-height: 1.45; }
-  .shop { border-bottom: 2px solid #16202c; padding-bottom: 10px; margin-bottom: 16px; }
-  .shop strong { display: block; font-size: 19px; }
-  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
-  .head h1 { margin: 0; font-size: 15px; letter-spacing: 0.1em; text-transform: uppercase; }
-  .head .meta { text-align: right; color: #4a5a6b; font-size: 12.5px; }
-  .party { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; margin-bottom: 16px; }
-  .label { display: block; font-size: 10.5px; letter-spacing: 0.07em; text-transform: uppercase; color: #7a8794; }
-  .party b { font-weight: 600; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
-  th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.07em; color: #7a8794; border-bottom: 1px solid #d8e0e8; padding: 6px 4px; }
-  td { padding: 7px 4px; border-bottom: 1px solid #eef2f6; vertical-align: top; }
-  th.num, td.num { text-align: right; white-space: nowrap; }
-  .kind { display: block; color: #7a8794; font-size: 11px; }
-  .notes { margin-top: 18px; }
+${printBaseCss}  .notes { margin-top: 18px; }
   .notes h2 { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.07em; color: #7a8794; margin: 0 0 4px; }
   .notes p { margin: 0; white-space: pre-wrap; }
 </style>
@@ -137,8 +122,8 @@ export function jobCardHtml(data: JobCardData): string {
     <div><span class="label">Status</span><b>${esc(data.status)}</b></div>
     ${data.promisedOn ? `<div><span class="label">Promised</span><b>${esc(data.promisedOn)}</b></div>` : ''}
     ${
-      data.mileage > 0
-        ? `<div><span class="label">Mileage in</span><b>${data.mileage.toLocaleString('en-US')} km</b></div>`
+      data.mileage
+        ? `<div><span class="label">Mileage in</span><b>${data.mileage}</b></div>`
         : ''
     }
     ${
