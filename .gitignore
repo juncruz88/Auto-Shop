@@ -1,3 +1,4 @@
+# Default branch rules
 node_modules/
 dist/
 test-results/
@@ -17,3 +18,15 @@ downloads/*.signing
 .DS_Store
 *.log
 keys-private/
+
+# Sheet cleaner local files
+/freebuff-sites-build/
+/android/build/
+/Sente-Retail.apk
+/Sente-Retail.apk.idsig
+/preview.log
+/index.password.bak.html
+/cleaned-*.xlsx
+/cleaned.xlsx
+
+/.local/
