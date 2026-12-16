@@ -17,7 +17,7 @@ export interface MergeCounts {
   renumbered: number;
   /** Receipts dated on a day this phone closed. */
   closedDayPayments: number;
-  /** Credit moves that touch a job or closed day already on this phone. */
+  /** Credit moves from a work order already on this phone, or dated on a closed day. */
   skippedMoves: number;
   /** Photos left out because phone photo storage is full. */
   photosDropped: number;
@@ -33,8 +33,9 @@ export interface MergeResult {
  * already here stay as they are. A new work order whose number is in use gets
  * the next free number. Shop settings, stock of parts already here, closed
  * days and the money log stay as they are on this phone. Receipts dated on a
- * closed day, and credit moves off a work order this phone already has, are
- * left out so this phone's money records stay consistent.
+ * closed day, credit moves off a work order this phone already has, and credit
+ * moves dated on a closed day are left out, so this phone's money records stay
+ * consistent.
  */
 export function mergeBackup(local: AppState, incoming: AppState): MergeResult {
   const counts: MergeCounts = {
@@ -154,10 +155,11 @@ export function mergeBackup(local: AppState, incoming: AppState): MergeResult {
       counts.kept += 1;
       continue;
     }
-    const jobsOk =
-      jobIds.has(move.fromJobId) &&
-      (move.kind !== 'transfer' || jobIds.has(move.toJobId ?? ''));
-    if (!jobsOk || !addedJobIds.has(move.fromJobId) || isDayClosed(localCloses, move.date)) {
+    const moveOk =
+      addedJobIds.has(move.fromJobId) &&
+      (move.kind !== 'transfer' || jobIds.has(move.toJobId ?? '')) &&
+      !isDayClosed(localCloses, move.date);
+    if (!moveOk) {
       counts.skippedMoves += 1;
       continue;
     }
@@ -191,22 +193,23 @@ export function mergeBackup(local: AppState, incoming: AppState): MergeResult {
       payments,
       creditMoves,
       appointments,
-      nextJobNumber: Math.max(local.nextJobNumber, nextNumber),
+      nextJobNumber: nextNumber,
     },
     counts,
   };
 }
 
+const ADDED_KEYS: (keyof MergeCounts)[] = [
+  'customers',
+  'vehicles',
+  'items',
+  'jobs',
+  'payments',
+  'creditMoves',
+  'appointments',
+];
+
 /** True when the merge adds at least one record. */
 export function mergeAdded(counts: MergeCounts): boolean {
-  return (
-    counts.customers +
-      counts.vehicles +
-      counts.items +
-      counts.jobs +
-      counts.payments +
-      counts.creditMoves +
-      counts.appointments >
-    0
-  );
+  return ADDED_KEYS.some((key) => counts[key] > 0);
 }

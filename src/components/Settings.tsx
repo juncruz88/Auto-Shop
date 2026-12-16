@@ -27,6 +27,17 @@ import PinModal, { type PinMode } from './PinModal';
 import { Button, Field, Modal, MoneyNote, PageHeader, TypedConfirm } from './ui';
 import type { AppState } from '../types';
 
+/** Records a merge can add, in the order the question lists them. */
+const MERGE_LINES: { key: keyof MergeCounts; label: string }[] = [
+  { key: 'jobs', label: 'work order' },
+  { key: 'customers', label: 'customer' },
+  { key: 'vehicles', label: 'vehicle' },
+  { key: 'payments', label: 'payment' },
+  { key: 'creditMoves', label: 'credit move' },
+  { key: 'items', label: 'catalog item' },
+  { key: 'appointments', label: 'appointment' },
+];
+
 const MAX_BACKUP_BYTES = 10 * 1024 * 1024;
 const RELEASES_URL = 'https://github.com/juncruz88/Auto-Shop/releases/latest';
 const APK_URL = '/downloads/ridgeline-auto-shop.apk';
@@ -548,9 +559,7 @@ export default function Settings() {
         </div>
         <p className="muted settings-copy">
           Have a backup from another phone? Add its new customers, work orders, payments, photos
-          and appointments to this phone. Records this phone already has stay as they are. A new
-          work order whose number is in use takes the next free number. Shop settings, closed
-          days and stock of parts already here stay as they are on this phone.
+          and appointments to this phone. Records this phone already has stay as they are.
         </p>
         <div className="settings-actions">
           <Button variant="secondary" onClick={() => mergeRef.current?.click()}>
@@ -753,27 +762,9 @@ export default function Settings() {
           }
         >
           <ul className="backup-counts">
-            {pendingMerge.counts.jobs ? (
-              <li>{plural(pendingMerge.counts.jobs, 'work order')}</li>
-            ) : null}
-            {pendingMerge.counts.customers ? (
-              <li>{plural(pendingMerge.counts.customers, 'customer')}</li>
-            ) : null}
-            {pendingMerge.counts.vehicles ? (
-              <li>{plural(pendingMerge.counts.vehicles, 'vehicle')}</li>
-            ) : null}
-            {pendingMerge.counts.payments ? (
-              <li>{plural(pendingMerge.counts.payments, 'payment')}</li>
-            ) : null}
-            {pendingMerge.counts.creditMoves ? (
-              <li>{plural(pendingMerge.counts.creditMoves, 'credit move')}</li>
-            ) : null}
-            {pendingMerge.counts.items ? (
-              <li>{plural(pendingMerge.counts.items, 'catalog item')}</li>
-            ) : null}
-            {pendingMerge.counts.appointments ? (
-              <li>{plural(pendingMerge.counts.appointments, 'appointment')}</li>
-            ) : null}
+            {MERGE_LINES.filter(({ key }) => pendingMerge.counts[key] > 0).map(({ key, label }) => (
+              <li key={key}>{plural(pendingMerge.counts[key], label)}</li>
+            ))}
           </ul>
           {pendingMerge.counts.renumbered ? (
             <p className="muted">
@@ -794,8 +785,8 @@ export default function Settings() {
           ) : null}
           {pendingMerge.counts.skippedMoves ? (
             <p className="muted">
-              Not added: {plural(pendingMerge.counts.skippedMoves, 'credit move')} that touch a work
-              order or closed day already on this phone.
+              Not added: {plural(pendingMerge.counts.skippedMoves, 'credit move')} from a work
+              order already on this phone or dated on a closed day.
             </p>
           ) : null}
           {pendingMerge.counts.photosDropped ? (

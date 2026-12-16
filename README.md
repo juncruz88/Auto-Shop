@@ -156,8 +156,9 @@ The app adds the customers, vehicles, work orders, payments, credit moves, catal
 appointments and photos that this phone does not have. Records this phone already has stay as
 they are. A new work order whose number is already in use takes the next free number. Shop
 settings, closed days and the stock of parts already here stay as they are on this phone.
-Payments dated on a closed day and credit moves off a work order this phone already has are left
-out, and the app says so before you add the work. A safety snapshot is saved first.
+Payments dated on a closed day are left out. So are credit moves from a work order this phone
+already has, and credit moves dated on a closed day. The app says so before you add the work. A
+safety snapshot is saved first.
 
 ## Cost and profit
 
