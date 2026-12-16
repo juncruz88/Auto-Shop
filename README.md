@@ -23,7 +23,9 @@ day, month and year back in reports.
   tap, and typing another number records a part payment. A wrong payment has
   an Undo in the note, and **Remove** on the payment in that person's list
   takes it off at any time; tap **Tap again** to be sure. Names group without
-  their case, so "Nena" and "nena" are one person.
+  their case, so "Nena" and "nena" are one person. Each person shows how many
+  days their oldest unpaid sale has been open; 30 days or more stands out in
+  amber, and the top card names the oldest utang.
 - **Settings** — rename the store, pick the currency, set the default
   low-stock alert, keep a month of sales as a file, take it off the phone once
   the file is there or load one back, download a full backup, restore one on

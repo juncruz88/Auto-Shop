@@ -1,4 +1,4 @@
-import { round2 } from './format'
+import { round2, startOfDay } from './format'
 import type { Payment, Sale } from './types'
 
 /*
@@ -32,6 +32,8 @@ export type Account = {
   payments: Payment[]
   /** The newest sale or payment, for sorting. */
   lastAt: number
+  /** When the oldest sale that money has not covered was made, or null when all is paid. */
+  oldestAt: number | null
 }
 
 /**
@@ -45,7 +47,7 @@ export function utangAccounts(sales: Sale[], payments: Payment[]): Account[] {
     const key = customerKey(name)
     let account = byKey.get(key)
     if (!account) {
-      account = { key, name: name.trim(), owed: 0, charged: 0, paid: 0, sales: [], payments: [], lastAt: 0 }
+      account = { key, name: name.trim(), owed: 0, charged: 0, paid: 0, sales: [], payments: [], lastAt: 0, oldestAt: null }
       byKey.set(key, account)
     }
     return account
@@ -72,9 +74,28 @@ export function utangAccounts(sales: Sale[], payments: Payment[]): Account[] {
     account.owed = round2(Math.max(0, account.charged - account.paid))
     account.sales.sort((a, b) => b.at - a.at)
     account.payments.sort((a, b) => b.at - a.at)
+    // Payments settle the oldest sale first, so the first sale the money does not
+    // cover sets how old the unpaid balance is.
+    let covered = account.paid
+    for (let i = account.sales.length - 1; i >= 0; i--) {
+      const sale = account.sales[i]
+      if (round2(sale.total - covered) > 0) {
+        account.oldestAt = sale.at
+        break
+      }
+      covered = round2(covered - sale.total)
+    }
   }
   return out.sort((a, b) => b.owed - a.owed || b.lastAt - a.lastAt || a.key.localeCompare(b.key))
 }
 
 /** True when a balance still has money in it. */
 export const stillOwing = (account: Account) => account.owed > 0
+
+/** Whole calendar days since the oldest unpaid sale; 0 when it was made today. */
+export function utangAge(account: Account, now = Date.now()) {
+  if (account.oldestAt === null) return 0
+  const from = startOfDay(new Date(account.oldestAt)).getTime()
+  const to = startOfDay(new Date(now)).getTime()
+  return Math.max(0, Math.round((to - from) / 86_400_000))
+}

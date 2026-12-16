@@ -10,8 +10,14 @@ import { parseMoney } from '../lib/csv'
 import { dateLabel, figureFit, round2 } from '../lib/format'
 import { useStore } from '../lib/store'
 import type { Notify } from '../lib/toast'
-import { stillOwing, utangAccounts, type Account } from '../lib/utang'
+import { stillOwing, utangAccounts, utangAge, type Account } from '../lib/utang'
 import { PageHeading } from './SellView'
+
+/** Days before an unpaid utang stands out. */
+const OLD_UTANG_DAYS = 30
+
+const ageText = (days: number) => (days === 0 ? 'today' : days === 1 ? '1 day' : `${days} days`)
+const ageTone = (days: number) => (days >= OLD_UTANG_DAYS ? 'bg-amber-tint text-amber-ink' : 'bg-shell-2 text-muted')
 
 /** Who owes money, and the place to record a payment. */
 export function UtangView({ notify }: { notify: Notify }) {
@@ -21,6 +27,10 @@ export function UtangView({ notify }: { notify: Notify }) {
     [state.sales, state.payments],
   )
   const totalOwed = round2(owing.reduce((sum, account) => sum + account.owed, 0))
+  const oldest = owing.reduce<Account | null>((best, account) => {
+    if (account.oldestAt === null) return best
+    return !best || account.oldestAt < (best.oldestAt ?? Infinity) ? account : best
+  }, null)
   const [openKey, setOpenKey] = useState<string | null>(null)
   const active = openKey ? (owing.find((account) => account.key === openKey) ?? null) : null
 
@@ -38,6 +48,11 @@ export function UtangView({ notify }: { notify: Notify }) {
         <p className="text-[12px] text-muted tabular-nums">
           {owing.length} {owing.length === 1 ? 'person owes' : 'people owe'}
         </p>
+        {oldest && (
+          <p className="mt-1 text-[11.5px] break-words text-muted">
+            Oldest utang: <b className="font-semibold text-ink-2">{oldest.name}</b> · {ageText(utangAge(oldest))}
+          </p>
+        )}
       </section>
 
       <section className="card mt-4 overflow-hidden">
@@ -53,24 +68,28 @@ export function UtangView({ notify }: { notify: Notify }) {
           </div>
         ) : (
           <ul className="divide-y divide-line">
-            {owing.map((account) => (
-              <li key={account.key}>
-                <button
-                  type="button"
-                  onClick={() => setOpenKey(account.key)}
-                  className="flex w-full items-center gap-2 px-3 py-2.5 text-left transition-colors hover:bg-shell-2/60 sm:gap-3 sm:px-4"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14px] font-medium">{account.name}</span>
-                    <span className="mt-0.5 block truncate text-[11.5px] text-muted">
-                      {account.sales.length} {account.sales.length === 1 ? 'sale' : 'sales'}
+            {owing.map((account) => {
+              const age = utangAge(account)
+              return (
+                <li key={account.key}>
+                  <button
+                    type="button"
+                    onClick={() => setOpenKey(account.key)}
+                    className="flex w-full items-center gap-2 px-3 py-2.5 text-left transition-colors hover:bg-shell-2/60 sm:gap-3 sm:px-4"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[14px] font-medium">{account.name}</span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-muted tabular-nums">
+                        {account.sales.length} {account.sales.length === 1 ? 'sale' : 'sales'}
+                        <span className={`rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold ${ageTone(age)}`}>{ageText(age)}</span>
+                      </span>
                     </span>
-                  </span>
-                  <span className="shrink-0 text-[14px] font-semibold tabular-nums sm:text-[15px]">{money(account.owed)}</span>
-                  <ChevronRight size={16} className="shrink-0 text-faint" />
-                </button>
-              </li>
-            ))}
+                    <span className="shrink-0 text-[14px] font-semibold tabular-nums sm:text-[15px]">{money(account.owed)}</span>
+                    <ChevronRight size={16} className="shrink-0 text-faint" />
+                  </button>
+                </li>
+              )
+            })}
           </ul>
         )}
       </section>
@@ -184,6 +203,11 @@ function PaySheet({
             <p className="text-[11px] text-white/60 tabular-nums">
               {money(account.charged)} taken · {money(account.paid)} paid
             </p>
+            {account.oldestAt !== null && (
+              <p className="mt-1 text-[11px] text-white/70">
+                Oldest unpaid: {dateLabel(account.oldestAt)} · {ageText(utangAge(account))}
+              </p>
+            )}
           </div>
 
           <Button variant="secondary" className="w-full" onClick={shareReminder}>
