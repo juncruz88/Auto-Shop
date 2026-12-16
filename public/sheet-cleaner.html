@@ -993,7 +993,7 @@ function parseDate(v,mode){
 const state={headers:[],rows:[],cols:[],meta:[],name:'cleaned',sortCol:-1,sortDir:'asc',sortCol2:-1,sortDir2:'asc',sumCol:-1,
   groupCol:-1,groupCol2:-1,dateMode:'auto',book:null,bookName:'',raw:null,rawLabel:'',headerRow:0,recipeApplied:false,noRemember:false,
   sheetName:'',fromBook:null,bookExt:'xlsx',addBase:null,addBook:null,picked:new Set(),
-  f:{dateCol:-1,from:'',to:'',find:'',findCol:-1,drop:false,junk:false}};
+  unsaved:false,f:{dateCol:-1,from:'',to:'',find:'',findCol:-1,drop:false,junk:false}};
 const PREVIEW_MAX=200;
 /* a big table draws only this many rows; the button adds more */
 let previewMax=PREVIEW_MAX;
@@ -1026,7 +1026,7 @@ function snapshot(){
   return {headers:state.headers.slice(),rows:state.rows,cols:state.cols.map(c=>({...c})),
     sortCol:state.sortCol,sortDir:state.sortDir,sortCol2:state.sortCol2,sortDir2:state.sortDir2,sumCol:state.sumCol,groupCol:state.groupCol,groupCol2:state.groupCol2,
     dateMode:state.dateMode,f:{...state.f},picked:new Set(state.picked),recipeApplied:state.recipeApplied,
-    name:state.name,sheetName:state.sheetName,fromBook:state.fromBook,noRemember:state.noRemember};
+    name:state.name,sheetName:state.sheetName,fromBook:state.fromBook,noRemember:state.noRemember,unsaved:state.unsaved};
 }
 function restoreSnapshot(s){
   state.headers=s.headers; state.rows=s.rows; state.cols=s.cols;
@@ -1034,7 +1034,7 @@ function restoreSnapshot(s){
   state.groupCol=s.groupCol; state.groupCol2=s.groupCol2; state.dateMode=s.dateMode;
   state.f=s.f; state.picked=new Set(); state.recipeApplied=s.recipeApplied;
   state.name=s.name; state.sheetName=s.sheetName; state.fromBook=s.fromBook;
-  state.noRemember=!!s.noRemember;
+  state.noRemember=!!s.noRemember; state.unsaved=!!s.unsaved;
   refresh(); saveRecipe();
   if($('#saveName')) $('#saveName').value=state.name;
   if($('#saveSheet')) $('#saveSheet').value=state.sheetName||state.name;
@@ -1045,6 +1045,8 @@ function pushUndo(){
   undoStack.push(()=>restoreSnapshot(s));
   if(undoStack.length>60) undoStack.shift();
   syncUndo();
+  /* any change through here needs a save before the page closes */
+  state.unsaved=true;
 }
 function undo(){
   const f=undoStack.pop();
@@ -1166,6 +1168,7 @@ function loadTable(headers,rows,label){
   state.picked=new Set();
   balPick={col:-1,amt:-1};
   undoStack=[]; syncUndo();
+  state.unsaved=false;
   $('#cleanStatus').textContent='';
   /* an old join message belongs to the last file, so start clean */
   $('#mergeStatus').textContent='';
@@ -2706,6 +2709,7 @@ $('#forgetAllBtn').onclick=()=>{
   });
   syncUndo();
   forgetAllRecipes();
+  state.unsaved=true;
   state.cols.forEach(c=>{c.on=true;});
   renderCols(); renderControls(); render();
   $('#colStatus').textContent+=' · Saved settings cleared, this file will not be remembered';
@@ -2836,6 +2840,7 @@ $('#xlsxBtn').onclick=async()=>{
   endBusy();
   if(saveStop){ $('#saveStatus').textContent='Save stopped. Nothing was downloaded.'; return; }
   download(blob,name+'.'+(state.bookExt||'xlsx'));
+  state.unsaved=false;
   const st=$('#saveStatus');
   if(kept>0) st.textContent+=' · '+kept+' other sheet'+(kept===1?'':'s')+' kept';
   st.classList.remove('err');
@@ -2851,6 +2856,7 @@ $('#csvBtn').onclick=()=>{
   state.name=name;
   const text=csvText();
   download(new Blob([text],{type:'text/csv;charset=utf-8'}),name+'.csv');
+  state.unsaved=false;
   const st=$('#saveStatus');
   st.classList.remove('err');
   /* the text we wrote is read back, so a wrong number or total is named here */
@@ -2911,6 +2917,7 @@ $('#perBtn').onclick=async()=>{
       files.push({name:name+'.'+type,data:new Uint8Array(await blob.arrayBuffer())});
     }
     download(zip(files,'application/zip'),base+'-files.zip','#perStatus');
+    state.unsaved=false;
     st.textContent+=' · '+files.length+' file'+(files.length===1?'':'s')
       +(bad.length?' · '+bad.length+' need a check. '+bad[0]:' · every file matches its rows');
     if(bad.length) st.classList.add('err');
@@ -3476,6 +3483,7 @@ $('#impFile').onchange=async e=>{
     renderRecipeNote();
     if(state.headers.length){
       state.recipeApplied=applyRecipe();
+      state.unsaved=true;
       renderCols(); renderControls(); render();
     }
   }catch(err){
@@ -3491,6 +3499,13 @@ document.addEventListener('keydown',e=>{
   if(!undoStack.length) return;
   e.preventDefault();
   undo();
+});
+
+/* the browser asks before the page closes when changes are not in a saved file */
+window.addEventListener('beforeunload',e=>{
+  if(!state.unsaved||!state.headers.length) return;
+  e.preventDefault();
+  e.returnValue='';
 });
 
 const DEMO=`Date,Reference,Item,Category,Qty,Unit price,Amount,Payment

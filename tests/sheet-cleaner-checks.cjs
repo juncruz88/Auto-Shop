@@ -1329,6 +1329,28 @@ function unzipStored(buf){
   click(doc.querySelector('#moreBtn'));
   check('the more button adds 200 rows',doc.querySelectorAll('#preview tbody tr').length>201,doc.querySelectorAll('#preview tbody tr').length);
 
+  /* ================= unsaved work warning before the page closes ================= */
+  const wouldWarn=()=>{ const e=new win.Event('beforeunload',{cancelable:true}); win.dispatchEvent(e); return e.defaultPrevented; };
+  check('closing with no table does not warn',wouldWarn()===false);
+  click(doc.querySelector('#demoBtn'));
+  check('closing right after a table loads does not warn',wouldWarn()===false);
+  ev(win,`(()=>{const b=document.querySelector('#colList input[type=checkbox]');b.checked=false;b.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  check('a column change turns on the close warning',wouldWarn()===true);
+  click(doc.querySelector('#undoBtn'));
+  check('undo back to the loaded table turns off the close warning',wouldWarn()===false);
+  ev(win,`(()=>{const c=document.querySelector('#preview tbody td[data-src]');c.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));const i=document.querySelector('#preview input.cellEdit');i.value='changed';i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));})()`);
+  check('a cell edit turns on the close warning',wouldWarn()===true);
+  click(doc.querySelector('#csvBtn'));
+  await wait(20);
+  check('a CSV save turns off the close warning',wouldWarn()===false);
+  ev(win,`(()=>{const d=document.querySelector('#sortDir');d.value=d.value==='asc'?'desc':'asc';d.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  check('a sort change turns on the close warning',wouldWarn()===true);
+  click(doc.querySelector('#xlsxBtn'));
+  await wait(300);
+  check('an Excel save turns off the close warning',wouldWarn()===false);
+  await load('plain.csv',new Uint8Array(Buffer.from('Item,Qty,Price\r\nPen,2,10\r\nBook,1,50\r\n','utf8')));
+  check('a new table starts with no close warning',wouldWarn()===false);
+
   console.log(fails?('FAILURES: '+fails+'  passed: '+passes):('ALL CHECKS PASSED ('+passes+')'));
   process.exit(fails?1:0);
 })().catch(e=>{console.error('CRASH',e);process.exit(2);});
