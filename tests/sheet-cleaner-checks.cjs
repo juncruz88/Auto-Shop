@@ -65,6 +65,8 @@ function unzipStored(buf){
 (async()=>{
   let dom=makeDom(), win=dom.window, doc=win.document;
   const disp=sel=>ev(win,`getComputedStyle(document.querySelector('${sel}')).display`);
+  const wouldWarn=()=>{ const e=new win.Event('beforeunload',{cancelable:true}); win.dispatchEvent(e); return e.defaultPrevented; };
+  check('closing with no table does not warn',wouldWarn()===false);
   check('columns card hidden at start',disp('#colsCard')==='none',disp('#colsCard'));
   check('save card hidden at start',disp('#saveCard')==='none');
   check('undo starts disabled',doc.querySelector('#undoBtn').disabled===true);
@@ -1330,8 +1332,6 @@ function unzipStored(buf){
   check('the more button adds 200 rows',doc.querySelectorAll('#preview tbody tr').length>201,doc.querySelectorAll('#preview tbody tr').length);
 
   /* ================= unsaved work warning before the page closes ================= */
-  const wouldWarn=()=>{ const e=new win.Event('beforeunload',{cancelable:true}); win.dispatchEvent(e); return e.defaultPrevented; };
-  check('closing with no table does not warn',wouldWarn()===false);
   click(doc.querySelector('#demoBtn'));
   check('closing right after a table loads does not warn',wouldWarn()===false);
   ev(win,`(()=>{const b=document.querySelector('#colList input[type=checkbox]');b.checked=false;b.dispatchEvent(new Event('change',{bubbles:true}));})()`);

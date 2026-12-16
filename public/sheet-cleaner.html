@@ -3483,7 +3483,7 @@ $('#impFile').onchange=async e=>{
     renderRecipeNote();
     if(state.headers.length){
       state.recipeApplied=applyRecipe();
-      state.unsaved=true;
+      if(state.recipeApplied) state.unsaved=true;
       renderCols(); renderControls(); render();
     }
   }catch(err){
@@ -3503,7 +3503,7 @@ document.addEventListener('keydown',e=>{
 
 /* the browser asks before the page closes when changes are not in a saved file */
 window.addEventListener('beforeunload',e=>{
-  if(!state.unsaved||!state.headers.length) return;
+  if(!state.unsaved) return;
   e.preventDefault();
   e.returnValue='';
 });
