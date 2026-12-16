@@ -80,8 +80,8 @@ export function ImportSheet({ open, onClose, notify }: Props) {
         <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
           <p className="text-[12.5px] leading-relaxed text-muted">
             One row per item. Name the columns in the first row — <span className="font-mono text-[11.5px]">name</span>,{' '}
-            <span className="font-mono text-[11.5px]">barcode</span>, price, cost, stock, category, low_stock — in any order. Only the
-            name is required; a barcode already in your inventory is left out rather than duplicated.
+            <span className="font-mono text-[11.5px]">barcode</span>, price, cost, stock, category, low_stock, pieces per pack, pack
+            price — in any order. Only the name is required; a barcode already in your inventory is left out rather than duplicated.
           </p>
 
           <div className="flex flex-wrap items-center gap-2">

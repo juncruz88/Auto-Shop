@@ -4,7 +4,8 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { Button } from '../components/Button'
 import { IconButton } from '../components/IconButton'
 import { SearchField } from '../components/SearchField'
-import { barWide, cleanCode, figureFit, periodFor, previousPeriod, summarize, type Period } from '../lib/format'
+import { SegmentedControl } from '../components/SegmentedControl'
+import { barWide, cleanCode, figureFit, hasPack, periodFor, previousPeriod, summarize, unitPrice, type Period } from '../lib/format'
 import { useStore } from '../lib/store'
 import type { Notify } from '../lib/toast'
 import type { CartLine, Item } from '../lib/types'
@@ -13,14 +14,15 @@ import { Scanner, type ScanOutcome } from './Scanner'
 type Props = {
   cart: CartLine[]
   onAdd: (item: Item) => void
-  onQty: (itemId: string, qty: number) => void
+  onQty: (itemId: string, pack: boolean, qty: number) => void
+  onPack: (itemId: string, pack: boolean) => void
   onClear: () => void
   onCharge: () => void
   onNewItem: (barcode: string) => void
   notify: Notify
 }
 
-export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, notify }: Props) {
+export function SellView({ cart, onAdd, onQty, onPack, onClear, onCharge, onNewItem, notify }: Props) {
   const { state, money } = useStore()
   const [query, setQuery] = useState('')
   const [scanOpen, setScanOpen] = useState(false)
@@ -31,8 +33,11 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
   const lines = useMemo(
     () =>
       cart
-        .map((line) => ({ line, item: state.items.find((i) => i.id === line.itemId) }))
-        .filter((entry): entry is { line: CartLine; item: Item } => Boolean(entry.item)),
+        .map((line) => {
+          const item = state.items.find((i) => i.id === line.itemId)
+          return item ? { line, item, pack: Boolean(line.pack) && hasPack(item) } : null
+        })
+        .filter((entry): entry is { line: CartLine; item: Item; pack: boolean } => entry !== null),
     [cart, state.items],
   )
   /**
@@ -53,7 +58,7 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
   }, [state.items, state.sales])
 
   const units = lines.reduce((sum, entry) => sum + entry.line.qty, 0)
-  const total = lines.reduce((sum, entry) => sum + entry.item.price * entry.line.qty, 0)
+  const total = lines.reduce((sum, entry) => sum + unitPrice(entry.item, entry.pack) * entry.line.qty, 0)
 
   const trimmed = query.trim()
   const matches = useMemo(() => {
@@ -264,33 +269,53 @@ export function SellView({ cart, onAdd, onQty, onClear, onCharge, onNewItem, not
               </div>
             ) : (
               <ul className="divide-y divide-line">
-                {lines.map(({ line, item }) => (
-                  <li key={item.id} className="flex flex-wrap items-center gap-2 px-3 py-2.5 sm:gap-3 sm:px-4">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-[14px] font-medium">{item.name}</p>
-                      <p className="truncate text-[11.5px] text-muted tabular-nums">
-                        {money(item.price)} each · {item.stock} in stock
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-0.5 rounded-full bg-shell p-0.5 ring-1 ring-line">
-                      <IconButton size="sm" label={`Fewer ${item.name}`} onClick={() => onQty(item.id, line.qty - 1)}>
-                        <Minus size={14} />
-                      </IconButton>
-                      <span className="w-6 text-center text-[13px] font-semibold tabular-nums">{line.qty}</span>
-                      <IconButton size="sm" label={`More ${item.name}`} onClick={() => onQty(item.id, line.qty + 1)}>
-                        <Plus size={14} />
-                      </IconButton>
-                    </div>
-                    {/* A long figure drops to its own full-width line, so no digit is cut and the buttons stay clear. */}
-                    <span
-                      className={`shrink-0 whitespace-nowrap text-right text-[13.5px] font-semibold tabular-nums sm:text-[14px] ${
-                        money(item.price * line.qty).trim().length > 9 ? 'w-full sm:w-auto' : 'min-w-[62px] sm:min-w-[74px]'
-                      }`}
-                    >
-                      {money(item.price * line.qty)}
-                    </span>
-                  </li>
-                ))}
+                {lines.map(({ line, item, pack }) => {
+                  const each = money(unitPrice(item, pack))
+                  const lineTotal = money(unitPrice(item, pack) * line.qty)
+                  return (
+                    <li key={`${item.id}:${line.pack ? 'pack' : 'piece'}`} className="px-3 py-2.5 sm:px-4">
+                      <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[14px] font-medium">{item.name}</p>
+                          <p className="truncate text-[11.5px] text-muted tabular-nums">
+                            {pack ? `Pack of ${item.packSize} · ${each} each` : `${each} each`} · {item.stock} in stock
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-0.5 rounded-full bg-shell p-0.5 ring-1 ring-line">
+                          <IconButton size="sm" label={`Fewer ${item.name}`} onClick={() => onQty(item.id, pack, line.qty - 1)}>
+                            <Minus size={14} />
+                          </IconButton>
+                          <span className="w-6 text-center text-[13px] font-semibold tabular-nums">{line.qty}</span>
+                          <IconButton size="sm" label={`More ${item.name}`} onClick={() => onQty(item.id, pack, line.qty + 1)}>
+                            <Plus size={14} />
+                          </IconButton>
+                        </div>
+                        {/* A long figure drops to its own full-width line, so no digit is cut and the buttons stay clear. */}
+                        <span
+                          className={`shrink-0 whitespace-nowrap text-right text-[13.5px] font-semibold tabular-nums sm:text-[14px] ${
+                            lineTotal.trim().length > 9 ? 'w-full sm:w-auto' : 'min-w-[62px] sm:min-w-[74px]'
+                          }`}
+                        >
+                          {lineTotal}
+                        </span>
+                      </div>
+                      {hasPack(item) && (
+                        <SegmentedControl
+                          label={`Sell ${item.name} by the piece or by the pack`}
+                          className="mt-2"
+                          value={pack ? 'pack' : 'piece'}
+                          onChange={(next) => {
+                            if ((next === 'pack') !== pack) onPack(item.id, next === 'pack')
+                          }}
+                          options={[
+                            { id: 'piece' as const, label: 'Piece' },
+                            { id: 'pack' as const, label: `Pack of ${item.packSize}` },
+                          ]}
+                        />
+                      )}
+                    </li>
+                  )
+                })}
               </ul>
             )}
           </section>

@@ -16,11 +16,13 @@ type Draft = {
   category: string
   price: string
   cost: string
+  packSize: string
+  packPrice: string
   stock: string
   lowAt: string
 }
 
-type Errors = Partial<Record<'name' | 'price' | 'cost' | 'stock' | 'lowAt', string>>
+type Errors = Partial<Record<'name' | 'price' | 'cost' | 'packSize' | 'packPrice' | 'stock' | 'lowAt', string>>
 
 type Props = {
   open: boolean
@@ -37,7 +39,17 @@ const toNumber = (value: string) => {
 
 export function ItemSheet({ open, item, initialBarcode, onClose, notify }: Props) {
   const { state, actions } = useStore()
-  const [draft, setDraft] = useState<Draft>({ name: '', barcode: '', category: '', price: '', cost: '', stock: '0', lowAt: '5' })
+  const [draft, setDraft] = useState<Draft>({
+    name: '',
+    barcode: '',
+    category: '',
+    price: '',
+    cost: '',
+    packSize: '',
+    packPrice: '',
+    stock: '0',
+    lowAt: '5',
+  })
   const [errors, setErrors] = useState<Errors>({})
   const [banner, setBanner] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -55,6 +67,8 @@ export function ItemSheet({ open, item, initialBarcode, onClose, notify }: Props
         category: item.category,
         price: String(item.price),
         cost: item.cost ? String(item.cost) : '',
+        packSize: item.packSize >= 2 && item.packPrice > 0 ? String(item.packSize) : '',
+        packPrice: item.packSize >= 2 && item.packPrice > 0 ? String(item.packPrice) : '',
         stock: String(item.stock),
         lowAt: String(item.lowAt),
       })
@@ -65,6 +79,8 @@ export function ItemSheet({ open, item, initialBarcode, onClose, notify }: Props
         category: '',
         price: '',
         cost: '',
+        packSize: '',
+        packPrice: '',
         stock: '0',
         lowAt: String(state.settings.lowStockAt),
       })
@@ -84,10 +100,26 @@ export function ItemSheet({ open, item, initialBarcode, onClose, notify }: Props
     const cost = draft.cost.trim() ? toNumber(draft.cost) : 0
     const stock = toNumber(draft.stock)
     const lowAt = toNumber(draft.lowAt)
+    const packSizeRaw = draft.packSize.trim()
+    const packPriceRaw = draft.packPrice.trim()
+    const packSizeTyped = toNumber(packSizeRaw)
+    const packPriceTyped = toNumber(packPriceRaw)
+    let packSize = 0
+    let packPrice = 0
 
     if (!draft.name.trim()) next.name = 'A name is needed.'
     if (!Number.isFinite(price) || price < 0) next.price = 'Enter a price, e.g. 2.50.'
     if (!Number.isFinite(cost) || cost < 0) next.cost = 'Enter a cost, or leave it empty.'
+    if (packSizeRaw || packPriceRaw) {
+      if (!packSizeRaw) next.packSize = 'Enter how many pieces are in a pack.'
+      else if (!Number.isInteger(packSizeTyped) || packSizeTyped < 2) next.packSize = 'Enter 2 or more whole pieces.'
+      if (!packPriceRaw) next.packPrice = 'Enter the price for one pack.'
+      else if (!Number.isFinite(packPriceTyped) || packPriceTyped <= 0) next.packPrice = 'Enter a price, e.g. 75.00.'
+      if (!next.packSize && !next.packPrice) {
+        packSize = packSizeTyped
+        packPrice = packPriceTyped
+      }
+    }
     if (!Number.isFinite(stock) || stock < 0) next.stock = 'Stock must be 0 or more.'
     if (!Number.isFinite(lowAt) || lowAt < 0) next.lowAt = 'Enter a number, e.g. 5.'
     setErrors(next)
@@ -99,6 +131,8 @@ export function ItemSheet({ open, item, initialBarcode, onClose, notify }: Props
       category: draft.category,
       price,
       cost,
+      packSize,
+      packPrice,
       stock: Math.floor(stock),
       lowAt: Math.floor(lowAt),
     }
@@ -130,6 +164,7 @@ export function ItemSheet({ open, item, initialBarcode, onClose, notify }: Props
   }
 
   const categories = [...new Set(state.items.map((i) => i.category).filter(Boolean))].sort()
+  const sellingPacks = draft.packSize.trim() !== '' || draft.packPrice.trim() !== ''
 
   return (
     <Modal open={open} onClose={onClose} label={item ? 'Edit item' : 'New item'} width={560}>
@@ -224,7 +259,35 @@ export function ItemSheet({ open, item, initialBarcode, onClose, notify }: Props
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Stock on hand" htmlFor="item-stock" error={errors.stock}>
+            <Field label="Pieces in a pack" htmlFor="item-pack-size" hint="optional" error={errors.packSize}>
+              <TextInput
+                id="item-pack-size"
+                value={draft.packSize}
+                onChange={set('packSize')}
+                placeholder="e.g. 10"
+                inputMode="numeric"
+                invalid={Boolean(errors.packSize)}
+                autoComplete="off"
+              />
+            </Field>
+            <Field label="Pack price" htmlFor="item-pack-price" error={errors.packPrice}>
+              <TextInput
+                id="item-pack-price"
+                value={draft.packPrice}
+                onChange={set('packPrice')}
+                placeholder="0.00"
+                inputMode="decimal"
+                invalid={Boolean(errors.packPrice)}
+                autoComplete="off"
+              />
+            </Field>
+          </div>
+          <p className="text-[11.5px] leading-snug text-muted">
+            Leave both empty to sell only by the piece. With both filled, the basket shows a Piece / Pack switch for this item.
+          </p>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Stock on hand" htmlFor="item-stock" hint={sellingPacks ? 'in pieces' : undefined} error={errors.stock}>
               <div className="flex items-center gap-1.5">
                 <IconButton
                   label="One fewer in stock"

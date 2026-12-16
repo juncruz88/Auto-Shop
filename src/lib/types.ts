@@ -6,10 +6,14 @@ export type Item = {
   /** EAN/UPC/QR payload. Empty string when the item has no code. */
   barcode: string
   category: string
-  /** Selling price per unit. */
+  /** Selling price per piece. */
   price: number
-  /** What the shop paid per unit; 0 when unknown. */
+  /** What the shop paid per piece; 0 when unknown. */
   cost: number
+  /** Pieces in one pack; 0 when the item does not sell by the pack. */
+  packSize: number
+  /** Price for one whole pack; 0 when the item does not sell by the pack. */
+  packPrice: number
   stock: number
   /** Warn when stock falls to this number or below. */
   lowAt: number
@@ -26,6 +30,10 @@ export type SaleLine = {
   price: number
   cost: number
   qty: number
+  /** True when the line sold whole packs, each holding `packSize` pieces. */
+  pack?: boolean
+  /** Pieces in one pack, kept on the sale so a restore puts the right stock back. */
+  packSize?: number
 }
 
 export type Sale = {
@@ -98,8 +106,8 @@ export type StoreState = {
   settingsVersion?: number
 }
 
-/** A line in the open basket, before the sale is recorded. */
-export type CartLine = { itemId: string; qty: number }
+/** A line in the open basket, before the sale is recorded. `pack` sells whole packs. */
+export type CartLine = { itemId: string; qty: number; pack?: boolean }
 
 export type ItemInput = {
   name: string
@@ -107,6 +115,8 @@ export type ItemInput = {
   category: string
   price: number
   cost: number
+  packSize: number
+  packPrice: number
   stock: number
   lowAt: number
 }

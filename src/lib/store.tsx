@@ -1,8 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
-import { cleanCode, MAX_ITEMS, money, monthOf, round2 } from './format'
+import { cleanCode, hasPack, MAX_ITEMS, money, monthOf, round2, unitPrice } from './format'
 import { createSaver, loadState, uid } from './storage'
-import type { ActionResult, CartLine, DayClose, Expense, Item, ItemInput, Payment, Sale, Settings, StoreState } from './types'
+import type { ActionResult, CartLine, DayClose, Expense, Item, ItemInput, Payment, Sale, SaleLine, Settings, StoreState } from './types'
 
 export { mergeCloses, mergeExpenses, mergePayments, mergeSaleLists, readBackup, readSalesArchive, writeBackup, writeSalesArchive, type Backup } from './storage'
 
@@ -54,16 +54,27 @@ const StoreContext = createContext<StoreContextValue | null>(null)
 const whole = (value: number, fallback = 0) => Math.max(0, Math.floor(Number.isFinite(value) ? value : fallback))
 
 function cleanInput(input: ItemInput): ItemInput {
+  const price = round2(Math.max(0, Number.isFinite(input.price) ? input.price : 0))
+  const cost = round2(Math.max(0, Number.isFinite(input.cost) ? input.cost : 0))
+  const packSize = whole(input.packSize)
+  const packPrice = round2(Math.max(0, Number.isFinite(input.packPrice) ? input.packPrice : 0))
+  // A pack needs at least two pieces and a price; anything less is no pack at all.
+  const pack = packSize >= 2 && packPrice > 0
   return {
     name: input.name.trim(),
     barcode: cleanCode(input.barcode),
     category: input.category.trim(),
-    price: round2(Math.max(0, Number.isFinite(input.price) ? input.price : 0)),
-    cost: round2(Math.max(0, Number.isFinite(input.cost) ? input.cost : 0)),
+    price,
+    cost,
+    packSize: pack ? packSize : 0,
+    packPrice: pack ? packPrice : 0,
     stock: whole(input.stock),
     lowAt: whole(input.lowAt),
   }
 }
+
+/** Pieces taken off the shelf by one sold line, counting a pack as its pieces. */
+const linePieces = (line: SaleLine) => line.qty * (line.pack ? (line.packSize ?? 1) : 1)
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [loaded] = useState(loadState)
@@ -171,13 +182,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     for (const line of cart) {
       const item = current.items.find((i) => i.id === line.itemId)
       if (!item || line.qty <= 0) continue
+      const pack = line.pack === true && hasPack(item)
       lines.push({
         itemId: item.id,
         name: item.name,
         barcode: item.barcode,
-        price: item.price,
-        cost: item.cost,
+        price: unitPrice(item, pack),
+        cost: pack ? round2(item.cost * item.packSize) : item.cost,
         qty: Math.floor(line.qty),
+        ...(pack ? { pack: true as const, packSize: item.packSize } : {}),
       })
     }
     if (!lines.length) return null
@@ -197,7 +210,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       ...prev,
       sales: [sale, ...prev.sales],
       items: prev.items.map((item) => {
-        const sold = lines.filter((l) => l.itemId === item.id).reduce((sum, l) => sum + l.qty, 0)
+        const sold = lines.filter((l) => l.itemId === item.id).reduce((sum, l) => sum + linePieces(l), 0)
         return sold ? { ...item, stock: Math.max(0, item.stock - sold), updatedAt: sale.at } : item
       }),
     }))
@@ -212,7 +225,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         ...prev,
         sales: prev.sales.filter((s) => s.id !== id),
         items: prev.items.map((item) => {
-          const sold = sale.lines.filter((l) => l.itemId === item.id).reduce((sum, l) => sum + l.qty, 0)
+          const sold = sale.lines.filter((l) => l.itemId === item.id).reduce((sum, l) => sum + linePieces(l), 0)
           return sold ? { ...item, stock: item.stock + sold, updatedAt: Date.now() } : item
         }),
       }

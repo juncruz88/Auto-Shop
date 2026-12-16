@@ -21,6 +21,8 @@ const ALIASES: Record<keyof ItemInput, string[]> = {
   category: ['category', 'type', 'group', 'department', 'section'],
   price: ['price', 'sellingprice', 'srp', 'retail', 'retailprice', 'unitprice', 'amount'],
   cost: ['cost', 'costprice', 'buyingprice', 'purchaseprice', 'capital'],
+  packSize: ['packsize', 'piecesperpack', 'packqty', 'perpack', 'packpieces'],
+  packPrice: ['packprice', 'priceperpack', 'packsellingprice'],
   stock: ['stock', 'stocks', 'qty', 'quantity', 'onhand', 'stockonhand', 'inventory'],
   lowAt: ['low', 'lowstock', 'lowstockalert', 'reorder', 'reorderlevel', 'min', 'minimum', 'alertat'],
 }
@@ -116,10 +118,11 @@ function headerIndexes(header: string[]) {
   }
   // Loose pass for "Item Description" / "Buying Price"; cost is claimed before
   // price so that a "costprice" column is not read as the selling price.
-  const loose: (keyof ItemInput)[] = ['name', 'barcode', 'cost', 'price', 'stock', 'lowAt', 'category']
+  const loose: (keyof ItemInput)[] = ['name', 'barcode', 'cost', 'packPrice', 'packSize', 'price', 'stock', 'lowAt', 'category']
   for (const field of loose) {
     if (index[field] !== undefined) continue
-    const at = keys.findIndex((cell) => cell !== '' && ALIASES[field].some((alias) => cell.includes(alias)))
+    const taken = new Set(Object.values(index))
+    const at = keys.findIndex((cell, i) => !taken.has(i) && cell !== '' && ALIASES[field].some((alias) => cell.includes(alias)))
     if (at >= 0) index[field] = at
   }
   return index
@@ -166,12 +169,16 @@ export function readItemCsv(text: string, defaultLowAt = 5): CsvPreview {
     }
     const price = read('price', 0)
     const cost = read('cost', 0)
+    const packSize = read('packSize', 0)
+    const packPrice = read('packPrice', 0)
     const stock = read('stock', 0)
     const lowAt = read('lowAt', defaultLowAt)
 
     const bad = [
       Number.isFinite(price) ? '' : 'price',
       Number.isFinite(cost) ? '' : 'cost',
+      Number.isFinite(packSize) ? '' : 'pieces per pack',
+      Number.isFinite(packPrice) ? '' : 'pack price',
       Number.isFinite(stock) ? '' : 'stock',
       Number.isFinite(lowAt) ? '' : 'low stock',
     ].filter(Boolean)
@@ -181,6 +188,7 @@ export function readItemCsv(text: string, defaultLowAt = 5): CsvPreview {
     }
 
     if (barcode) seen.add(barcode)
+    const pack = packSize >= 2 && packPrice > 0
     items.push({
       line,
       input: {
@@ -189,6 +197,8 @@ export function readItemCsv(text: string, defaultLowAt = 5): CsvPreview {
         category: cell('category'),
         price: Math.max(0, price),
         cost: Math.max(0, cost),
+        packSize: pack ? Math.floor(packSize) : 0,
+        packPrice: pack ? Math.max(0, packPrice) : 0,
         stock: Math.max(0, Math.floor(stock)),
         lowAt: Math.max(0, Math.floor(lowAt)),
       },

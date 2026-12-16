@@ -20,6 +20,7 @@ import {
   periodFor,
   previousPeriod,
   round2,
+  saleLineText,
   shiftPeriod,
   summarize,
   timeLabel,
@@ -167,7 +168,7 @@ export function ReportsView({ notify }: { notify: Notify }) {
                         <Clock size={11} /> {timeLabel(sale.at)}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink-2">
-                        {sale.lines.map((line) => `${line.qty}× ${line.name}`).join(', ')}
+                        {sale.lines.map(saleLineText).join(', ')}
                       </span>
                       <span className="ml-auto flex shrink-0 items-center gap-3">
                         <span className="text-[13px] font-semibold tabular-nums">{money(sale.total)}</span>

@@ -1,6 +1,6 @@
 import { demoStore } from './demo'
 import { cleanCode, MAX_ITEMS, monthOf, round2 } from './format'
-import type { ActionResult, DayClose, Expense, Item, Payment, Sale, StoreState } from './types'
+import type { ActionResult, DayClose, Expense, Item, Payment, Sale, SaleLine, StoreState } from './types'
 
 /*
   Where the shop lives on the phone.
@@ -72,6 +72,8 @@ function toItem(raw: unknown): Item | null {
     category: text(r.category).trim(),
     price: Math.max(0, num(r.price)),
     cost: Math.max(0, num(r.cost)),
+    packSize: whole(r.packSize),
+    packPrice: Math.max(0, round2(num(r.packPrice))),
     stock: whole(r.stock),
     lowAt: whole(r.lowAt, 5),
     createdAt: num(r.createdAt, Date.now()),
@@ -87,12 +89,13 @@ function toSale(raw: unknown): Sale | null {
   const at = num(r.at)
   if (!id || !at || !Array.isArray(r.lines)) return null
   const lines = r.lines
-    .map((line) => {
+    .map((line): SaleLine | null => {
       if (!line || typeof line !== 'object') return null
       const l = line as Record<string, unknown>
       const qty = Math.max(1, Math.floor(num(l.qty, 1)))
       const name = text(l.name).trim()
       if (!name) return null
+      const pack = l.pack === true
       return {
         itemId: text(l.itemId),
         name,
@@ -100,6 +103,7 @@ function toSale(raw: unknown): Sale | null {
         price: Math.max(0, num(l.price)),
         cost: Math.max(0, num(l.cost)),
         qty,
+        ...(pack ? { pack: true as const, packSize: Math.max(1, Math.floor(num(l.packSize, 1))) } : {}),
       }
     })
     .filter((l): l is Sale['lines'][number] => l !== null)

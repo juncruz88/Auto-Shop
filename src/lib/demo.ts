@@ -50,6 +50,8 @@ export function demoStore(): StoreState {
     category,
     price,
     cost,
+    packSize: 0,
+    packPrice: 0,
     barcode,
     stock,
     lowAt,
@@ -57,6 +59,13 @@ export function demoStore(): StoreState {
     updatedAt: now - 500 * 86_400_000,
     demo: true,
   }))
+
+  // One sample item also sells by the pack, so the Piece / Pack switch shows on a fresh phone.
+  const water = items.find((item) => item.barcode === '5012345678948')
+  if (water) {
+    water.packSize = 12
+    water.packPrice = 480
+  }
 
   const random = mulberry32(20261121)
   const sales: Sale[] = []

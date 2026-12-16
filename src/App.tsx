@@ -11,7 +11,7 @@ import { UtangView } from './app/UtangView'
 import { SaveBanner } from './components/SaveBanner'
 import { Toast, type ToastData } from './components/Toast'
 import { useAutoBackup } from './lib/auto-backup'
-import { MAX_ITEMS, figureFit, periodFor, round2, stockLevel, summarize } from './lib/format'
+import { MAX_ITEMS, figureFit, hasPack, periodFor, piecesPer, round2, stockLevel, summarize, unitPrice } from './lib/format'
 import { useStore } from './lib/store'
 import type { CartLine, Item } from './lib/types'
 import { stillOwing, utangAccounts } from './lib/utang'
@@ -27,6 +27,18 @@ const TABS = [
 type Tab = (typeof TABS)[number]['id']
 
 type Editing = { id?: string; barcode?: string } | null
+
+/** One basket line is one item in pieces or one item in packs. */
+const lineKey = (itemId: string, pack: boolean) => `${itemId}:${pack ? 'pack' : 'piece'}`
+
+/** Why one more of an item cannot go into the basket. */
+const stockMessage = (item: Item, pack: boolean) => {
+  if (!pack) return `Only ${item.stock} of ${item.name} in stock.`
+  const packs = Math.floor(item.stock / item.packSize)
+  return packs > 0
+    ? `Only ${packs} ${packs === 1 ? 'pack' : 'packs'} of ${item.name} fit in stock.`
+    : `Not enough stock for a pack of ${item.name}.`
+}
 
 export function App() {
   const { state, actions, money } = useStore()
@@ -64,12 +76,42 @@ export function App() {
   )
   const cartUnits = cart.reduce((sum, line) => sum + line.qty, 0)
   const cartTotal = round2(
-    cart.reduce((sum, line) => sum + (state.items.find((item) => item.id === line.itemId)?.price ?? 0) * line.qty, 0),
+    cart.reduce((sum, line) => {
+      const item = state.items.find((i) => i.id === line.itemId)
+      return item ? sum + unitPrice(item, Boolean(line.pack)) * line.qty : sum
+    }, 0),
   )
+
+  // An item can lose its pack fields while it sits in the basket; fold those lines back into pieces.
+  useEffect(() => {
+    setCart((prev) => {
+      let changed = false
+      const next: CartLine[] = []
+      for (const line of prev) {
+        const item = state.items.find((i) => i.id === line.itemId)
+        if (!item) {
+          changed = true
+          continue
+        }
+        const pack = Boolean(line.pack) && hasPack(item)
+        if (pack !== Boolean(line.pack)) changed = true
+        const found = next.find((l) => l.itemId === item.id && Boolean(l.pack) === pack)
+        if (found) {
+          changed = true
+          found.qty += line.qty
+        } else {
+          next.push({ ...line, pack })
+        }
+      }
+      return changed ? next : prev
+    })
+  }, [state.items])
 
   const addToCart = useCallback(
     (item: Item) => {
-      const inCart = cart.find((line) => line.itemId === item.id)?.qty ?? 0
+      const used = cart
+        .filter((line) => line.itemId === item.id)
+        .reduce((sum, line) => sum + line.qty * piecesPer(item, Boolean(line.pack)), 0)
       if (item.stock <= 0) {
         notify(
           <>
@@ -80,14 +122,14 @@ export function App() {
         )
         return
       }
-      if (inCart >= item.stock) {
+      if (used + 1 > item.stock) {
         notify(`Only ${item.stock} of ${item.name} in stock.`, undefined, 'error')
         return
       }
       setCart((prev) => {
-        const found = prev.find((line) => line.itemId === item.id)
+        const found = prev.find((line) => line.itemId === item.id && !line.pack)
         return found
-          ? prev.map((line) => (line.itemId === item.id ? { ...line, qty: line.qty + 1 } : line))
+          ? prev.map((line) => (line === found ? { ...line, qty: line.qty + 1 } : line))
           : [...prev, { itemId: item.id, qty: 1 }]
       })
     },
@@ -95,20 +137,50 @@ export function App() {
   )
 
   const setQty = useCallback(
-    (itemId: string, qty: number) => {
+    (itemId: string, pack: boolean, qty: number) => {
       const item = state.items.find((i) => i.id === itemId)
       if (!item) return
-      if (qty > item.stock) {
-        notify(`Only ${item.stock} of ${item.name} in stock.`, undefined, 'error')
-        return
+      const key = lineKey(itemId, pack)
+      if (qty > 0) {
+        const others = cart
+          .filter((line) => line.itemId === itemId && lineKey(itemId, Boolean(line.pack)) !== key)
+          .reduce((sum, line) => sum + line.qty * piecesPer(item, Boolean(line.pack)), 0)
+        if (others + qty * piecesPer(item, pack) > item.stock) {
+          notify(stockMessage(item, pack), undefined, 'error')
+          return
+        }
       }
       setCart((prev) =>
         qty <= 0
-          ? prev.filter((line) => line.itemId !== itemId)
-          : prev.map((line) => (line.itemId === itemId ? { ...line, qty } : line)),
+          ? prev.filter((line) => lineKey(line.itemId, Boolean(line.pack)) !== key)
+          : prev.map((line) => (lineKey(line.itemId, Boolean(line.pack)) === key ? { ...line, qty } : line)),
       )
     },
-    [state.items, notify],
+    [cart, state.items, notify],
+  )
+
+  /** Switches one basket line from pieces to packs, or back, keeping its count. */
+  const setPack = useCallback(
+    (itemId: string, toPack: boolean) => {
+      const item = state.items.find((i) => i.id === itemId)
+      if (!item || !hasPack(item)) return
+      const source = cart.find((line) => line.itemId === itemId && Boolean(line.pack) === !toPack)
+      if (!source) return
+      const target = cart.find((line) => line.itemId === itemId && Boolean(line.pack) === toPack)
+      const qty = source.qty + (target?.qty ?? 0)
+      if (qty * piecesPer(item, toPack) > item.stock) {
+        notify(stockMessage(item, toPack), undefined, 'error')
+        return
+      }
+      setCart((prev) =>
+        prev.flatMap((line): CartLine[] => {
+          if (line.itemId !== itemId) return [line]
+          if (Boolean(line.pack) === toPack) return []
+          return [toPack ? { itemId, qty, pack: true } : { itemId, qty }]
+        }),
+      )
+    },
+    [cart, state.items, notify],
   )
 
   const charge = useCallback(
@@ -234,6 +306,7 @@ export function App() {
                 cart={cart}
                 onAdd={addToCart}
                 onQty={setQty}
+                onPack={setPack}
                 onClear={() => setCart([])}
                 onCharge={() => setChargeOpen(true)}
                 onNewItem={newItem}

@@ -1,4 +1,4 @@
-import type { Expense, Payment, Sale } from './types'
+import type { Expense, Item, Payment, Sale, SaleLine } from './types'
 
 /** Hard ceiling for the catalogue, mirrored in the store and the inventory UI. */
 export const MAX_ITEMS = 2000
@@ -390,3 +390,18 @@ export function cleanCode(raw: string) {
 }
 
 export const stockLevel = (stock: number, lowAt: number): 'out' | 'low' | 'ok' => (stock <= 0 ? 'out' : stock <= lowAt ? 'low' : 'ok')
+
+/* ------------------------------------------------------------- piece & pack */
+
+/** True when the item also sells by the pack: 2 or more pieces at a pack price. */
+export const hasPack = (item: Pick<Item, 'packSize' | 'packPrice'>) => item.packSize >= 2 && item.packPrice > 0
+
+/** Price for one piece, or for one whole pack. */
+export const unitPrice = (item: Pick<Item, 'price' | 'packPrice'>, pack: boolean) => (pack ? item.packPrice : item.price)
+
+/** Pieces taken off the shelf by one piece, or by one whole pack. */
+export const piecesPer = (item: Pick<Item, 'packSize'>, pack: boolean) => (pack ? item.packSize : 1)
+
+/** "2× Shampoo", or "1× Shampoo (pack of 10)" when the line is a pack. */
+export const saleLineText = (line: Pick<SaleLine, 'qty' | 'name' | 'pack' | 'packSize'>) =>
+  `${line.qty}× ${line.name}${line.pack ? ` (pack of ${line.packSize ?? 1})` : ''}`
