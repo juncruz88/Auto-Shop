@@ -1,10 +1,11 @@
-import { ChevronRight, CircleCheck, Wallet, X } from 'lucide-react'
+import { ChevronRight, CircleCheck, Share2, Wallet, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { Button } from '../components/Button'
 import { Field, TextInput } from '../components/Field'
 import { IconButton } from '../components/IconButton'
 import { Modal } from '../components/Modal'
+import { copyText } from '../lib/clipboard'
 import { parseMoney } from '../lib/csv'
 import { dateLabel, figureFit, round2 } from '../lib/format'
 import { useStore } from '../lib/store'
@@ -99,7 +100,7 @@ function PaySheet({
   onClose: () => void
   notify: Notify
 }) {
-  const { actions, money } = useStore()
+  const { state, actions, money } = useStore()
   const [typed, setTyped] = useState<string | null>(null)
   /** The payment the cashier tapped Remove on once; a second tap takes it off. */
   const [removeId, setRemoveId] = useState<string | null>(null)
@@ -122,6 +123,13 @@ function PaySheet({
     actions.removePayment(payment.id)
     setRemoveId(null)
     notify(`Payment of ${money(payment.amount)} removed from the list.`)
+  }
+
+  const shareReminder = async () => {
+    const text = `Hi ${account.name}, this is a reminder from ${state.settings.storeName}.\nYou still owe ${money(account.owed)} for utang. Thank you.`
+    const ok = await copyText(text)
+    if (ok) notify('Utang reminder copied')
+    else notify('Could not copy the utang reminder', undefined, 'error')
   }
 
   const submit = () => {
@@ -177,6 +185,10 @@ function PaySheet({
               {money(account.charged)} taken · {money(account.paid)} paid
             </p>
           </div>
+
+          <Button variant="secondary" className="w-full" onClick={shareReminder}>
+            <Share2 size={15} /> Share reminder
+          </Button>
 
           <Field
             label="Amount paid now"

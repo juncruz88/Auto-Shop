@@ -6,6 +6,7 @@ import { Button } from '../components/Button'
 import { Field, TextInput } from '../components/Field'
 import { IconButton } from '../components/IconButton'
 import { SegmentedControl } from '../components/SegmentedControl'
+import { copyText } from '../lib/clipboard'
 import { parseMoney } from '../lib/csv'
 import {
   cashExpected,
@@ -297,29 +298,6 @@ const GAP_KIND = {
 
 /** Which gap tone a counted amount gets. A gap of zero is even. */
 const gapKind = (gap: number) => (gap === 0 ? 'even' : gap > 0 ? 'over' : 'short')
-
-/** Writes text to the clipboard, with the old copy command as a fallback. */
-async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text)
-    return true
-  } catch {
-    const area = document.createElement('textarea')
-    area.value = text
-    area.setAttribute('readonly', '')
-    area.style.position = 'fixed'
-    area.style.opacity = '0'
-    document.body.appendChild(area)
-    try {
-      area.select()
-      return document.execCommand('copy')
-    } catch {
-      return false
-    } finally {
-      area.remove()
-    }
-  }
-}
 
 /** Day close: what the drawer should hold, the money the cashier counts, and the gap. */
 function CashCount({ period, salesCount, notify }: { period: Period; salesCount: number; notify: Notify }) {
