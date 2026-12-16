@@ -1027,7 +1027,8 @@ function snapshot(){
   return {headers:state.headers.slice(),rows:state.rows,cols:state.cols.map(c=>({...c})),
     sortCol:state.sortCol,sortDir:state.sortDir,sortCol2:state.sortCol2,sortDir2:state.sortDir2,sumCol:state.sumCol,groupCol:state.groupCol,groupCol2:state.groupCol2,
     dateMode:state.dateMode,f:{...state.f},picked:new Set(state.picked),recipeApplied:state.recipeApplied,
-    name:state.name,sheetName:state.sheetName,fromBook:state.fromBook,noRemember:state.noRemember,unsaved:state.unsaved};
+    name:state.name,sheetName:state.sheetName,fromBook:state.fromBook,noRemember:state.noRemember,unsaved:state.unsaved,
+    savedRecipes:recipesRaw()};
 }
 function restoreSnapshot(s){
   state.headers=s.headers; state.rows=s.rows; state.cols=s.cols;
@@ -1036,6 +1037,7 @@ function restoreSnapshot(s){
   state.f=s.f; state.picked=new Set(); state.recipeApplied=s.recipeApplied;
   state.name=s.name; state.sheetName=s.sheetName; state.fromBook=s.fromBook;
   state.noRemember=!!s.noRemember; state.unsaved=!!s.unsaved;
+  if('savedRecipes' in s) setRecipesRaw(s.savedRecipes);
   refresh(); saveRecipe();
   if($('#saveName')) $('#saveName').value=state.name;
   if($('#saveSheet')) $('#saveSheet').value=state.sheetName||state.name;
@@ -1131,6 +1133,10 @@ const RECIPE_KEY='sheetCleaner.recipes.v1';
 function recipes(){
   try{ const list=JSON.parse(localStorage.getItem(RECIPE_KEY)||'[]'); return Array.isArray(list)?list:[]; }
   catch(e){ return []; }
+}
+function recipesRaw(){ try{ return localStorage.getItem(RECIPE_KEY); }catch(e){ return null; } }
+function setRecipesRaw(raw){
+  try{ if(raw==null) localStorage.removeItem(RECIPE_KEY); else localStorage.setItem(RECIPE_KEY,raw); }catch(e){}
 }
 function sigOf(){ return state.headers.map(h=>h.trim().toLowerCase()).join('\u0001'); }
 /* two titles are the same when they differ only in case or in spare spaces */
@@ -2724,15 +2730,8 @@ $('#recipeNote').addEventListener('click',e=>{
   if(show) saveRecipe();
 });
 $('#forgetAllBtn').onclick=()=>{
-  const before=recipes(), s=snapshot();
-  undoStack.push(()=>{
-    try{ localStorage.setItem(RECIPE_KEY,JSON.stringify(before)); }catch(e){}
-    restoreSnapshot(s);
-  });
-  redoStack=[];
-  syncUndo();
+  pushUndo();
   forgetAllRecipes();
-  state.unsaved=true;
   state.cols.forEach(c=>{c.on=true;});
   renderCols(); renderControls(); render();
   $('#colStatus').textContent+=' · Saved settings cleared, this file will not be remembered';

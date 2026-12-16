@@ -1016,6 +1016,10 @@ function unzipStored(buf){
   check('recipe note is shown',disp('#recipeNote')==='flex',disp('#recipeNote'));
   click(doc.querySelector('#forgetBtn'));
   check('forget hides the note',disp('#recipeNote')==='none',disp('#recipeNote'));
+  click(doc.querySelector('#undoBtn'));
+  check('undo of forget brings the recipe back',ev(win,'recipes().length')>=1&&ev(win,'state.recipeApplied')===true,[ev(win,'recipes().length'),ev(win,'state.recipeApplied')]);
+  click(doc.querySelector('#redoBtn'));
+  check('redo of forget forgets the recipe again',ev(win,'recipes().length')===0&&ev(win,'state.noRemember')===true,[ev(win,'recipes().length'),ev(win,'state.noRemember')]);
   click(doc.querySelector('#demoBtn'));
   check('forgotten recipe is not applied',ev(win,'state.recipeApplied')===false);
 
@@ -1029,6 +1033,14 @@ function unzipStored(buf){
   check('forget all clears every recipe',ev(win,'recipes().length')===0,ev(win,'recipes().length'));
   click(doc.querySelector('#undoBtn'));
   check('undo brings the recipes back',ev(win,'recipes().length')===recipeCount,[ev(win,'recipes().length'),recipeCount]);
+  click(doc.querySelector('#redoBtn'));
+  check('redo of forget all clears every recipe again',ev(win,'recipes().length')===0&&ev(win,'state.noRemember')===true,[ev(win,'recipes().length'),ev(win,'state.noRemember')]);
+  click(doc.querySelector('#undoBtn'));
+  check('undo after redo brings every recipe back again',ev(win,'recipes().length')===recipeCount,[ev(win,'recipes().length'),recipeCount]);
+  click(doc.querySelector('#redoBtn'));
+  check('a second redo still clears every recipe',ev(win,'recipes().length')===0,ev(win,'recipes().length'));
+  click(doc.querySelector('#undoBtn'));
+  check('undo after the second redo brings the recipes back',ev(win,'recipes().length')===recipeCount,[ev(win,'recipes().length'),recipeCount]);
 
   /* changing a filter clears the ticks */
   ev(win,`(()=>{const x=document.querySelector('#preview input.pickBox');x.checked=true;x.dispatchEvent(new Event('change',{bubbles:true}));})()`);
