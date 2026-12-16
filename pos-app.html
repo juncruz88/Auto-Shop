@@ -360,6 +360,7 @@ main{padding:12px 14px 96px}
         <h3 id="lowTitle"></h3>
         <ul class="low" id="lowList"></ul>
         <p class="muted" id="lowNote"></p>
+        <button class="btn ghost" id="shareBuyBtn" style="width:100%;margin-top:8px">Share Buy next list</button>
       </div>
       <ul class="inv" id="invList"></ul>
 
@@ -431,7 +432,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.60</p>
+        <p class="muted" id="appVersion">Version 1.61</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -1662,6 +1663,28 @@ main{padding:12px 14px 96px}
     }).sort(function (a, b) { return a.name.localeCompare(b.name); });
   }
 
+  // Items at or below the low mark, most urgent first.
+  function reorderItems() {
+    return products.filter(function (p) { return p.stock <= LOW_STOCK; })
+      .sort(function (a, b) { return a.stock - b.stock || a.name.localeCompare(b.name); });
+  }
+
+  // Plain text for a helper or supplier: what to buy and how much is on the shelf.
+  function buyNextText(list) {
+    var lines = list.map(function (p) {
+      return p.name + " \u2014 buy " + (FULL_STOCK - p.stock) +
+        (p.stock > 0 ? " (" + p.stock + " left)" : " (out)");
+    });
+    return "Tindahan POS \u00B7 Buy next\n" + fmtDate(Date.now()) + "\n\n" + lines.join("\n") +
+      "\n\n" + count(list.length, "item") + " to buy.";
+  }
+
+  function shareBuyNext() {
+    var list = reorderItems();
+    if (!list.length) { toast("No items to buy"); return; }
+    shareText("Buy next \u00B7 " + fmtDate(Date.now()), buyNextText(list), "buy-next-" + todayStr() + ".txt");
+  }
+
   function renderInventory() {
     el("stockBar").hidden = counting;
     el("stockCountBtn").hidden = counting;
@@ -1685,9 +1708,8 @@ main{padding:12px 14px 96px}
       stat("Low stock", String(low)) +
       stat("Out of stock", String(out));
 
-    // Items at or below the low mark, most urgent first, with the amount to reorder.
-    var need = products.filter(function (p) { return p.stock <= LOW_STOCK; })
-      .sort(function (a, b) { return a.stock - b.stock || a.name.localeCompare(b.name); });
+    // Items at or below the low mark, with the amount to reorder.
+    var need = reorderItems();
     el("lowCard").hidden = !need.length;
     el("lowTitle").textContent = "To reorder \u00B7 " + count(need.length, "item");
     el("lowNote").textContent = "The number brings stock back to " + FULL_STOCK + ".";
@@ -3266,6 +3288,7 @@ main{padding:12px 14px 96px}
     });
 
     el("stockCountBtn").addEventListener("click", startStockCount);
+    el("shareBuyBtn").addEventListener("click", shareBuyNext);
     el("countStopBtn").addEventListener("click", stopStockCount);
     el("countApplyBtn").addEventListener("click", applyStockCount);
     el("countSearch").addEventListener("input", renderCount);
