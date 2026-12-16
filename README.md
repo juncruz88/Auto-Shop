@@ -146,6 +146,19 @@ the invoice, receipt or technician card.
 
 **Work orders** shows how many photos each work order holds.
 
+## Two phones on one shop
+
+Use the shop on two phones by moving a backup file between them. On the other phone, open
+**Shop settings** and tap **Download backup**. Send that file to this phone, then open
+**Shop settings** → **Backup & restore** and tap **Add work from another phone**.
+
+The app adds the customers, vehicles, work orders, payments, credit moves, catalog items,
+appointments and photos that this phone does not have. Records this phone already has stay as
+they are. A new work order whose number is already in use takes the next free number. Shop
+settings, closed days and the stock of parts already here stay as they are on this phone.
+Payments dated on a closed day and credit moves off a work order this phone already has are left
+out, and the app says so before you add the work. A safety snapshot is saved first.
+
 ## Cost and profit
 
 Each catalog item carries an optional **Cost**: what the shop paid for one unit. A work order line

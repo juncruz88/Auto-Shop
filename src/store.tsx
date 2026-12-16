@@ -53,6 +53,7 @@ import {
 } from './lib/localBackups';
 import { loadStoredState, type LoadedShopState } from './lib/startup';
 import { photoLimitReason, photoTotalChars } from './lib/photos';
+import { mergeBackup } from './lib/merge';
 
 const STORAGE_KEY = 'ridgeline-autoshop-v1';
 
@@ -79,6 +80,7 @@ export type Action =
   | { type: 'appt/setStatus'; id: ID; status: ApptStatus }
   | { type: 'settings/save'; settings: ShopSettings; taxRate: number }
   | { type: 'data/import'; state: AppState }
+  | { type: 'data/merge'; incoming: AppState }
   | { type: 'reset' };
 
 /** A tax rate as the shop stores it: a fraction from 0 to 50%, 4 decimal places. */
@@ -561,6 +563,9 @@ export function reducer(state: AppState, action: Action): AppState {
 
     case 'data/import':
       return logReplacement(state, action.state);
+
+    case 'data/merge':
+      return mergeBackup(state, action.incoming).state;
 
     case 'reset': {
       // The shop's own details and tax rate survive a demo reset.

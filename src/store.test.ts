@@ -755,3 +755,23 @@ describe('job/photos', () => {
     expect(reducer(state, { type: 'job/photoRemove', id: 'a', photoId: 'missing' })).toBe(state);
   });
 });
+
+describe('data/merge', () => {
+  it('adds work from another phone and keeps local settings and tax rate', () => {
+    const state = shopState([], []);
+    const incoming = {
+      ...shopState([], []),
+      jobs: [job('c', 1050, 70)],
+      settings: { shopName: 'Other Shop', currency: 'USD' },
+      taxRate: 0.2,
+      nextJobNumber: 1051,
+    };
+
+    const next = reducer(state, { type: 'data/merge', incoming });
+
+    expect(next.jobs.map((entry) => entry.id)).toEqual(['a', 'b', 'c']);
+    expect(next.settings).toEqual(state.settings);
+    expect(next.taxRate).toBe(0);
+    expect(next.nextJobNumber).toBe(1051);
+  });
+});
