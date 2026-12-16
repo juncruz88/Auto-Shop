@@ -51,6 +51,15 @@ export type Payment = {
   at: number
 }
 
+/** Money paid out of the drawer, e.g. to buy stock. */
+export type Expense = {
+  id: string
+  amount: number
+  /** What the money was spent on, e.g. "stock bought". */
+  note: string
+  at: number
+}
+
 /** The cash count saved for one day, so the close can be checked later. */
 export type DayClose = {
   /** Local day key, e.g. 2026-12-14. One close is kept per day. */
@@ -79,6 +88,8 @@ export type StoreState = {
   sales: Sale[]
   /** Payments against utang sales, newest first. */
   payments?: Payment[]
+  /** Money paid out of the drawer, newest first. */
+  expenses?: Expense[]
   /** Saved day closes, newest day first. One per day. */
   closes?: DayClose[]
   /** True while sample data from the first run is still in the store. */

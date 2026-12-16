@@ -1,4 +1,4 @@
-import { Check, ChevronLeft, ChevronRight, ClipboardCheck, Clock, ReceiptText, RotateCcw, Share2, TrendingUp, Wallet } from 'lucide-react'
+import { Banknote, Check, ChevronLeft, ChevronRight, ClipboardCheck, Clock, ReceiptText, RotateCcw, Share2, TrendingUp, Wallet } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { BarChart } from '../components/BarChart'
@@ -144,6 +144,8 @@ export function ReportsView({ notify }: { notify: Notify }) {
           </section>
 
           {mode === 'day' && <CashCount key={period.key} period={period} salesCount={summary.count} notify={notify} />}
+
+          {mode === 'day' && <MoneyOut key={period.key} period={period} notify={notify} />}
 
           {mode === 'day' && <SavedCloses />}
 
@@ -305,8 +307,8 @@ function CashCount({ period, salesCount, notify }: { period: Period; salesCount:
   const saved = (state.closes ?? []).find((close) => close.day === period.key)
   const [counted, setCounted] = useState(saved ? String(saved.counted) : '')
   const cash = useMemo(
-    () => cashExpected(state.sales, state.payments ?? [], period, state.settings.startingCash),
-    [state.sales, state.payments, period, state.settings.startingCash],
+    () => cashExpected(state.sales, state.payments ?? [], state.expenses ?? [], period, state.settings.startingCash),
+    [state.sales, state.payments, state.expenses, period, state.settings.startingCash],
   )
 
   const typed = parseMoney(counted)
@@ -328,6 +330,7 @@ function CashCount({ period, salesCount, notify }: { period: Period; salesCount:
     const text = [
       `Day close — ${period.short}`,
       ...(cash.starting > 0 ? [`Starting cash: ${money(cash.starting)}`] : []),
+      ...(cash.out > 0 ? [`Money out: ${money(cash.out)}`] : []),
       `Cash expected: ${expectedText}`,
       `Cash counted: ${money(countedValue)}`,
       kind === 'even' ? 'No gap' : `${GAP_KIND[kind].label}: ${gapText}`,
@@ -348,6 +351,7 @@ function CashCount({ period, salesCount, notify }: { period: Period; salesCount:
         {cash.starting > 0 && <Row label="Starting cash" value={money(cash.starting)} />}
         <Row label="Cash sales" value={money(cash.sales)} />
         {cash.payments > 0 && <Row label="Paid on utang" value={money(cash.payments)} />}
+        {cash.out > 0 && <Row label="Money out" value={`−${money(cash.out)}`} />}
       </dl>
       <div className="mt-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-line pt-2">
         <span className="text-[12.5px] font-semibold text-ink-2">Cash expected</span>
@@ -384,6 +388,116 @@ function CashCount({ period, salesCount, notify }: { period: Period; salesCount:
       <Button variant="secondary" className="mt-2 w-full" disabled={countedValue === null} onClick={shareClose}>
         <Share2 size={15} /> Share the close
       </Button>
+    </section>
+  )
+}
+
+/** Cash taken out of the drawer for one day, e.g. to buy stock. It lowers the cash expected at close. */
+function MoneyOut({ period, notify }: { period: Period; notify: Notify }) {
+  const { state, actions, money } = useStore()
+  const [amount, setAmount] = useState('')
+  const [note, setNote] = useState('')
+  /** The entry the cashier tapped Remove on once; a second tap takes it off. */
+  const [removeId, setRemoveId] = useState<string | null>(null)
+
+  const dayOut = useMemo(
+    () =>
+      (state.expenses ?? [])
+        .filter((expense) => expense.at >= period.start && expense.at < period.end)
+        .sort((a, b) => b.at - a.at),
+    [state.expenses, period],
+  )
+  const total = round2(dayOut.reduce((sum, expense) => sum + expense.amount, 0))
+  const typed = parseMoney(amount)
+  const valid = Number.isFinite(typed) && typed > 0
+
+  const submit = () => {
+    if (!valid) return
+    const result = actions.recordExpense(typed, note)
+    if (!result.ok) {
+      notify(result.error, undefined, 'error')
+      return
+    }
+    setAmount('')
+    setNote('')
+    notify(`Money out recorded · ${money(result.value.amount)}`)
+  }
+
+  const remove = (expense: { id: string; amount: number }) => {
+    actions.removeExpense(expense.id)
+    setRemoveId(null)
+    notify(`Money out of ${money(expense.amount)} removed`)
+  }
+
+  return (
+    <section className="card p-4">
+      <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink-2">
+          <Banknote size={15} /> Money out
+        </h2>
+        {total > 0 && <span className="text-[12.5px] font-semibold tabular-nums">−{money(total)}</span>}
+      </header>
+      <p className="mt-1 text-[11px] leading-snug text-muted">
+        Cash taken from the drawer, e.g. to buy stock. It is taken off the cash expected at close.
+      </p>
+
+      <form
+        className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end"
+        onSubmit={(event) => {
+          event.preventDefault()
+          submit()
+        }}
+      >
+        <Field label="Amount" htmlFor="money-out-amount" className="sm:w-[130px]">
+          <TextInput
+            id="money-out-amount"
+            value={amount}
+            onChange={(event) => setAmount(event.target.value)}
+            placeholder="0"
+            inputMode="decimal"
+            autoComplete="off"
+            className="tabular-nums"
+          />
+        </Field>
+        <Field label="What for" htmlFor="money-out-note" className="min-w-0 flex-1">
+          <TextInput
+            id="money-out-note"
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            placeholder="e.g. stock bought"
+            maxLength={80}
+            autoComplete="off"
+          />
+        </Field>
+        <Button type="submit" variant="primary" disabled={!valid} className="sm:h-11">
+          Add money out
+        </Button>
+      </form>
+
+      {dayOut.length > 0 && (
+        <ul className="mt-3 divide-y divide-line overflow-hidden rounded-[10px] ring-1 ring-line">
+          {dayOut.map((expense) => {
+            const asking = removeId === expense.id
+            return (
+              <li key={expense.id} className="flex items-center gap-2 px-3 py-2 text-[12.5px]">
+                <span className="w-[52px] shrink-0 text-[11.5px] text-muted tabular-nums">{timeLabel(expense.at)}</span>
+                <span className="min-w-0 flex-1 truncate text-muted">{expense.note || 'Money out'}</span>
+                <span className="shrink-0 font-semibold tabular-nums">−{money(expense.amount)}</span>
+                <button
+                  type="button"
+                  onClick={() => (asking ? remove(expense) : setRemoveId(expense.id))}
+                  aria-label={`Remove the ${money(expense.amount)} money out`}
+                  className={`shrink-0 rounded-[7px] px-1.5 py-1 text-[11.5px] font-semibold transition-colors ${
+                    asking ? 'bg-danger-tint text-danger' : 'text-muted hover:bg-shell-2 hover:text-ink'
+                  }`}
+                >
+                  {asking ? 'Tap again' : 'Remove'}
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </section>
   )
 }

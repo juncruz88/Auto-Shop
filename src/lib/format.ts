@@ -1,4 +1,4 @@
-import type { Payment, Sale } from './types'
+import type { Expense, Payment, Sale } from './types'
 
 /** Hard ceiling for the catalogue, mirrored in the store and the inventory UI. */
 export const MAX_ITEMS = 2000
@@ -299,14 +299,16 @@ export type CashExpected = {
   sales: number
   /** Money handed over against utang in the period. */
   payments: number
+  /** Cash taken out of the drawer in the period, e.g. to buy stock. */
+  out: number
   /** Utang written in the period: goods went out, no cash came in. */
   utang: number
-  /** What should sit in the drawer now: starting cash, cash sales and utang payments. */
+  /** What should sit in the drawer now: starting cash, cash sales and utang payments, less money out. */
   expected: number
 }
 
-/** Starting cash, cash sales and money paid on utang make the cash a day should show. */
-export function cashExpected(sales: Sale[], payments: Payment[], period: Period, starting: number): CashExpected {
+/** Starting cash, cash sales and money paid on utang, less money taken out, make the cash a day should show. */
+export function cashExpected(sales: Sale[], payments: Payment[], expenses: Expense[], period: Period, starting: number): CashExpected {
   let cashSales = 0
   let utang = 0
   for (const sale of sales) {
@@ -319,13 +321,19 @@ export function cashExpected(sales: Sale[], payments: Payment[], period: Period,
     if (payment.at < period.start || payment.at >= period.end) continue
     paid += payment.amount
   }
+  let out = 0
+  for (const expense of expenses) {
+    if (expense.at < period.start || expense.at >= period.end) continue
+    out += expense.amount
+  }
   const start = round2(Math.max(0, starting))
   return {
     starting: start,
     sales: round2(cashSales),
     payments: round2(paid),
+    out: round2(out),
     utang: round2(utang),
-    expected: round2(start + cashSales + paid),
+    expected: round2(start + cashSales + paid - out),
   }
 }
 

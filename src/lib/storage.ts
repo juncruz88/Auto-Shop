@@ -1,6 +1,6 @@
 import { demoStore } from './demo'
 import { cleanCode, MAX_ITEMS, monthOf, round2 } from './format'
-import type { ActionResult, DayClose, Item, Payment, Sale, StoreState } from './types'
+import type { ActionResult, DayClose, Expense, Item, Payment, Sale, StoreState } from './types'
 
 /*
   Where the shop lives on the phone.
@@ -132,6 +132,19 @@ function toPayment(raw: unknown): Payment | null {
 const toPayments = (raw: unknown): Payment[] =>
   Array.isArray(raw) ? raw.map(toPayment).filter((p): p is Payment => p !== null) : []
 
+function toExpense(raw: unknown): Expense | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const id = text(r.id)
+  const amount = round2(num(r.amount))
+  const at = num(r.at)
+  if (!id || !(amount > 0) || !at) return null
+  return { id, amount, note: text(r.note).trim().slice(0, 80), at }
+}
+
+const toExpenses = (raw: unknown): Expense[] =>
+  Array.isArray(raw) ? raw.map(toExpense).filter((e): e is Expense => e !== null) : []
+
 function toClose(raw: unknown): DayClose | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
@@ -170,6 +183,7 @@ function normalize(raw: Record<string, unknown>): StoreState {
     items,
     sales: toSales(raw.sales),
     payments: toPayments(raw.payments),
+    expenses: toExpenses(raw.expenses),
     closes: toCloses(raw.closes),
     seededDemo: raw.seededDemo === true,
     settingsVersion: num(raw.settingsVersion, 0),
@@ -181,6 +195,7 @@ const emptyState = (): StoreState => ({
   items: [],
   sales: [],
   payments: [],
+  expenses: [],
   closes: [],
 })
 
@@ -241,6 +256,20 @@ export function mergePayments(...groups: Payment[][]): Payment[] {
   return out.sort((a, b) => b.at - a.at)
 }
 
+/** One money-out entry listed twice, e.g. a merge after a restore, comes back once. */
+export function mergeExpenses(...groups: Expense[][]): Expense[] {
+  const seen = new Set<string>()
+  const out: Expense[] = []
+  for (const group of groups) {
+    for (const expense of group) {
+      if (seen.has(expense.id)) continue
+      seen.add(expense.id)
+      out.push(expense)
+    }
+  }
+  return out.sort((a, b) => b.at - a.at)
+}
+
 /** Closes from a restore and from the phone: the newer save for a day wins. */
 export function mergeCloses(...groups: DayClose[][]): DayClose[] {
   return byDayNewest(groups.flat())
@@ -295,12 +324,13 @@ function readMonth(raw: string | null): Sale[] | null {
   }
 }
 
-/** The shop file as it goes to the phone: settings, items, utang payments and saved closes. */
+/** The shop file as it goes to the phone: settings, items, utang payments, money out and saved closes. */
 function shopText(state: StoreState): string {
   return JSON.stringify({
     settings: state.settings,
     items: state.items,
     ...(state.payments?.length ? { payments: state.payments } : {}),
+    ...(state.expenses?.length ? { expenses: state.expenses } : {}),
     ...(state.closes?.length ? { closes: state.closes } : {}),
     ...(state.seededDemo ? { seededDemo: true } : {}),
     settingsVersion: CURRENT_SETTINGS_VERSION,

@@ -7,7 +7,7 @@ import { AUTO_BACKUP_NAME, AUTO_DAYS, autoDayName, daysOnPhone, lastAutoSave, ma
 import { parseMoney } from '../lib/csv'
 import { isNativeApp, readQuietFile, saveTextFile, testFolderSave } from '../lib/save-file'
 import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, round2, salesByMonth, timeLabel, type SalesMonth } from '../lib/format'
-import { mergeCloses, mergePayments, mergeSaleLists, readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
+import { mergeCloses, mergeExpenses, mergePayments, mergeSaleLists, readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
 import type { Notify } from '../lib/toast'
 import { PageHeading } from './SellView'
 
@@ -154,7 +154,8 @@ export function SettingsView({ notify }: { notify: Notify }) {
       ? mergePayments(state.payments ?? [], pending.state.payments ?? [])
       : pending.state.payments
     const closes = pending.dayCopy ? mergeCloses(state.closes ?? [], pending.state.closes ?? []) : pending.state.closes
-    actions.replaceAll({ ...pending.state, sales, payments, closes })
+    const expenses = pending.dayCopy ? mergeExpenses(state.expenses ?? [], pending.state.expenses ?? []) : pending.state.expenses
+    actions.replaceAll({ ...pending.state, sales, payments, closes, expenses })
     notify(`Backup restored — ${pending.state.items.length.toLocaleString()} items and ${sales.length.toLocaleString()} sales`)
     setPending(null)
   }
