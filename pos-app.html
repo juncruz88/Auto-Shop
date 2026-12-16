@@ -156,6 +156,11 @@ main{padding:12px 14px 96px}
 .inv-meta{margin:2px 0 0;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
 .inv-end{text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:3px;flex:none}
 .inv-price{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+.chase-row{display:flex;align-items:center;border-bottom:1px solid var(--line)}
+.chase-row:last-child{border-bottom:0}
+.chase-row .inv-item{flex:1;min-width:0;border-bottom:0;padding-right:8px}
+.chase-btn{flex:none;margin-right:10px;height:36px;padding:0 12px;border-radius:10px;background:var(--brand-soft);color:var(--brand-dark);font-size:12px;font-weight:700;white-space:nowrap}
+.chase-btn:active{background:#d3e8e5}
 .count-qty{width:76px;height:40px;border-radius:10px;border:1px solid var(--line);background:#fff;padding:0 8px;text-align:right;font-size:16px;font-weight:700;font-variant-numeric:tabular-nums;outline:0;-moz-appearance:textfield;appearance:textfield}
 .count-qty:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
 .count-qty::-webkit-outer-spin-button,.count-qty::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
@@ -424,7 +429,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.56</p>
+        <p class="muted" id="appVersion">Version 1.57</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -916,10 +921,11 @@ main{padding:12px 14px 96px}
   function creditBalances() {
     var map = {};
     credits.forEach(function (e) {
-      var c = map[e.key] || (map[e.key] = { key: e.key, name: e.name, balance: 0, last: 0, open: [] });
+      var c = map[e.key] || (map[e.key] = { key: e.key, name: e.name, balance: 0, last: 0, lastPay: 0, open: [] });
       c.name = e.name;
       c.last = e.ts;
       if (e.type === "paid") {
+        c.lastPay = e.ts;
         c.balance -= e.amount;
         var left = e.amount;
         while (c.open.length && left >= c.open[0].amount) left -= c.open.shift().amount;
@@ -939,11 +945,19 @@ main{padding:12px 14px 96px}
     return d < 1 ? "today" : d === 1 ? "1 day" : d + " days";
   }
 
+  // Time since the customer's last payment: "No payment yet", "Paid today", "Paid 3 days ago".
+  function lastPaidText(c) {
+    if (!c.lastPay) return "No payment yet";
+    var d = waitText(c.lastPay);
+    return d === "today" ? "Paid today" : "Paid " + d + " ago";
+  }
+
+  // Chase list: the customer who waited longest since the last payment comes first.
   function renderUtang() {
     var map = creditBalances();
     var list = Object.keys(map).map(function (k) { return map[k]; })
       .filter(function (c) { return c.balance > 0; })
-      .sort(function (a, b) { return b.balance - a.balance; });
+      .sort(function (a, b) { return (a.lastPay || 0) - (b.lastPay || 0) || b.balance - a.balance; });
     var total = list.reduce(function (a, c) { return a + c.balance; }, 0);
     el("utangStats").innerHTML = stat("Total utang", money(total)) + stat("Customers", String(list.length));
     if (!list.length) {
@@ -951,12 +965,18 @@ main{padding:12px 14px 96px}
       return;
     }
     el("utangList").innerHTML = list.map(function (c) {
-      return '<li><button class="inv-item" data-cust="' + esc(c.key) + '">' +
-        '<div class="inv-main"><p class="inv-name">' + esc(c.name) + "</p>" +
-          '<p class="inv-meta">Last ' + fmtDateTime(c.last) + " \u00B7 Oldest unpaid " + waitText(c.open[0].ts) + "</p></div>" +
-        '<div class="inv-end"><span class="inv-price">' + money(c.balance) + "</span>" +
-          '<span class="badge low">Utang</span></div>' +
-      "</button></li>";
+      var sms = !!meta.phones[c.key];
+      return '<li class="chase-row">' +
+        '<button class="inv-item" data-cust="' + esc(c.key) + '">' +
+          '<div class="inv-main"><p class="inv-name">' + esc(c.name) + "</p>" +
+            '<p class="inv-meta">' + lastPaidText(c) + " \u00B7 Oldest unpaid " + waitText(c.open[0].ts) + "</p></div>" +
+          '<div class="inv-end"><span class="inv-price">' + money(c.balance) + "</span>" +
+            '<span class="badge low">Utang</span></div>' +
+        "</button>" +
+        '<button class="chase-btn" data-remind="' + esc(c.key) + '" aria-label="' +
+          (sms ? "Send SMS reminder to " : "Share reminder for ") + esc(c.name) + '">' +
+          (sms ? "SMS" : "Share") + "</button>" +
+      "</li>";
     }).join("");
   }
 
@@ -987,7 +1007,8 @@ main{padding:12px 14px 96px}
       ? '<label class="field" style="margin-top:12px"><span>Phone for SMS</span>' +
           '<input id="smsPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="0917 123 4567" value="' +
             esc(meta.phones[key] || "") + '"></label>' +
-        '<button class="btn ghost" id="smsBtn" style="width:100%;margin-top:8px">Send SMS reminder</button>'
+        '<button class="btn ghost" id="smsBtn" style="width:100%;margin-top:8px">Send SMS reminder</button>' +
+        '<button class="btn ghost" id="shareRemindBtn" style="width:100%;margin-top:8px">Share reminder</button>'
       : "";
     openSheet(c.name,
       '<div class="due"><span>Utang balance</span><strong>' + money(left) + "</strong></div>" +
@@ -1021,9 +1042,25 @@ main{padding:12px 14px 96px}
         phoneIn.value = phone;
         meta.phones[key] = phone;
         persistMeta();
+        renderUtang();
         sendSms(phone, utangReminder(key));
       });
+      el("shareRemindBtn").addEventListener("click", function () { shareReminder(key); });
     }
+  }
+
+  // One tap from the chase list: SMS when a phone is saved, else the share sheet.
+  function remindUtang(key) {
+    var c = creditBalances()[key];
+    if (!c || c.balance <= 0) return;
+    if (meta.phones[key]) sendSms(meta.phones[key], utangReminder(key));
+    else shareReminder(key);
+  }
+
+  function shareReminder(key) {
+    var c = creditBalances()[key];
+    if (!c) return;
+    shareText("Utang reminder \u00B7 " + c.name, utangReminder(key));
   }
 
   // A short reminder in plain characters, so one SMS holds it. "P" stands in
@@ -1031,8 +1068,10 @@ main{padding:12px 14px 96px}
   function utangReminder(key) {
     var c = creditBalances()[key];
     if (!c) return "";
+    var wait = c.lastPay ? waitText(c.lastPay) : "";
+    var paid = wait && wait !== "today" ? " Your last payment was " + wait + " ago." : "";
     return "Hi " + c.name + ", your utang here is P" + (Math.max(0, c.balance) / 100).toFixed(2) +
-      ". Please pay when you can. Thank you!";
+      "." + paid + " Please pay when you can. Thank you!";
   }
 
   // Opens the phone's SMS app with the number and the text ready. The user still
@@ -3173,6 +3212,8 @@ main{padding:12px 14px 96px}
     });
 
     el("utangList").addEventListener("click", function (e) {
+      var r = e.target.closest("[data-remind]");
+      if (r) { remindUtang(r.getAttribute("data-remind")); return; }
       var b = e.target.closest("[data-cust]");
       if (b) openUtangSheet(b.getAttribute("data-cust"));
     });
