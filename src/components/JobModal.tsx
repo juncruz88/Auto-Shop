@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useShop } from '../store';
-import type { CatalogItem, Job, LineItem } from '../types';
+import type { CatalogItem, Job, JobPhoto, LineItem } from '../types';
 import {
   JOB_STATUS,
   JOB_STATUS_ORDER,
@@ -17,6 +17,12 @@ import { customerText, invoiceData } from '../lib/invoice';
 import { comebackLagText } from '../lib/comeback';
 import { shareText } from '../lib/share';
 import { odometerOf, serviceDueText } from '../lib/serviceDue';
+import {
+  MAX_JOB_PHOTOS,
+  photoFromFile,
+  photoLimitReason,
+  photoTotalChars,
+} from '../lib/photos';
 import {
   PAYMENT_METHOD_LABEL,
   creditMovesForJob,
@@ -105,6 +111,10 @@ export default function JobModal({
   const [invoicing, setInvoicing] = useState(false);
   const [carding, setCarding] = useState(false);
   const [loggingComeback, setLoggingComeback] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoNotice, setPhotoNotice] = useState('');
+  const [viewingId, setViewingId] = useState<string | null>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
   const [shareNotice, setShareNotice] = useState('');
   const [custom, setCustom] = useState({
     kind: 'labor' as 'labor' | 'part',
@@ -159,6 +169,11 @@ export default function JobModal({
   const jobPayments = savedJob ? paymentsForJob(state.payments, savedJob.id) : [];
   const jobMoves = savedJob ? creditMovesForJob(state.creditMoves, savedJob.id) : [];
   const comebackLag = savedJob ? comebackLagText(savedJob) : '';
+  const savedPhotos = savedJob?.photos ?? [];
+  const viewingIndex = viewingId
+    ? savedPhotos.findIndex((photo) => photo.id === viewingId)
+    : -1;
+  const viewingPhoto: JobPhoto | null = viewingIndex >= 0 ? savedPhotos[viewingIndex] : null;
   const jobNumber = (id?: string) =>
     state.jobs.find((entry) => entry.id === id)?.number ?? '?';
   const paymentTotals = savedJob
@@ -322,6 +337,39 @@ export default function JobModal({
     };
     patch({ items: [...form.items, line] });
     setCustom({ kind: custom.kind, description: '', qty: '1', price: '' });
+  }
+
+  async function addPhotos(files: File[]) {
+    if (!savedJob || files.length === 0) return;
+    setPhotoNotice('');
+    setPhotoBusy(true);
+    let count = savedJob.photos?.length ?? 0;
+    let totalChars = photoTotalChars(state.jobs);
+    try {
+      for (const file of files) {
+        if (count >= MAX_JOB_PHOTOS) {
+          setPhotoNotice(photoLimitReason(count, totalChars, ''));
+          break;
+        }
+        const dataUrl = await photoFromFile(file);
+        const reason = photoLimitReason(count, totalChars, dataUrl);
+        if (reason) {
+          setPhotoNotice(reason);
+          break;
+        }
+        dispatch({
+          type: 'job/photoAdd',
+          id: savedJob.id,
+          photo: { id: uid(), dataUrl, addedAt: new Date().toISOString() },
+        });
+        count += 1;
+        totalChars += dataUrl.length;
+      }
+    } catch (error) {
+      setPhotoNotice(error instanceof Error ? error.message : 'Could not add that photo.');
+    } finally {
+      setPhotoBusy(false);
+    }
   }
 
   const valid = Boolean(form.customerId && form.vehicleId);
@@ -633,6 +681,82 @@ export default function JobModal({
       </div>
 
       <div className="section-head">
+        <h3>Photos</h3>
+        {savedJob ? (
+          <div className="section-actions">
+            <span className="muted">
+              {savedPhotos.length} of {MAX_JOB_PHOTOS}
+            </span>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={photoBusy || savedPhotos.length >= MAX_JOB_PHOTOS}
+              onClick={() => photoInput.current?.click()}
+            >
+              {photoBusy ? 'Adding…' : 'Add photo'}
+            </Button>
+          </div>
+        ) : null}
+      </div>
+      {savedJob ? (
+        <>
+          {savedPhotos.length === 0 ? (
+            <p className="muted">
+              Add a photo of the car, the damage or the repair. Up to {MAX_JOB_PHOTOS} photos stay
+              on this work order.
+            </p>
+          ) : (
+            <ul className="photo-grid">
+              {savedPhotos.map((photo, index) => (
+                <li className="photo-tile" key={photo.id}>
+                  <button
+                    type="button"
+                    className="photo-open"
+                    aria-label={`View photo ${index + 1}`}
+                    onClick={() => setViewingId(photo.id)}
+                  >
+                    <img
+                      src={photo.dataUrl}
+                      alt={`Work order #${savedJob.number} photo ${index + 1}`}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn small photo-remove"
+                    aria-label={`Remove photo ${index + 1}`}
+                    onClick={() =>
+                      dispatch({ type: 'job/photoRemove', id: savedJob.id, photoId: photo.id })
+                    }
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {photoNotice ? (
+            <p className="field-hint invoice-notice" role="status">
+              {photoNotice}
+            </p>
+          ) : null}
+          <input
+            ref={photoInput}
+            type="file"
+            accept="image/*"
+            multiple
+            hidden
+            onChange={(event) => {
+              const files = event.target.files ? Array.from(event.target.files) : [];
+              event.target.value = '';
+              void addPhotos(files);
+            }}
+          />
+        </>
+      ) : (
+        <p className="muted">Save this work order to add photos.</p>
+      )}
+
+      <div className="section-head">
         <h3>Labor & parts</h3>
         <div className="section-actions">
           <span className="muted">{form.items.length} line items</span>
@@ -909,6 +1033,36 @@ export default function JobModal({
       ) : null}
       {loggingComeback && savedJob ? (
         <ComebackModal job={savedJob} onClose={() => setLoggingComeback(false)} />
+      ) : null}
+      {viewingPhoto && savedJob ? (
+        <Modal
+          title={`Photo ${viewingIndex + 1} of ${savedPhotos.length}`}
+          subtitle={`Work order #${savedJob.number}`}
+          onClose={() => setViewingId(null)}
+          size="lg"
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setViewingId(null)}>
+                Done
+              </Button>
+              <Button
+                variant="danger"
+                onClick={() => {
+                  dispatch({ type: 'job/photoRemove', id: savedJob.id, photoId: viewingPhoto.id });
+                  setViewingId(null);
+                }}
+              >
+                Remove photo
+              </Button>
+            </>
+          }
+        >
+          <img
+            className="photo-full"
+            src={viewingPhoto.dataUrl}
+            alt={`Work order #${savedJob.number} photo ${viewingIndex + 1}`}
+          />
+        </Modal>
       ) : null}
     </Modal>
   );

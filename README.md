@@ -134,6 +134,18 @@ work order.
 Only a completed work order can carry a comeback. Moving it to another status removes the
 comeback.
 
+## Photos on work orders
+
+Open a saved work order and look under **Photos**. Tap **Add photo** to take a photo with the
+phone camera or choose one from the gallery. Each work order holds up to 6 photos. The app makes
+each photo smaller before it saves it, so the phone keeps more of them.
+
+Tap a photo to see it full size. Tap **Remove photo** in that view, or the small × on the photo,
+to erase it. Photos stay on the work order and travel with a backup file. They do not appear on
+the invoice, receipt or technician card.
+
+**Work orders** shows how many photos each work order holds.
+
 ## Cost and profit
 
 Each catalog item carries an optional **Cost**: what the shop paid for one unit. A work order line

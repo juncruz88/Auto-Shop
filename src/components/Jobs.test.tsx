@@ -400,3 +400,26 @@ describe('repeating a work order', () => {
     expect(mocks.state.jobs).toHaveLength(1);
   });
 });
+
+describe('photos on work orders', () => {
+  afterEach(() => {
+    cleanup();
+    mocks.state.jobs = [savedJob];
+  });
+
+  it('shows how many photos the work order holds', () => {
+    mocks.state.jobs = [
+      {
+        ...savedJob,
+        photos: [
+          { id: 'p1', dataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==', addedAt: '2026-01-10T09:00:00.000Z' },
+          { id: 'p2', dataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==', addedAt: '2026-01-11T09:00:00.000Z' },
+        ],
+      },
+    ] as unknown as typeof mocks.state.jobs;
+
+    render(<Jobs />);
+
+    expect(screen.getAllByText(/2 photos/).length).toBeGreaterThan(0);
+  });
+});

@@ -287,7 +287,10 @@ export default function Jobs() {
                     <tr key={job.id}>
                       <td>
                         <span className="cell-title job-num">#{job.number}</span>
-                        <span className="cell-sub">{job.items.length} line items</span>
+                        <span className="cell-sub">
+                          {job.items.length} line items
+                          {job.photos?.length ? ` · ${plural(job.photos.length, 'photo')}` : ''}
+                        </span>
                       </td>
                       <td>
                         <span className="cell-title">{customer?.name ?? 'Customer'}</span>
@@ -402,6 +405,11 @@ export default function Jobs() {
                       <span className={`row-sub${overdue ? ' overdue' : ''}`}>
                         Promised {prettyDate(job.promisedAt)}
                       </span>
+                      {job.photos?.length ? (
+                        <span className="row-sub">
+                          {plural(job.photos.length, 'photo')} on this work order
+                        </span>
+                      ) : null}
                       <span className="row-sub">
                         {pay.balance > 0
                           ? `Balance ${money(pay.balance)} · paid ${money(pay.paid)}`

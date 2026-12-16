@@ -20,6 +20,7 @@ import type {
   DayClose,
   ID,
   Job,
+  JobPhoto,
   JobStatus,
   MoneyLogEntry,
   Payment,
@@ -51,6 +52,7 @@ import {
   saveLocalBackup,
 } from './lib/localBackups';
 import { loadStoredState, type LoadedShopState } from './lib/startup';
+import { photoLimitReason, photoTotalChars } from './lib/photos';
 
 const STORAGE_KEY = 'ridgeline-autoshop-v1';
 
@@ -61,6 +63,8 @@ export type Action =
   | { type: 'job/delete'; id: ID }
   | { type: 'job/setStatus'; id: ID; status: JobStatus }
   | { type: 'job/comeback'; id: ID; note: string | null }
+  | { type: 'job/photoAdd'; id: ID; photo: JobPhoto }
+  | { type: 'job/photoRemove'; id: ID; photoId: ID }
   | { type: 'payment/add'; payment: Payment }
   | { type: 'payment/delete'; id: ID }
   | { type: 'credit/move'; move: CreditMove }
@@ -100,19 +104,21 @@ function partsByItem(job?: Job): Map<ID, number> {
  * always counts the work on the day it was finished.
  */
 function withCompletion(job: Job, previous?: Job): Job {
-  if (job.status !== 'completed') {
-    if (job.completedAt === undefined && job.comeback === undefined) return job;
-    const rest = { ...job };
-    delete rest.completedAt;
-    delete rest.comeback;
-    return rest;
+  // Photos and a comeback change only by their own actions, so saving the form
+  // cannot erase them or add photos to a new work order.
+  const next: Job = { ...job };
+  delete next.photos;
+  const photos = previous?.photos;
+  if (photos?.length) next.photos = photos;
+  if (next.status !== 'completed') {
+    delete next.completedAt;
+    delete next.comeback;
+    return next;
   }
-  // A comeback is changed only by its own action, so saving the form cannot
-  // erase or rewrite it.
   const comeback = previous?.comeback;
   return {
-    ...job,
-    completedAt: job.completedAt ?? previous?.completedAt ?? new Date().toISOString(),
+    ...next,
+    completedAt: next.completedAt ?? previous?.completedAt ?? new Date().toISOString(),
     ...(comeback ? { comeback } : {}),
   };
 }
@@ -328,6 +334,43 @@ export function reducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         jobs: state.jobs.map((entry) => (entry.id === job.id ? { ...entry, comeback } : entry)),
+      };
+    }
+
+    case 'job/photoAdd': {
+      const job = state.jobs.find((entry) => entry.id === action.id);
+      if (!job) return state;
+      const photos = job.photos ?? [];
+      const reason = photoLimitReason(photos.length, photoTotalChars(state.jobs), action.photo.dataUrl);
+      if (reason) return state;
+      const id = action.photo.id.trim().slice(0, 64);
+      if (!id || photos.some((photo) => photo.id === id)) return state;
+      const addedAt = new Date(action.photo.addedAt);
+      const photo: JobPhoto = {
+        id,
+        dataUrl: action.photo.dataUrl,
+        addedAt: Number.isNaN(addedAt.getTime())
+          ? new Date().toISOString()
+          : addedAt.toISOString(),
+      };
+      return {
+        ...state,
+        jobs: state.jobs.map((entry) =>
+          entry.id === job.id ? { ...entry, photos: [...photos, photo] } : entry,
+        ),
+      };
+    }
+
+    case 'job/photoRemove': {
+      const job = state.jobs.find((entry) => entry.id === action.id);
+      if (!job?.photos?.some((photo) => photo.id === action.photoId)) return state;
+      const photos = job.photos.filter((photo) => photo.id !== action.photoId);
+      const rest = { ...job };
+      delete rest.photos;
+      if (photos.length) rest.photos = photos;
+      return {
+        ...state,
+        jobs: state.jobs.map((entry) => (entry.id === job.id ? rest : entry)),
       };
     }
 

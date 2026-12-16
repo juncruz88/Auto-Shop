@@ -688,3 +688,86 @@ describe('JobModal comeback', () => {
     expect(screen.queryByRole('button', { name: /comeback/i })).toBeNull();
   });
 });
+
+describe('JobModal photos', () => {
+  const photo = (id: string, addedAt: string) => ({
+    id,
+    dataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+    addedAt,
+  });
+  const withPhotos = {
+    ...mocks.job,
+    photos: [photo('ph-1', '2026-01-10T09:00:00.000Z'), photo('ph-2', '2026-01-11T09:00:00.000Z')],
+  };
+
+  beforeEach(() => {
+    mocks.dispatch.mockReset();
+    mocks.state.jobs = [withPhotos];
+  });
+
+  afterEach(() => {
+    mocks.state.jobs = [mocks.job];
+  });
+
+  it('shows the photos and opens one full size', () => {
+    render(<JobModal job={withPhotos as unknown as Job} onClose={mocks.onClose} />);
+
+    expect(screen.getByText('2 of 6')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'View photo 1' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'View photo 2' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Photo 2 of 2' });
+    expect(dialog.textContent).toContain('Work order #1043');
+    expect(within(dialog).getByRole('img').getAttribute('src')).toContain('data:image/jpeg');
+  });
+
+  it('removes a photo from the work order', () => {
+    render(<JobModal job={withPhotos as unknown as Job} onClose={mocks.onClose} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove photo 1' }));
+
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'job/photoRemove',
+      id: 'job-1',
+      photoId: 'ph-1',
+    });
+  });
+
+  it('removes a photo from the full-size view', () => {
+    render(<JobModal job={withPhotos as unknown as Job} onClose={mocks.onClose} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'View photo 1' }));
+    const dialog = screen.getByRole('dialog', { name: 'Photo 1 of 2' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove photo' }));
+
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'job/photoRemove',
+      id: 'job-1',
+      photoId: 'ph-1',
+    });
+  });
+
+  it('stops adding once the work order holds six photos', () => {
+    const six = {
+      ...mocks.job,
+      photos: Array.from({ length: 6 }, (_, index) =>
+        photo(`ph-${index}`, '2026-01-10T09:00:00.000Z'),
+      ),
+    };
+    mocks.state.jobs = [six];
+
+    render(<JobModal job={six as unknown as Job} onClose={mocks.onClose} />);
+
+    expect(screen.getByText('6 of 6')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Add photo' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+
+  it('asks for a saved work order before adding photos', () => {
+    render(<JobModal job={null} onClose={mocks.onClose} />);
+
+    expect(screen.getByText('Save this work order to add photos.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add photo' })).toBeNull();
+  });
+});

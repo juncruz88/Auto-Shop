@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { reducer } from './store';
-import type { AppState, CreditMove, DayClose, Job, Payment } from './types';
+import type { AppState, CreditMove, DayClose, Job, JobPhoto, Payment } from './types';
 import { jobHeldMoney, jobPaymentTotals } from './lib/payments';
 import { dayCloseOn, isDayClosed } from './lib/cashUp';
 import { formatMoney, today } from './lib/format';
@@ -679,5 +679,79 @@ describe('job/comeback', () => {
     const next = reducer(state, { type: 'job/setStatus', id: 'a', status: 'ready' });
 
     expect(next.jobs[0].comeback).toBeUndefined();
+  });
+});
+
+describe('job/photos', () => {
+  const photo = (id: string, dataUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRg=='): JobPhoto => ({
+    id,
+    dataUrl,
+    addedAt: '2026-01-10T09:00:00.000Z',
+  });
+
+  it('adds a photo to a work order and removes it', () => {
+    const state = shopState([], []);
+
+    const added = reducer(state, { type: 'job/photoAdd', id: 'a', photo: photo('p1') });
+    expect(added.jobs[0].photos).toEqual([photo('p1')]);
+    expect(added.jobs[1].photos).toBeUndefined();
+
+    const removed = reducer(added, { type: 'job/photoRemove', id: 'a', photoId: 'p1' });
+    expect(removed.jobs[0].photos).toBeUndefined();
+  });
+
+  it('refuses data that is not a photo and a repeated photo id', () => {
+    const state = shopState([], []);
+    expect(
+      reducer(state, {
+        type: 'job/photoAdd',
+        id: 'a',
+        photo: photo('p1', 'not-a-photo'),
+      }),
+    ).toBe(state);
+
+    const added = reducer(state, { type: 'job/photoAdd', id: 'a', photo: photo('p1') });
+    expect(reducer(added, { type: 'job/photoAdd', id: 'a', photo: photo('p1') })).toBe(added);
+  });
+
+  it('stops at six photos on one work order', () => {
+    let state = shopState([], []);
+    for (let index = 0; index < 6; index += 1) {
+      state = reducer(state, { type: 'job/photoAdd', id: 'a', photo: photo(`p${index}`) });
+    }
+    expect(state.jobs[0].photos).toHaveLength(6);
+
+    expect(reducer(state, { type: 'job/photoAdd', id: 'a', photo: photo('p6') })).toBe(state);
+  });
+
+  it('keeps photos through a form save and a status change', () => {
+    const added = reducer(shopState([], []), { type: 'job/photoAdd', id: 'a', photo: photo('p1') });
+
+    const saved = reducer(added, {
+      type: 'job/save',
+      job: { ...job('a', 1044, 100), photos: [] },
+    });
+    expect(saved.jobs[0].photos).toEqual([photo('p1')]);
+
+    const finished = reducer(added, { type: 'job/setStatus', id: 'a', status: 'completed' });
+    expect(finished.jobs[0].photos).toEqual([photo('p1')]);
+
+    const reopened = reducer(finished, { type: 'job/setStatus', id: 'a', status: 'ready' });
+    expect(reopened.jobs[0].photos).toEqual([photo('p1')]);
+  });
+
+  it('does not let a new work order bring photos with it on save', () => {
+    const state = shopState([], []);
+    const next = reducer(state, {
+      type: 'job/save',
+      job: { ...job('new', 1045, 50), photos: [photo('p1')] },
+    });
+
+    expect(next.jobs.find((entry) => entry.id === 'new')?.photos).toBeUndefined();
+  });
+
+  it('ignores removing a photo that is not on the work order', () => {
+    const state = shopState([], []);
+    expect(reducer(state, { type: 'job/photoRemove', id: 'a', photoId: 'missing' })).toBe(state);
   });
 });

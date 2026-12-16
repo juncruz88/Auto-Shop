@@ -74,6 +74,15 @@ export interface Comeback {
   loggedAt: string;
 }
 
+/** One photo attached to a work order, kept as a small JPEG data URL. */
+export interface JobPhoto {
+  id: ID;
+  /** The image itself, a JPEG data URL made small before it is saved. */
+  dataUrl: string;
+  /** When the photo was added, as an ISO timestamp. */
+  addedAt: string;
+}
+
 export interface Job {
   id: ID;
   number: number;
@@ -89,6 +98,8 @@ export interface Job {
   completedAt?: string;
   /** Set while a finished work order is marked as a comeback. */
   comeback?: Comeback;
+  /** Photos of the car, the damage or the repair. */
+  photos?: JobPhoto[];
   items: LineItem[];
   /** No tax is added to this work order, e.g. a resale or government job. */
   taxExempt?: boolean;

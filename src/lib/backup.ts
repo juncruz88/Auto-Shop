@@ -8,6 +8,7 @@ import type {
   Customer,
   DayClose,
   Job,
+  JobPhoto,
   JobStatus,
   LineItem,
   MoneyLogEntry,
@@ -18,6 +19,7 @@ import type {
 } from '../types';
 import { CURRENCIES, addDays, jobTotals, plural, today, uid } from './format';
 import { markOffDeviceSave } from './backupHealth';
+import { MAX_JOB_PHOTOS, photoDataOk } from './photos';
 
 declare global {
   interface Window {
@@ -254,6 +256,26 @@ function comebackFrom(entry: Record<string, unknown>, status: JobStatus): Comeba
   return note && loggedAt ? { note, loggedAt } : undefined;
 }
 
+/** Keeps only readable photos, up to the limit one work order can hold. */
+function photosFrom(input: unknown): JobPhoto[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const photos: JobPhoto[] = [];
+  for (const entry of input) {
+    if (!isObject(entry)) continue;
+    const dataUrl = entry.dataUrl;
+    if (!photoDataOk(dataUrl)) continue;
+    const addedAt = isoOrNull(entry.addedAt);
+    if (!addedAt) continue;
+    const id = cleanText(entry.id, 64) || uid();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    photos.push({ id, dataUrl, addedAt });
+    if (photos.length >= MAX_JOB_PHOTOS) break;
+  }
+  return photos;
+}
+
 function jobsFrom(
   input: unknown[],
   customerIds: Set<string>,
@@ -284,6 +306,7 @@ function jobsFrom(
     const status = oneOf(entry.status, JOB_STATUSES, 'estimate');
     const completedAt = isoOrNull(entry.completedAt);
     const comeback = comebackFrom(entry, status);
+    const photos = photosFrom(entry.photos);
     items.push({
       id,
       number: wholeNumber(entry.number, 0, 0, 999_999),
@@ -297,6 +320,7 @@ function jobsFrom(
       createdAt: isoOr(entry.createdAt),
       ...(completedAt ? { completedAt } : {}),
       ...(comeback ? { comeback } : {}),
+      ...(photos.length ? { photos } : {}),
       items: linesFrom(entry.items, itemIds),
       ...(entry.taxExempt === true ? { taxExempt: true } : {}),
       // Jobs restored from a backup keep the rate they were written with.

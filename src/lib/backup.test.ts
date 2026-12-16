@@ -162,6 +162,34 @@ describe('readBackup', () => {
     expect(readBackup(backup(broken), FALLBACK).state.jobs[0].comeback).toBeUndefined();
   });
 
+  it('keeps valid work order photos, up to the limit, and drops broken ones', () => {
+    const raw = fixture();
+    const valid = Array.from({ length: 8 }, (_, index) => ({
+      id: `p${index}`,
+      dataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      addedAt: '2026-01-10T09:00:00.000Z',
+    }));
+    Object.assign(raw.jobs[0] as object, {
+      photos: [
+        { id: 'bad-data', dataUrl: 'not-a-photo', addedAt: '2026-01-10T09:00:00.000Z' },
+        { id: 'bad-time', dataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==', addedAt: 'never' },
+        ...valid,
+      ],
+    });
+
+    const photos = readBackup(backup(raw), FALLBACK).state.jobs[0].photos;
+
+    expect(photos).toHaveLength(6);
+    expect(photos?.map((photo) => photo.id)).toEqual(['p0', 'p1', 'p2', 'p3', 'p4', 'p5']);
+    expect(photos?.[0]).toEqual({
+      id: 'p0',
+      dataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      addedAt: '2026-01-10T09:00:00.000Z',
+    });
+
+    expect(readBackup(backup(fixture()), FALLBACK).state.jobs[0].photos).toBeUndefined();
+  });
+
   it('rejects JSON from another app', () => {
     expect(() =>
       readBackup(JSON.stringify({ app: 'other-shop', state: fixture() }), FALLBACK),
