@@ -128,7 +128,7 @@ label[hidden],.recipe[hidden]{display:none}
 
   <section id="colsCard" hidden>
     <h2><b>2</b> · Columns</h2>
-    <p class="hint">Untick a column to delete it from the result. Use the arrows, or Alt+↑/↓ on a title, to move it. Type over a title to rename it. Ctrl+Z undoes your last change.</p>
+    <p class="hint">Untick a column to delete it from the result. Use the arrows, or Alt+↑/↓ on a title, to move it. Type over a title to rename it. Ctrl+Z undoes your last change. Ctrl+Y or Ctrl+Shift+Z redoes it.</p>
     <p class="note recipe" id="recipeNote" role="status" aria-live="polite" hidden></p>
     <ol class="cols" id="colList"></ol>
     <div class="grid" style="margin-top:10px">
@@ -192,6 +192,7 @@ label[hidden],.recipe[hidden]{display:none}
     </details>
     <div class="row" style="margin-top:10px">
       <button class="ghost" id="undoBtn" type="button" disabled>Undo last change</button>
+      <button class="ghost" id="redoBtn" type="button" disabled>Redo last change</button>
       <button class="ghost" id="resetBtn" type="button">Reset columns</button>
       <button class="ghost" id="forgetAllBtn" type="button" hidden>Forget all saved settings</button>
       <span class="status" id="colStatus"></span>
@@ -999,7 +1000,7 @@ const PREVIEW_MAX=200;
 let previewMax=PREVIEW_MAX;
 
 /* ---------- undo: one snapshot of the settings before each change ---------- */
-let undoStack=[];
+let undoStack=[], redoStack=[];
 /* a short plain list of what the cleaner changed, newest first, so the user can review it */
 let changeLog=[];
 function logChange(text){
@@ -1044,6 +1045,7 @@ function pushUndo(){
   const s=snapshot();
   undoStack.push(()=>restoreSnapshot(s));
   if(undoStack.length>60) undoStack.shift();
+  redoStack=[];
   syncUndo();
   /* any change through here needs a save before the page closes */
   state.unsaved=true;
@@ -1051,6 +1053,9 @@ function pushUndo(){
 function undo(){
   const f=undoStack.pop();
   if(!f) return;
+  const cur=snapshot();
+  redoStack.push(()=>restoreSnapshot(cur));
+  if(redoStack.length>60) redoStack.shift();
   f();
   syncUndo();
   /* the columns may be back as they were, so a join message is out of date */
@@ -1058,7 +1063,23 @@ function undo(){
   logChange('Undid the last change');
   $('#colStatus').textContent='Last change undone. '+$('#colStatus').textContent;
 }
-function syncUndo(){ const b=$('#undoBtn'); if(b) b.disabled=!undoStack.length; }
+function redo(){
+  const f=redoStack.pop();
+  if(!f) return;
+  const cur=snapshot();
+  undoStack.push(()=>restoreSnapshot(cur));
+  if(undoStack.length>60) undoStack.shift();
+  f();
+  syncUndo();
+  $('#mergeStatus').textContent='';
+  logChange('Redid the last change');
+  $('#colStatus').textContent='Last change redone. '+$('#colStatus').textContent;
+}
+function syncUndo(){
+  const u=$('#undoBtn'), r=$('#redoBtn');
+  if(u) u.disabled=!undoStack.length;
+  if(r) r.disabled=!redoStack.length;
+}
 
 /* the column type: the user's choice for that column, else what the data looks like */
 function kindAt(orig){
@@ -1167,7 +1188,7 @@ function loadTable(headers,rows,label){
   state.noRemember=false;
   state.picked=new Set();
   balPick={col:-1,amt:-1};
-  undoStack=[]; syncUndo();
+  undoStack=[]; redoStack=[]; syncUndo();
   state.unsaved=false;
   $('#cleanStatus').textContent='';
   /* an old join message belongs to the last file, so start clean */
@@ -2684,6 +2705,7 @@ $('#colList').addEventListener('keydown',e=>{
   moveCol(+inp.dataset.i,e.key==='ArrowUp'?-1:1);
 });
 $('#undoBtn').onclick=undo;
+$('#redoBtn').onclick=redo;
 $('#resetBtn').onclick=()=>{
   pushUndo();
   state.cols=state.headers.map((t,i)=>({orig:i,title:t,on:true,kind:null}));
@@ -2707,6 +2729,7 @@ $('#forgetAllBtn').onclick=()=>{
     try{ localStorage.setItem(RECIPE_KEY,JSON.stringify(before)); }catch(e){}
     restoreSnapshot(s);
   });
+  redoStack=[];
   syncUndo();
   forgetAllRecipes();
   state.unsaved=true;
@@ -2944,7 +2967,7 @@ async function readAnyFile(f){
 function batchBackup(){
   return {s:snapshot(),book:state.book,fromBook:state.fromBook,bookName:state.bookName,sheetName:state.sheetName,
     raw:state.raw,rawLabel:state.rawLabel,headerRow:state.headerRow,bookExt:state.bookExt,
-    stack:undoStack.slice(),log:changeLog.slice(),
+    stack:undoStack.slice(),redoStack:redoStack.slice(),log:changeLog.slice(),
     sheetHidden:$('#sheetWrap').hidden,addSheetHidden:$('#addSheetWrap').hidden};
 }
 function batchRestore(back){
@@ -2952,7 +2975,7 @@ function batchRestore(back){
   state.book=back.book; state.fromBook=back.fromBook; state.bookName=back.bookName;
   state.sheetName=back.sheetName; state.raw=back.raw; state.rawLabel=back.rawLabel;
   state.headerRow=back.headerRow; state.bookExt=back.bookExt;
-  undoStack=back.stack; changeLog=back.log; renderLog(); syncUndo();
+  undoStack=back.stack; redoStack=back.redoStack||[]; changeLog=back.log; renderLog(); syncUndo();
   $('#sheetWrap').hidden=back.sheetHidden;
   $('#addSheetWrap').hidden=back.addSheetHidden;
   if(back.book) fillSheets(back.book);
@@ -3491,14 +3514,14 @@ $('#impFile').onchange=async e=>{
   }
 };
 
-/* ---------- Ctrl+Z anywhere outside a text box ---------- */
+/* ---------- Ctrl+Z, Ctrl+Y and Ctrl+Shift+Z anywhere outside a text box ---------- */
 document.addEventListener('keydown',e=>{
-  if(!((e.ctrlKey||e.metaKey)&&!e.shiftKey&&e.key.toLowerCase()==='z')) return;
+  if(!(e.ctrlKey||e.metaKey)||e.altKey) return;
   const t=e.target;
   if(t&&(t.tagName==='INPUT'||t.tagName==='TEXTAREA'||t.isContentEditable)) return;
-  if(!undoStack.length) return;
-  e.preventDefault();
-  undo();
+  const k=e.key.toLowerCase();
+  if(k==='z'&&!e.shiftKey&&undoStack.length){ e.preventDefault(); undo(); }
+  else if(((k==='z'&&e.shiftKey)||(k==='y'&&!e.shiftKey))&&redoStack.length){ e.preventDefault(); redo(); }
 });
 
 /* the browser asks before the page closes when changes are not in a saved file */

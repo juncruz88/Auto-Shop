@@ -1351,6 +1351,34 @@ function unzipStored(buf){
   await load('plain.csv',new Uint8Array(Buffer.from('Item,Qty,Price\r\nPen,2,10\r\nBook,1,50\r\n','utf8')));
   check('a new table starts with no close warning',wouldWarn()===false);
 
+  /* ================= undo and redo ================= */
+  const setCol0=on=>ev(win,`(()=>{const b=document.querySelector('#colList input[type=checkbox]');b.checked=${on};b.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  const key=(k,opt)=>doc.body.dispatchEvent(new win.KeyboardEvent('keydown',Object.assign({key:k,bubbles:true},opt)));
+  check('redo starts disabled',doc.querySelector('#redoBtn').disabled===true);
+  setCol0(false);
+  check('a change enables undo but not redo',doc.querySelector('#undoBtn').disabled===false&&doc.querySelector('#redoBtn').disabled===true);
+  click(doc.querySelector('#undoBtn'));
+  check('undo shows the column again',ev(win,'state.cols[0].on')===true&&doc.querySelector('#redoBtn').disabled===false);
+  check('undo clears the close warning and redo turns it back on',wouldWarn()===false&&ev(win,'redoStack.length')===1);
+  click(doc.querySelector('#redoBtn'));
+  check('redo hides the column again',ev(win,'state.cols[0].on')===false&&doc.querySelector('#redoBtn').disabled===true);
+  check('redo turns the close warning back on',wouldWarn()===true);
+  key('z',{ctrlKey:true});
+  check('Ctrl+Z undoes after redo',ev(win,'state.cols[0].on')===true);
+  key('y',{ctrlKey:true});
+  check('Ctrl+Y redoes',ev(win,'state.cols[0].on')===false);
+  key('z',{ctrlKey:true});
+  key('z',{ctrlKey:true,shiftKey:true});
+  check('Ctrl+Shift+Z redoes too',ev(win,'state.cols[0].on')===false);
+  click(doc.querySelector('#undoBtn'));
+  check('the redo step comes back after undo',doc.querySelector('#redoBtn').disabled===false);
+  ev(win,`(()=>{const d=document.querySelector('#sortDir');d.value=d.value==='asc'?'desc':'asc';d.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+  check('a new change clears the redo step',doc.querySelector('#redoBtn').disabled===true);
+  click(doc.querySelector('#undoBtn'));
+  check('undo gives the redo step back',doc.querySelector('#redoBtn').disabled===false);
+  await load('plain.csv',new Uint8Array(Buffer.from('Item,Qty,Price\r\nPen,2,10\r\nBook,1,50\r\n','utf8')));
+  check('a new table clears undo and redo',doc.querySelector('#undoBtn').disabled===true&&doc.querySelector('#redoBtn').disabled===true);
+
   console.log(fails?('FAILURES: '+fails+'  passed: '+passes):('ALL CHECKS PASSED ('+passes+')'));
   process.exit(fails?1:0);
 })().catch(e=>{console.error('CRASH',e);process.exit(2);});
