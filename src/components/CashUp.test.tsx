@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CashUp from './CashUp';
 import { today } from '../lib/format';
+import { longDate } from '../lib/invoice';
 import type { DayClose, MoneyLogEntry } from '../types';
 
 const mocks = vi.hoisted(() => ({
@@ -188,6 +189,7 @@ describe('CashUp', () => {
 
     await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
     const shared = share.mock.calls[0][0] as { title: string; text: string };
+    expect(shared.title).toBe(`Day close — ${longDate(today())} — Ridgeline Auto Service`);
     expect(shared.text).toContain('Total collected: ₱3620.00');
     expect(shared.text).toContain('Cash: ₱3120.00');
     expect(shared.text).toContain('GCash: ₱500.00');

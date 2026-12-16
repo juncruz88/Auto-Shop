@@ -11,6 +11,7 @@ import {
   varianceTone,
 } from '../lib/cashUp';
 import { shareText } from '../lib/share';
+import { longDate } from '../lib/invoice';
 import {
   OFF_DEVICE_DUE_DAYS,
   offDeviceHealth,
@@ -132,12 +133,12 @@ export default function CashUp() {
   }
 
   async function shareCloseOut(close: DayClose) {
-    const note = await shareText(
-      `Day close — ${prettyDate(close.date)} — ${state.settings.shopName}`,
+    const result = await shareText(
+      `Day close — ${longDate(close.date)} — ${state.settings.shopName}`,
       closeOutText(close, state.settings.shopName, money),
       'This phone cannot share. Copy the figures by hand.',
     );
-    setNotice(note);
+    setNotice(result);
   }
 
   return (

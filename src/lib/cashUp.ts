@@ -71,20 +71,21 @@ export function closeOutText(
   shopName: string,
   money: (value: number) => string,
 ): string {
-  const out: string[] = [];
-  out.push(shopName);
-  out.push(`Day close — ${longDate(close.date)}`);
-  out.push('');
-  out.push(`Total collected: ${money(close.expectedTotal)}`);
-  out.push(`Cash: ${money(close.expectedCash)}`);
-  out.push(`GCash: ${money(close.expectedGcash)}`);
-  out.push(`Maya: ${money(close.expectedMaya)}`);
-  out.push(`Bank transfer: ${money(close.expectedBank)}`);
-  out.push('');
-  out.push(`Counted cash: ${money(close.countedCash)}`);
-  out.push(`Difference: ${varianceLabel(close.variance, money)}`);
-  if (close.note) out.push(`Note: ${close.note}`);
-  return out.join('\n');
+  const lines = [
+    shopName,
+    `Day close — ${longDate(close.date)}`,
+    '',
+    `Total collected: ${money(close.expectedTotal)}`,
+    `Cash: ${money(close.expectedCash)}`,
+    `GCash: ${money(close.expectedGcash)}`,
+    `Maya: ${money(close.expectedMaya)}`,
+    `Bank transfer: ${money(close.expectedBank)}`,
+    '',
+    `Counted cash: ${money(close.countedCash)}`,
+    `Difference: ${varianceLabel(close.variance, money)}`,
+  ];
+  if (close.note) lines.push(`Note: ${close.note}`);
+  return lines.join('\n');
 }
 
 /**
