@@ -119,6 +119,21 @@ example **9 days**. Tap a row to open the work order, then tap **Message custome
 
 The card shows five quotes at most. When more are waiting, tap **See all estimates** to list them.
 
+## Comebacks
+
+When a customer comes back about work that is already finished, open the work order and tap
+**Log comeback**. Type what came back, then tap **Save comeback**. The work order keeps the note
+and the day it was logged. Tap **Edit comeback** to change the note, or **Remove comeback** to
+erase it.
+
+**Work orders** shows a **Comebacks** card whenever a comeback is logged. The newest comes first.
+Each row shows the work order, the customer, the vehicle, the note and the days since the work
+order was completed, for example **Returned 13 days after completion**. Tap the row to open the
+work order.
+
+Only a completed work order can carry a comeback. Moving it to another status removes the
+comeback.
+
 ## Cost and profit
 
 Each catalog item carries an optional **Cost**: what the shop paid for one unit. A work order line

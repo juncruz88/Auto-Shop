@@ -173,6 +173,68 @@ describe('estimates to follow up', () => {
   });
 });
 
+describe('comebacks', () => {
+  afterEach(() => {
+    cleanup();
+    mocks.state.jobs = [savedJob];
+  });
+
+  it('lists each comeback with its note and days since completion, newest first', () => {
+    mocks.state.jobs = [
+      {
+        ...savedJob,
+        id: 'job-old',
+        number: 1040,
+        completedAt: '2026-01-05T10:00:00.000Z',
+        comeback: { note: 'Brake noise came back', loggedAt: '2026-01-18T09:00:00.000Z' },
+      },
+      {
+        ...savedJob,
+        id: 'job-new',
+        number: 1042,
+        completedAt: '2026-02-01T10:00:00.000Z',
+        comeback: { note: 'Oil leak returned', loggedAt: '2026-02-03T09:00:00.000Z' },
+      },
+      savedJob,
+    ] as unknown as typeof mocks.state.jobs;
+
+    render(<Jobs />);
+
+    expect(screen.getByRole('heading', { name: 'Comebacks' })).toBeTruthy();
+    expect(screen.getByText('2 comebacks logged')).toBeTruthy();
+    const rows = screen.getAllByRole('button', { name: /Open comeback #/ });
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
+      'Open comeback #1042 for Ana Cruz',
+      'Open comeback #1040 for Ana Cruz',
+    ]);
+    expect(screen.getByText('Oil leak returned')).toBeTruthy();
+    expect(screen.getByText('Brake noise came back')).toBeTruthy();
+    expect(screen.getByText('Returned 13 days after completion')).toBeTruthy();
+    expect(screen.getByText('Returned 2 days after completion')).toBeTruthy();
+  });
+
+  it('opens the work order from its row', () => {
+    mocks.state.jobs = [
+      {
+        ...savedJob,
+        completedAt: '2026-01-05T10:00:00.000Z',
+        comeback: { note: 'Brake noise came back', loggedAt: '2026-01-18T09:00:00.000Z' },
+      },
+    ] as unknown as typeof mocks.state.jobs;
+
+    render(<Jobs />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open comeback #1043 for Ana Cruz' }));
+
+    expect(screen.getByText('Work order #1043')).toBeTruthy();
+  });
+
+  it('shows no card when nothing came back', () => {
+    render(<Jobs />);
+
+    expect(screen.queryByRole('heading', { name: 'Comebacks' })).toBeNull();
+  });
+});
+
 describe('deleting a work order', () => {
   let confirm: ReturnType<typeof vi.spyOn>;
   let alert: ReturnType<typeof vi.spyOn>;

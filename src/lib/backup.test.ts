@@ -135,6 +135,33 @@ describe('readBackup', () => {
     expect(restored.discountRate).toBeUndefined();
   });
 
+  it('keeps a comeback on a completed work order and drops a broken one', () => {
+    const raw = fixture();
+    raw.jobs[0].status = 'completed';
+    Object.assign(raw.jobs[0] as object, {
+      completedAt: '2026-01-05T10:00:00.000Z',
+      comeback: { note: ' Brake noise came back ', loggedAt: '2026-01-18T09:00:00.000Z' },
+    });
+
+    expect(readBackup(backup(raw), FALLBACK).state.jobs[0].comeback).toEqual({
+      note: 'Brake noise came back',
+      loggedAt: '2026-01-18T09:00:00.000Z',
+    });
+
+    const open = fixture();
+    Object.assign(open.jobs[0] as object, {
+      comeback: { note: 'Brake noise came back', loggedAt: '2026-01-18T09:00:00.000Z' },
+    });
+    expect(readBackup(backup(open), FALLBACK).state.jobs[0].comeback).toBeUndefined();
+
+    const broken = fixture();
+    broken.jobs[0].status = 'completed';
+    Object.assign(broken.jobs[0] as object, {
+      comeback: { note: '   ', loggedAt: 'not-a-time' },
+    });
+    expect(readBackup(backup(broken), FALLBACK).state.jobs[0].comeback).toBeUndefined();
+  });
+
   it('rejects JSON from another app', () => {
     expect(() =>
       readBackup(JSON.stringify({ app: 'other-shop', state: fixture() }), FALLBACK),

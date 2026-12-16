@@ -614,3 +614,77 @@ describe('JobModal discount', () => {
     expect(saved.job.discountRate).toBeUndefined();
   });
 });
+
+describe('JobModal comeback', () => {
+  const completed = {
+    ...mocks.job,
+    status: 'completed',
+    completedAt: '2026-01-05T10:00:00.000Z',
+  };
+
+  beforeEach(() => {
+    mocks.state.jobs = [completed];
+  });
+
+  afterEach(() => {
+    cleanup();
+    mocks.state.jobs = [mocks.job];
+  });
+
+  it('shows a logged comeback and removes it', () => {
+    const marked = {
+      ...completed,
+      comeback: { note: 'Brake noise came back', loggedAt: '2026-01-18T09:00:00.000Z' },
+    };
+    mocks.state.jobs = [marked];
+
+    render(<JobModal job={marked as unknown as Job} onClose={mocks.onClose} />);
+
+    expect(
+      screen.getByText('Comeback: Brake noise came back · Returned 13 days after completion'),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove comeback' }));
+
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'job/comeback',
+      id: 'job-1',
+      note: null,
+    });
+  });
+
+  it('logs a comeback from the work order', () => {
+    render(<JobModal job={completed as unknown as Job} onClose={mocks.onClose} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Log comeback' }));
+    const dialog = screen.getByRole('dialog', { name: 'Log comeback' });
+    fireEvent.change(within(dialog).getByLabelText(/what came back/i), {
+      target: { value: '  Brake noise came back  ' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save comeback' }));
+
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'job/comeback',
+      id: 'job-1',
+      note: 'Brake noise came back',
+    });
+  });
+
+  it('keeps the save button off until a note is typed', () => {
+    render(<JobModal job={completed as unknown as Job} onClose={mocks.onClose} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Log comeback' }));
+    const dialog = screen.getByRole('dialog', { name: 'Log comeback' });
+
+    expect(
+      (within(dialog).getByRole('button', { name: 'Save comeback' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+  });
+
+  it('shows no comeback row on a work order that is not finished', () => {
+    mocks.state.jobs = [mocks.job];
+    render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);
+
+    expect(screen.queryByRole('button', { name: /comeback/i })).toBeNull();
+  });
+});

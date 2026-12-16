@@ -66,6 +66,14 @@ export interface LineItem {
   cost?: number;
 }
 
+/** A customer's return visit about a work order that was already finished. */
+export interface Comeback {
+  /** What the customer came back about, in the shop's words. */
+  note: string;
+  /** When the shop logged it, as an ISO timestamp. */
+  loggedAt: string;
+}
+
 export interface Job {
   id: ID;
   number: number;
@@ -79,6 +87,8 @@ export interface Job {
   createdAt: string;
   /** When the work order was marked completed, as an ISO timestamp. */
   completedAt?: string;
+  /** Set while a finished work order is marked as a comeback. */
+  comeback?: Comeback;
   items: LineItem[];
   /** No tax is added to this work order, e.g. a resale or government job. */
   taxExempt?: boolean;

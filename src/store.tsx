@@ -60,6 +60,7 @@ export type Action =
   | { type: 'job/save'; job: Job }
   | { type: 'job/delete'; id: ID }
   | { type: 'job/setStatus'; id: ID; status: JobStatus }
+  | { type: 'job/comeback'; id: ID; note: string | null }
   | { type: 'payment/add'; payment: Payment }
   | { type: 'payment/delete'; id: ID }
   | { type: 'credit/move'; move: CreditMove }
@@ -100,14 +101,19 @@ function partsByItem(job?: Job): Map<ID, number> {
  */
 function withCompletion(job: Job, previous?: Job): Job {
   if (job.status !== 'completed') {
-    if (job.completedAt === undefined) return job;
+    if (job.completedAt === undefined && job.comeback === undefined) return job;
     const rest = { ...job };
     delete rest.completedAt;
+    delete rest.comeback;
     return rest;
   }
+  // A comeback is changed only by its own action, so saving the form cannot
+  // erase or rewrite it.
+  const comeback = previous?.comeback;
   return {
     ...job,
     completedAt: job.completedAt ?? previous?.completedAt ?? new Date().toISOString(),
+    ...(comeback ? { comeback } : {}),
   };
 }
 
@@ -303,6 +309,27 @@ export function reducer(state: AppState, action: Action): AppState {
           j.id === action.id ? withCompletion({ ...j, status: action.status }, j) : j,
         ),
       };
+
+    case 'job/comeback': {
+      const job = state.jobs.find((entry) => entry.id === action.id);
+      if (!job) return state;
+      const note = action.note?.trim().slice(0, 200) ?? '';
+      if (!note) {
+        if (job.comeback === undefined) return state;
+        const cleared = { ...job };
+        delete cleared.comeback;
+        return {
+          ...state,
+          jobs: state.jobs.map((entry) => (entry.id === job.id ? cleared : entry)),
+        };
+      }
+      if (job.status !== 'completed') return state;
+      const comeback = { note, loggedAt: job.comeback?.loggedAt ?? new Date().toISOString() };
+      return {
+        ...state,
+        jobs: state.jobs.map((entry) => (entry.id === job.id ? { ...entry, comeback } : entry)),
+      };
+    }
 
     case 'payment/add': {
       if (!state.jobs.some((job) => job.id === action.payment.jobId)) return state;

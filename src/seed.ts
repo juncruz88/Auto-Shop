@@ -201,6 +201,7 @@ export function seedState(): AppState {
       notes: 'Misfire resolved after plug replacement.',
       createdAt: daysAgo(4),
       completedAt: daysAgo(4),
+      comeback: { note: 'Misfire came back under load', loggedAt: daysAgo(1) },
       items: [
         line('li-10', 'labor', 'Diagnostic scan', 1, 119.0, 'svc-diag'),
         line('li-11', 'part', 'Iridium spark plug', 4, 12.5, 'part-plug'),

@@ -3,6 +3,7 @@ import type {
   ApptStatus,
   AppState,
   CatalogItem,
+  Comeback,
   CreditMove,
   Customer,
   DayClose,
@@ -245,6 +246,14 @@ function discountFrom(
   return { discountKind: kind, discountRate: rate };
 }
 
+/** A comeback needs a note and a readable time, and only finished work holds one. */
+function comebackFrom(entry: Record<string, unknown>, status: JobStatus): Comeback | undefined {
+  if (status !== 'completed' || !isObject(entry.comeback)) return undefined;
+  const note = cleanText(entry.comeback.note, 200);
+  const loggedAt = isoOrNull(entry.comeback.loggedAt);
+  return note && loggedAt ? { note, loggedAt } : undefined;
+}
+
 function jobsFrom(
   input: unknown[],
   customerIds: Set<string>,
@@ -272,19 +281,22 @@ function jobsFrom(
       continue;
     }
     seen.add(id);
+    const status = oneOf(entry.status, JOB_STATUSES, 'estimate');
     const completedAt = isoOrNull(entry.completedAt);
+    const comeback = comebackFrom(entry, status);
     items.push({
       id,
       number: wholeNumber(entry.number, 0, 0, 999_999),
       customerId,
       vehicleId: vehicle.id,
-      status: oneOf(entry.status, JOB_STATUSES, 'estimate'),
+      status,
       technician: cleanText(entry.technician, 80),
       promisedAt: dateOr(entry.promisedAt, addDays(1)),
       mileageIn: wholeNumber(entry.mileageIn, vehicle.mileage, 0, 2_000_000),
       notes: cleanText(entry.notes, 2000),
       createdAt: isoOr(entry.createdAt),
       ...(completedAt ? { completedAt } : {}),
+      ...(comeback ? { comeback } : {}),
       items: linesFrom(entry.items, itemIds),
       ...(entry.taxExempt === true ? { taxExempt: true } : {}),
       // Jobs restored from a backup keep the rate they were written with.

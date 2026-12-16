@@ -14,6 +14,7 @@ import {
 } from '../lib/format';
 import { jobProfit } from '../lib/profit';
 import { customerText, invoiceData } from '../lib/invoice';
+import { comebackLagText } from '../lib/comeback';
 import { shareText } from '../lib/share';
 import { odometerOf, serviceDueText } from '../lib/serviceDue';
 import {
@@ -30,6 +31,7 @@ import ScanModal from './ScanModal';
 import PaymentModal from './PaymentModal';
 import InvoiceModal from './InvoiceModal';
 import JobCardModal from './JobCardModal';
+import ComebackModal from './ComebackModal';
 
 /** A tax rate as a percentage typed into the field: 0.0825 → "8.25". */
 function rateText(rate: number): string {
@@ -102,6 +104,7 @@ export default function JobModal({
   const [paying, setPaying] = useState(false);
   const [invoicing, setInvoicing] = useState(false);
   const [carding, setCarding] = useState(false);
+  const [loggingComeback, setLoggingComeback] = useState(false);
   const [shareNotice, setShareNotice] = useState('');
   const [custom, setCustom] = useState({
     kind: 'labor' as 'labor' | 'part',
@@ -155,6 +158,7 @@ export default function JobModal({
   const savedJob = job ? state.jobs.find((entry) => entry.id === job.id) ?? null : null;
   const jobPayments = savedJob ? paymentsForJob(state.payments, savedJob.id) : [];
   const jobMoves = savedJob ? creditMovesForJob(state.creditMoves, savedJob.id) : [];
+  const comebackLag = savedJob ? comebackLagText(savedJob) : '';
   const jobNumber = (id?: string) =>
     state.jobs.find((entry) => entry.id === id)?.number ?? '?';
   const paymentTotals = savedJob
@@ -420,6 +424,39 @@ export default function JobModal({
                 <Button variant="secondary" size="sm" onClick={() => onRepeat(savedJob)}>
                   Repeat work order
                 </Button>
+              </div>
+            </div>
+          ) : null}
+          {savedJob.status === 'completed' ? (
+            <div className="invoice-open-row">
+              <span className="muted">
+                {savedJob.comeback
+                  ? `Comeback: ${savedJob.comeback.note}${comebackLag ? ` · ${comebackLag}` : ''}`
+                  : 'Customer came back about this finished work? Log the comeback.'}
+              </span>
+              <div className="invoice-open-actions">
+                {savedJob.comeback ? (
+                  <>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setLoggingComeback(true)}
+                    >
+                      Edit comeback
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => dispatch({ type: 'job/comeback', id: savedJob.id, note: null })}
+                    >
+                      Remove comeback
+                    </Button>
+                  </>
+                ) : (
+                  <Button variant="secondary" size="sm" onClick={() => setLoggingComeback(true)}>
+                    Log comeback
+                  </Button>
+                )}
               </div>
             </div>
           ) : null}
@@ -869,6 +906,9 @@ export default function JobModal({
       ) : null}
       {carding && savedJob ? (
         <JobCardModal job={savedJob} onClose={() => setCarding(false)} />
+      ) : null}
+      {loggingComeback && savedJob ? (
+        <ComebackModal job={savedJob} onClose={() => setLoggingComeback(false)} />
       ) : null}
     </Modal>
   );

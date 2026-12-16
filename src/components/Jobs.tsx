@@ -18,6 +18,7 @@ import {
 } from '../lib/payments';
 import { jobClosedDay, jobIncomingCredit } from '../lib/cashUp';
 import { estimatesToFollowUp, waitingText } from '../lib/estimate';
+import { comebackJobs, comebackLagText } from '../lib/comeback';
 import { Badge, Button, Empty, PageHeader } from './ui';
 import JobModal from './JobModal';
 import PaymentModal from './PaymentModal';
@@ -119,6 +120,7 @@ export default function Jobs() {
   // A quote the customer has not answered goes to the top of the page, so no
   // estimate is forgotten.
   const followUps = estimatesToFollowUp(state.jobs);
+  const comebacks = comebackJobs(state.jobs);
 
   const openJobs = state.jobs.filter((job) => job.status !== 'completed');
   const outstanding = state.jobs
@@ -146,6 +148,47 @@ export default function Jobs() {
           </>
         }
       />
+
+      {comebacks.length > 0 ? (
+        <section className="card">
+          <div className="card-head head-stack">
+            <h2>Comebacks</h2>
+            <span className="muted">{plural(comebacks.length, 'comeback')} logged</span>
+          </div>
+          <ul className="rows wrap-lines stack-rows">
+            {comebacks.map((job) => {
+              const customer = state.customers.find((c) => c.id === job.customerId);
+              const vehicle = state.vehicles.find((v) => v.id === job.vehicleId);
+              const lag = comebackLagText(job);
+              return (
+                <li key={job.id}>
+                  <button
+                    className="row row-button"
+                    onClick={() => setEditing(job)}
+                    aria-label={`Open comeback #${job.number} for ${customer?.name ?? 'customer'}`}
+                  >
+                    <span className="row-main">
+                      <span className="row-title">
+                        <span className="job-num">#{job.number}</span>{' '}
+                        {customer?.name ?? 'Customer'}
+                      </span>
+                      <span className="row-sub">
+                        {vehicleName(vehicle)}
+                        {vehicle?.plate ? ` · ${vehicle.plate}` : ''}
+                      </span>
+                      <span className="row-sub">{job.comeback?.note}</span>
+                      {lag ? <span className="row-sub">{lag}</span> : null}
+                    </span>
+                    <span className="row-side">
+                      <Badge tone="amber">Comeback</Badge>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
 
       {followUps.length > 0 ? (
         <section className="card">

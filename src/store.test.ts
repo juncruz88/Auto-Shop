@@ -597,3 +597,87 @@ describe('closed days', () => {
     ).toBe(relocked);
   });
 });
+
+describe('job/comeback', () => {
+  const done = (extra: Partial<Job> = {}): Job => ({
+    ...job('a', 1044, 100),
+    status: 'completed',
+    completedAt: '2026-01-05T10:00:00.000Z',
+    ...extra,
+  });
+
+  it('logs a comeback on a finished work order', () => {
+    const state = { ...shopState([], []), jobs: [done()] };
+
+    const next = reducer(state, {
+      type: 'job/comeback',
+      id: 'a',
+      note: '  Brake noise came back  ',
+    });
+
+    expect(next.jobs[0].comeback).toMatchObject({ note: 'Brake noise came back' });
+    expect(Number.isNaN(Date.parse(next.jobs[0].comeback!.loggedAt))).toBe(false);
+  });
+
+  it('refuses a comeback on a work order that is not finished', () => {
+    const state = shopState([], []);
+
+    expect(reducer(state, { type: 'job/comeback', id: 'a', note: 'Brake noise' })).toBe(state);
+  });
+
+  it('keeps the first logged time when the note is edited', () => {
+    const logged = done({
+      comeback: { note: 'Brake noise', loggedAt: '2026-01-10T09:00:00.000Z' },
+    });
+    const state = { ...shopState([], []), jobs: [logged] };
+
+    const next = reducer(state, { type: 'job/comeback', id: 'a', note: 'Brake noise again' });
+
+    expect(next.jobs[0].comeback).toEqual({
+      note: 'Brake noise again',
+      loggedAt: '2026-01-10T09:00:00.000Z',
+    });
+  });
+
+  it('clears a comeback and ignores an empty note', () => {
+    const logged = done({
+      comeback: { note: 'Brake noise', loggedAt: '2026-01-10T09:00:00.000Z' },
+    });
+    const state = { ...shopState([], []), jobs: [logged] };
+    const cleared = reducer(state, { type: 'job/comeback', id: 'a', note: null });
+
+    expect(cleared.jobs[0].comeback).toBeUndefined();
+    expect(reducer(cleared, { type: 'job/comeback', id: 'a', note: '   ' })).toBe(cleared);
+  });
+
+  it('keeps a comeback through a form save and drops it when work is not finished', () => {
+    const logged = done({
+      comeback: { note: 'Brake noise', loggedAt: '2026-01-10T09:00:00.000Z' },
+    });
+    const state = { ...shopState([], []), jobs: [logged] };
+
+    const saved = reducer(state, {
+      type: 'job/save',
+      job: { ...job('a', 1044, 100), status: 'completed' },
+    });
+    expect(saved.jobs[0].comeback).toEqual(logged.comeback);
+
+    const reopened = reducer(state, {
+      type: 'job/save',
+      job: { ...job('a', 1044, 100), status: 'in-progress' },
+    });
+    expect(reopened.jobs[0].comeback).toBeUndefined();
+    expect(reopened.jobs[0].completedAt).toBeUndefined();
+  });
+
+  it('drops a comeback when the status moves back from completed', () => {
+    const logged = done({
+      comeback: { note: 'Brake noise', loggedAt: '2026-01-10T09:00:00.000Z' },
+    });
+    const state = { ...shopState([], []), jobs: [logged] };
+
+    const next = reducer(state, { type: 'job/setStatus', id: 'a', status: 'ready' });
+
+    expect(next.jobs[0].comeback).toBeUndefined();
+  });
+});
