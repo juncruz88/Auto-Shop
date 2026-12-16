@@ -1,11 +1,12 @@
-import { Barcode, Boxes, Minus, Package, Plus, TriangleAlert, Upload } from 'lucide-react'
+import { Barcode, Boxes, Minus, Package, Plus, Share2, TriangleAlert, Upload } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import { Button } from '../components/Button'
 import { IconButton } from '../components/IconButton'
 import { SearchField } from '../components/SearchField'
 import { SegmentedControl } from '../components/SegmentedControl'
-import { MAX_ITEMS, figureFit, round2, stockLevel } from '../lib/format'
+import { copyText } from '../lib/clipboard'
+import { MAX_ITEMS, dateLabel, figureFit, round2, stockLevel } from '../lib/format'
 import { useStore } from '../lib/store'
 import type { Notify } from '../lib/toast'
 import type { Item } from '../lib/types'
@@ -54,6 +55,28 @@ export function InventoryView({ onEdit, onNew, notify }: Props) {
 
   const shown = filtered.slice(0, limit)
 
+  /** Copies the low and out-of-stock items as plain text for a supplier or a helper. */
+  const shareRestock = async () => {
+    const need = state.items
+      .filter((item) => stockLevel(item.stock, item.lowAt) !== 'ok')
+      .sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name))
+    if (!need.length) return
+    const out = need.filter((item) => item.stock <= 0)
+    const low = need.filter((item) => item.stock > 0)
+    const text = [
+      `Restock list — ${state.settings.storeName}`,
+      dateLabel(Date.now()),
+      '',
+      ...(out.length ? ['Out of stock:', ...out.map((item) => `- ${item.name}`), ''] : []),
+      ...(low.length ? ['Low stock:', ...low.map((item) => `- ${item.name}: ${item.stock} left (alert at ${item.lowAt})`)] : []),
+    ]
+      .join('\n')
+      .trim()
+    const ok = await copyText(text)
+    if (ok) notify('Restock list copied')
+    else notify('Could not copy the restock list', undefined, 'error')
+  }
+
   return (
     <div className="rise">
       <PageHeading
@@ -98,17 +121,23 @@ export function InventoryView({ onEdit, onNew, notify }: Props) {
             label="Search inventory"
             className="w-full sm:max-w-[340px]"
           />
-          <SegmentedControl
-            label="Filter items"
-            value={filter}
-            onChange={setFilter}
-            options={[
-              { id: 'all', label: 'All', count: state.items.length },
-              { id: 'low', label: 'Low' },
-              { id: 'out', label: 'Out' },
-            ]}
-            className="self-start sm:self-auto"
-          />
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            <SegmentedControl
+              label="Filter items"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { id: 'all', label: 'All', count: state.items.length },
+                { id: 'low', label: 'Low' },
+                { id: 'out', label: 'Out' },
+              ]}
+            />
+            {lowCount > 0 && (
+              <Button size="sm" variant="secondary" onClick={shareRestock}>
+                <Share2 size={14} /> Share restock list
+              </Button>
+            )}
+          </div>
         </div>
 
         {shown.length === 0 ? (
