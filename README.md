@@ -75,6 +75,13 @@ The **Cash-up** tab counts the drawer and closes the trading day. Enter the cash
 
 A closed day is frozen: receipts and refunds dated that day cannot be added, edited or deleted, and a work order holding money from that day cannot be deleted until the day is reopened. Reopening asks for the word `REOPEN` and releases the lock, but keeps the count, variance and note on record. Locking the day again adds a fresh count beside the earlier ones, so the history still shows what was originally counted.
 
+## Day close-out message
+
+After a day is locked, the **Closed day** card has a **Share close-out** button. The phone's share
+sheet sends a short message with the day's total collected, its cash, GCash, Maya and bank totals,
+the counted cash, the difference and any note. Send it to Viber, Messenger, SMS or any app that
+shares. When the phone cannot share, the app copies the message and says so, ready to paste.
+
 ## Invoice and receipt
 
 Open a saved work order and tap **Invoice / receipt**. It shows the shop name, address and phone

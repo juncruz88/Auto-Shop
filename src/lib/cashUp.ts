@@ -1,5 +1,6 @@
 import type { CreditMove, DayClose, ID, Job, Payment } from '../types';
 import { uid } from './format';
+import { longDate } from './invoice';
 import { collectionsOn, jobPaymentTotals } from './payments';
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
@@ -62,6 +63,28 @@ export function dayCloseOn(closes: DayClose[], date: string): DayClose | undefin
 
 export function isDayClosed(closes: DayClose[], date: string): boolean {
   return dayCloseOn(closes, date) !== undefined;
+}
+
+/** The closed day as a short message for the owner, partner or accountant. */
+export function closeOutText(
+  close: DayClose,
+  shopName: string,
+  money: (value: number) => string,
+): string {
+  const out: string[] = [];
+  out.push(shopName);
+  out.push(`Day close — ${longDate(close.date)}`);
+  out.push('');
+  out.push(`Total collected: ${money(close.expectedTotal)}`);
+  out.push(`Cash: ${money(close.expectedCash)}`);
+  out.push(`GCash: ${money(close.expectedGcash)}`);
+  out.push(`Maya: ${money(close.expectedMaya)}`);
+  out.push(`Bank transfer: ${money(close.expectedBank)}`);
+  out.push('');
+  out.push(`Counted cash: ${money(close.countedCash)}`);
+  out.push(`Difference: ${varianceLabel(close.variance, money)}`);
+  if (close.note) out.push(`Note: ${close.note}`);
+  return out.join('\n');
 }
 
 /**

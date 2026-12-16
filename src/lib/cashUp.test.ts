@@ -3,6 +3,7 @@ import type { CreditMove, DayClose, Job, Payment } from '../types';
 import {
   buildDayClose,
   cashVariance,
+  closeOutText,
   creditMoveBlock,
   creditMoveMessage,
   dayCloseOn,
@@ -201,6 +202,41 @@ describe('buildDayClose', () => {
     expect(day.expectedCash).toBe(500);
     expect(day.expectedTotal).toBe(500);
     expect(day.variance).toBe(0);
+  });
+});
+
+describe('closeOutText', () => {
+  const money = (value: number) => `₱${value.toFixed(2)}`;
+
+  it('lists the day totals, counted cash, difference and note', () => {
+    const day: DayClose = {
+      ...close('2026-02-03', 985, 1000),
+      expectedGcash: 2500,
+      expectedMaya: 800,
+      expectedBank: 4000,
+      expectedTotal: 8300,
+      note: 'Paid the courier from the drawer.',
+    };
+
+    const text = closeOutText(day, 'Ridgeline Auto Service', money);
+
+    expect(text).toContain('Ridgeline Auto Service');
+    expect(text).toContain('Day close — Feb 3, 2026');
+    expect(text).toContain('Total collected: ₱8300.00');
+    expect(text).toContain('Cash: ₱1000.00');
+    expect(text).toContain('GCash: ₱2500.00');
+    expect(text).toContain('Maya: ₱800.00');
+    expect(text).toContain('Bank transfer: ₱4000.00');
+    expect(text).toContain('Counted cash: ₱985.00');
+    expect(text).toContain('Difference: ₱15.00 short');
+    expect(text).toContain('Note: Paid the courier from the drawer.');
+  });
+
+  it('leaves the note out when there is none', () => {
+    const text = closeOutText(close('2026-02-03', 1000, 1000), 'Ridgeline Auto Service', money);
+
+    expect(text).toContain('Difference: Balanced');
+    expect(text).not.toContain('Note:');
   });
 });
 

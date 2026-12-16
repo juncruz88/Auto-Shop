@@ -71,6 +71,7 @@ describe('CashUp', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    delete (navigator as { share?: unknown }).share;
   });
 
   it('asks about the backup before locking a day, and a cancel locks nothing', () => {
@@ -165,6 +166,34 @@ describe('CashUp', () => {
 
     expect(screen.getByText('Backup restored; the total went from ₱0.00 to ₱120.00')).toBeTruthy();
     expect(screen.queryByText('-₱0.00')).toBeNull();
+  });
+
+  it('shares a close-out message for a closed day', async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+    mocks.state.dayCloses = [
+      {
+        ...close(today()),
+        countedCash: 3200,
+        expectedCash: 3120,
+        expectedGcash: 500,
+        expectedTotal: 3620,
+        variance: 80,
+        note: 'Paid the courier from the drawer',
+      },
+    ];
+
+    render(<CashUp />);
+    fireEvent.click(screen.getByRole('button', { name: 'Share close-out' }));
+
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    const shared = share.mock.calls[0][0] as { title: string; text: string };
+    expect(shared.text).toContain('Total collected: ₱3620.00');
+    expect(shared.text).toContain('Cash: ₱3120.00');
+    expect(shared.text).toContain('GCash: ₱500.00');
+    expect(shared.text).toContain('Counted cash: ₱3200.00');
+    expect(shared.text).toContain('Difference: ₱80.00 over');
+    expect(shared.text).toContain('Note: Paid the courier from the drawer');
   });
 
   it('lists the money changes for the chosen day only', () => {
