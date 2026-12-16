@@ -431,7 +431,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.59</p>
+        <p class="muted" id="appVersion">Version 1.60</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -925,15 +925,21 @@ main{padding:12px 14px 96px}
   // One saved close for each day, oldest first: the counted cash and what the drawer should hold.
   function normalizeCloses(list) {
     if (!Array.isArray(list)) return [];
-    return list.filter(function (c) { return c && typeof c === "object"; }).map(function (c) {
-      return {
-        date: String(c.date || "").slice(0, 10),
-        ts: Number(c.ts) || Date.now(),
+    var byDate = {};
+    list.forEach(function (c) {
+      if (!c || typeof c !== "object") return;
+      var date = String(c.date || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+      var ts = Number(c.ts) || Date.now();
+      if (byDate[date] && byDate[date].ts > ts) return;
+      byDate[date] = {
+        date: date,
+        ts: ts,
         expect: Math.round(Number(c.expect) || 0),
         counted: Math.max(0, Math.round(Number(c.counted) || 0))
       };
-    }).filter(function (c) { return /^\d{4}-\d{2}-\d{2}$/.test(c.date); })
-      .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
+    });
+    return Object.keys(byDate).sort().map(function (date) { return byDate[date]; });
   }
 
   // One running balance for each customer, from the charges and the payments.
@@ -2054,6 +2060,11 @@ main{padding:12px 14px 96px}
     return r === "7" ? "Last 7 days" : r === "30" ? "Last 30 days" : r === "all" ? "All time" : "Today";
   }
 
+  // Cash the drawer should hold from a start time to now.
+  function drawerExpect(from) {
+    return floatCents() + cashInBetween(from, Infinity) - cashOutBetween(from, Infinity);
+  }
+
   // At close, compare the cash in the drawer with its own truth: the opening
   // float plus cash in, less cash out, for the same range as the card.
   function renderClose() {
@@ -2061,7 +2072,7 @@ main{padding:12px 14px 96px}
     var cashIn = cashInBetween(from, Infinity);
     var out = cashOutBetween(from, Infinity);
     var floatAmt = floatCents();
-    var expect = floatAmt + cashIn - out;
+    var expect = drawerExpect(from);
     el("closeExpect").textContent = "Drawer should hold " + money(expect) + ". " +
       rangeName(reportRange) + " cash in " + money(cashIn) +
       (floatAmt ? " + float " + money(floatAmt) : "") +
@@ -2072,8 +2083,11 @@ main{padding:12px 14px 96px}
     box.hidden = !raw;
     var saveBtn = el("saveCloseBtn");
     var today = reportRange === "today";
+    var saved = today && closeIndex(todayStr()) >= 0;
     saveBtn.disabled = !raw || !today;
-    saveBtn.textContent = today ? "Save today's close" : "Pick Today to save the close";
+    saveBtn.textContent = today
+      ? (saved ? "Update today's close" : "Save today's close")
+      : "Pick Today to save the close";
     if (!raw) return;
     var diff = toCents(raw) - expect;
     box.className = "change-box " + (diff === 0 ? "ok" : "short");
@@ -2086,18 +2100,23 @@ main{padding:12px 14px 96px}
     return diff === 0 ? "Exact match" : (diff > 0 ? "Over by " : "Short by ") + money(Math.abs(diff));
   }
 
+  // Index of the saved close for a day, or -1.
+  function closeIndex(date) {
+    for (var i = closes.length - 1; i >= 0; i--) if (closes[i].date === date) return i;
+    return -1;
+  }
+
   // Saves today's close. One record for each day; a second save replaces it.
   function saveClose() {
     var raw = el("countIn").value.trim();
     if (!raw) return;
-    var from = startOfToday();
-    var expect = floatCents() + cashInBetween(from, Infinity) - cashOutBetween(from, Infinity);
+    var expect = drawerExpect(startOfToday());
     var counted = toCents(raw);
     var rec = { date: todayStr(), ts: Date.now(), expect: expect, counted: counted };
-    var i = closes.length - 1;
-    while (i >= 0 && closes[i].date !== rec.date) i--;
+    var i = closeIndex(rec.date);
     if (i >= 0) closes[i] = rec; else closes.push(rec);
     persistCloses();
+    renderClose();
     renderCloseList();
     saveToast((i >= 0 ? "Today's close updated" : "Today's close saved") + " \u00B7 " + closeResult(counted - expect));
   }
