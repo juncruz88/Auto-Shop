@@ -424,7 +424,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.55</p>
+        <p class="muted" id="appVersion">Version 1.56</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -1590,6 +1590,14 @@ main{padding:12px 14px 96px}
   }
 
   /* ---------------------------------------------------------------- inventory */
+  // Products whose name, barcode or category holds the typed words, sorted by name.
+  function matchProducts(q) {
+    var low = String(q || "").trim().toLowerCase();
+    return products.filter(function (p) {
+      return !low || (p.name + " " + p.barcode + " " + p.cat).toLowerCase().indexOf(low) > -1;
+    }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+  }
+
   function renderInventory() {
     el("stockBar").hidden = counting;
     el("stockCountBtn").hidden = counting;
@@ -1601,11 +1609,7 @@ main{padding:12px 14px 96px}
       renderCount();
       return;
     }
-    var q = (el("stockSearch").value || "").trim().toLowerCase();
-    var list = products.filter(function (p) {
-      if (!q) return true;
-      return (p.name + " " + p.barcode + " " + p.cat).toLowerCase().indexOf(q) > -1;
-    }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+    var list = matchProducts(el("stockSearch").value);
 
     var low = products.filter(function (p) { return p.stock > 0 && p.stock <= LOW_STOCK; }).length;
     var out = products.filter(function (p) { return p.stock <= 0; }).length;
@@ -1658,17 +1662,21 @@ main{padding:12px 14px 96px}
     el("countSearch").focus();
   }
 
-  function stopStockCount() {
-    if (hasCount() && !confirm("Stop counting? The typed counts will be lost.")) return;
+  function endStockCount() {
     counting = false;
     countMap = {};
     el("countSearch").value = "";
+  }
+
+  function stopStockCount() {
+    if (hasCount() && !confirm("Stop counting? The typed counts will be lost.")) return;
+    endStockCount();
     renderInventory();
     fitMoney();
   }
 
   function hasCount() {
-    for (var id in countMap) if (hasCounted(id)) return true;
+    for (var id in countMap) return true;
     return false;
   }
 
@@ -1676,17 +1684,22 @@ main{padding:12px 14px 96px}
     return Object.prototype.hasOwnProperty.call(countMap, id);
   }
 
-  function setCountBadge(node, diff) {
-    node.className = diff == null ? "count-diff" : "badge count-diff" + (diff < 0 ? " low" : "");
-    node.textContent = diff == null ? "" : diff === 0 ? "Match" : diff > 0 ? "Over " + diff : "Short " + (-diff);
+  function countLabel(d) {
+    if (d == null) return "";
+    return d === 0 ? "Match" : d > 0 ? "Over " + d : "Short " + (-d);
+  }
+
+  function countBadgeClass(d) {
+    return "count-diff" + (d == null ? "" : " badge" + (d < 0 ? " low" : ""));
+  }
+
+  function setCountBadge(node, d) {
+    node.className = countBadgeClass(d);
+    node.textContent = countLabel(d);
   }
 
   function renderCount() {
-    var q = (el("countSearch").value || "").trim().toLowerCase();
-    var list = products.filter(function (p) {
-      if (!q) return true;
-      return (p.name + " " + p.barcode + " " + p.cat).toLowerCase().indexOf(q) > -1;
-    }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+    var list = matchProducts(el("countSearch").value);
 
     if (!list.length) {
       el("countList").innerHTML = products.length
@@ -1697,79 +1710,68 @@ main{padding:12px 14px 96px}
     }
 
     el("countList").innerHTML = list.map(function (p) {
+      var d = hasCounted(p.id) ? countMap[p.id] - p.stock : null;
       return '<li class="inv-item"><div class="inv-main">' +
         '<p class="inv-name">' + esc(p.name) + "</p>" +
         '<p class="inv-meta">Record: ' + p.stock + "</p></div>" +
         '<div class="inv-end">' +
           '<input class="count-qty" type="number" inputmode="numeric" min="0" step="1" placeholder="\u2014" ' +
             'data-count="' + esc(p.id) + '" aria-label="Counted stock for ' + esc(p.name) + '"' +
-            (hasCounted(p.id) ? ' value="' + countMap[p.id] + '"' : "") + ">" +
-          '<span class="count-diff"></span>' +
+            (d == null ? "" : ' value="' + countMap[p.id] + '"') + ">" +
+          '<span class="' + countBadgeClass(d) + '">' + countLabel(d) + "</span>" +
         "</div></li>";
     }).join("");
-
-    Array.prototype.forEach.call(el("countList").querySelectorAll("[data-count]"), function (box) {
-      var id = box.getAttribute("data-count");
-      var p = findProduct(id);
-      var node = box.parentNode.querySelector(".count-diff");
-      if (p && node) setCountBadge(node, hasCounted(id) ? countMap[id] - p.stock : null);
-    });
     paintCountSummary();
   }
 
-  function paintCountSummary() {
-    var counted = 0, diffs = 0, short = 0, over = 0;
+  // Totals for the typed counts: how many items differ, and by how much.
+  function countTally() {
+    var t = { counted: 0, diffs: 0, short: 0, over: 0 };
     products.forEach(function (p) {
       if (!hasCounted(p.id)) return;
-      counted++;
+      t.counted++;
       var d = countMap[p.id] - p.stock;
       if (!d) return;
-      diffs++;
-      if (d < 0) short -= d; else over += d;
+      t.diffs++;
+      if (d < 0) t.short -= d; else t.over += d;
     });
+    return t;
+  }
+
+  function paintCountSummary() {
+    var t = countTally();
     var msg;
-    if (!counted) msg = "Type the count for each item you checked. An empty box keeps the record.";
-    else if (!diffs) msg = "Counted " + counted + " of " + products.length + ". All match the record.";
-    else msg = "Counted " + counted + " of " + products.length + ". " + count(diffs, "item") +
-      " differ: short by " + short + ", over by " + over + ".";
+    if (!t.counted) msg = "Type the count for each item you checked. An empty box keeps the record.";
+    else if (!t.diffs) msg = "Counted " + t.counted + " of " + products.length + ". All match the record.";
+    else msg = "Counted " + t.counted + " of " + products.length + ". " + count(t.diffs, "item") +
+      " differ: short by " + t.short + ", over by " + t.over + ".";
     el("countSumText").textContent = msg;
     var btn = el("countApplyBtn");
-    btn.disabled = !diffs;
-    btn.textContent = diffs ? "Fix " + count(diffs, "item") : "Fix stock";
+    btn.disabled = !t.diffs;
+    btn.textContent = t.diffs ? "Fix " + count(t.diffs, "item") : "Fix stock";
   }
 
   function applyStockCount() {
-    var fix = [];
-    products.forEach(function (p) {
-      if (hasCounted(p.id) && countMap[p.id] !== p.stock) fix.push(p);
-    });
-    if (!fix.length) return;
-    var short = 0, over = 0;
-    fix.forEach(function (p) {
-      var d = countMap[p.id] - p.stock;
-      if (d < 0) short -= d; else over += d;
-    });
+    var t = countTally();
+    if (!t.diffs) return;
     var parts = [];
-    if (short) parts.push("Short: " + short + " less on record");
-    if (over) parts.push("Over: " + over + " more on record");
-    if (!confirm("Set stock to the shelf count for " + count(fix.length, "item") + "?\n\n" + parts.join("\n") + ".")) return;
-    fix.forEach(function (p) { p.stock = countMap[p.id]; });
+    if (t.short) parts.push("Short: " + t.short + " less on record");
+    if (t.over) parts.push("Over: " + t.over + " more on record");
+    if (!confirm("Set stock to the shelf count for " + count(t.diffs, "item") + "?\n\n" + parts.join("\n") + ".")) return;
+    products.forEach(function (p) {
+      if (hasCounted(p.id) && countMap[p.id] !== p.stock) p.stock = countMap[p.id];
+    });
     persistProducts();
-    counting = false;
-    countMap = {};
-    el("countSearch").value = "";
+    endStockCount();
     renderAll();
-    saveToast("Stock fixed \u00B7 " + count(fix.length, "item"));
+    saveToast("Stock fixed \u00B7 " + count(t.diffs, "item"));
   }
 
   // Enter on a scanned code or a single match jumps to that item's count box.
   function jumpToCount(code) {
     var p = findByBarcode(code);
     if (!p) {
-      var low = code.toLowerCase();
-      var hits = products.filter(function (x) {
-        return (x.name + " " + x.barcode + " " + x.cat).toLowerCase().indexOf(low) > -1;
-      });
+      var hits = matchProducts(code);
       if (hits.length === 1) p = hits[0];
     }
     if (!p) return;
