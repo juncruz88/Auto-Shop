@@ -68,7 +68,7 @@ export function ReportsView({ notify }: { notify: Notify }) {
 
   /** Copies the period report as plain text for a partner or a helper. */
   const shareReport = async () => {
-    const prevLabel = COMPARED_WITH[mode].replace(/^./, (c) => c.toUpperCase())
+    const top = summary.top.slice(0, 5)
     const lines = [
       `Sales report — ${state.settings.storeName}`,
       period.label,
@@ -78,15 +78,15 @@ export function ReportsView({ notify }: { notify: Notify }) {
       `Items sold: ${summary.units}`,
       ...(summary.cost > 0 ? [`Profit: ${money(summary.profit)} (${margin}% margin)`] : []),
       `Average sale: ${money(summary.avg)}`,
-      `${prevLabel}: ${money(previous.revenue)}`,
-      ...(summary.top.length
-        ? [
-            '',
-            'Best sellers:',
-            ...summary.top.slice(0, 5).map((entry, index) => `${index + 1}. ${entry.name}: ${money(entry.revenue)} (${entry.qty} sold)`),
-          ]
-        : []),
+      `Compared with ${COMPARED_WITH[mode]}: ${money(previous.revenue)}`,
     ]
+    if (top.length) {
+      lines.push(
+        '',
+        'Best sellers:',
+        ...top.map((entry, index) => `${index + 1}. ${entry.name}: ${money(entry.revenue)} (${entry.qty} sold)`),
+      )
+    }
     const ok = await copyText(lines.join('\n'))
     if (ok) notify('Report copied')
     else notify('Could not copy the report', undefined, 'error')
