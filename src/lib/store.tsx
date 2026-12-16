@@ -21,8 +21,8 @@ export type Actions = {
   /** Records money handed over against what a person owes. */
   recordPayment: (customer: string, amount: number) => ActionResult<Payment>
   removePayment: (id: string) => void
-  /** Records cash taken out of the drawer, e.g. to buy stock. */
-  recordExpense: (amount: number, note: string) => ActionResult<Expense>
+  /** Records cash taken out of the drawer, e.g. to buy stock. An amount of zero or less is ignored. */
+  recordExpense: (amount: number, note: string) => void
   removeExpense: (id: string) => void
   /** Saves the cash count for one day. A newer count for the same day replaces the old one. */
   saveDayClose: (day: string, counted: number, expected: number) => void
@@ -233,12 +233,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setState((prev) => ({ ...prev, payments: (prev.payments ?? []).filter((payment) => payment.id !== id) }))
   }, [])
 
-  const recordExpense = useCallback((amount: number, note: string): ActionResult<Expense> => {
+  const recordExpense = useCallback((amount: number, note: string) => {
     const value = round2(amount)
-    if (!(value > 0)) return { ok: false, error: 'Type an amount bigger than zero.' }
+    if (!(value > 0)) return
     const expense: Expense = { id: uid('exp'), amount: value, note: note.trim().slice(0, 80), at: Date.now() }
     setState((prev) => ({ ...prev, expenses: [expense, ...(prev.expenses ?? [])] }))
-    return { ok: true, value: expense }
   }, [])
 
   const removeExpense = useCallback((id: string) => {

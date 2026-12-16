@@ -28,7 +28,7 @@ import {
 } from '../lib/format'
 import { useStore } from '../lib/store'
 import type { Notify } from '../lib/toast'
-import type { Sale } from '../lib/types'
+import type { Expense, Sale } from '../lib/types'
 import { PageHeading } from './SellView'
 
 const MODES = [
@@ -407,23 +407,19 @@ function MoneyOut({ period, notify }: { period: Period; notify: Notify }) {
         .sort((a, b) => b.at - a.at),
     [state.expenses, period],
   )
-  const total = round2(dayOut.reduce((sum, expense) => sum + expense.amount, 0))
   const typed = parseMoney(amount)
-  const valid = Number.isFinite(typed) && typed > 0
+  const value = Number.isFinite(typed) ? round2(typed) : 0
+  const valid = value > 0
 
   const submit = () => {
     if (!valid) return
-    const result = actions.recordExpense(typed, note)
-    if (!result.ok) {
-      notify(result.error, undefined, 'error')
-      return
-    }
+    actions.recordExpense(value, note)
     setAmount('')
     setNote('')
-    notify(`Money out recorded · ${money(result.value.amount)}`)
+    notify(`Money out recorded · ${money(value)}`)
   }
 
-  const remove = (expense: { id: string; amount: number }) => {
+  const remove = (expense: Expense) => {
     actions.removeExpense(expense.id)
     setRemoveId(null)
     notify(`Money out of ${money(expense.amount)} removed`)
@@ -431,12 +427,9 @@ function MoneyOut({ period, notify }: { period: Period; notify: Notify }) {
 
   return (
     <section className="card p-4">
-      <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink-2">
-          <Banknote size={15} /> Money out
-        </h2>
-        {total > 0 && <span className="text-[12.5px] font-semibold tabular-nums">−{money(total)}</span>}
-      </header>
+      <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink-2">
+        <Banknote size={15} /> Money out
+      </h2>
       <p className="mt-1 text-[11px] leading-snug text-muted">
         Cash taken from the drawer, e.g. to buy stock. It is taken off the cash expected at close.
       </p>

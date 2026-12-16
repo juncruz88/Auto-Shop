@@ -242,33 +242,25 @@ export function mergeSaleLists(...groups: Sale[][]): Sale[] {
   return out.sort((a, b) => b.at - a.at)
 }
 
-/** One payment listed twice, e.g. a merge after a restore, comes back once. */
-export function mergePayments(...groups: Payment[][]): Payment[] {
+/** An entry listed twice, e.g. a merge after a restore, comes back once, newest first. */
+function mergeNewest<T extends { id: string; at: number }>(...groups: T[][]): T[] {
   const seen = new Set<string>()
-  const out: Payment[] = []
+  const out: T[] = []
   for (const group of groups) {
-    for (const payment of group) {
-      if (seen.has(payment.id)) continue
-      seen.add(payment.id)
-      out.push(payment)
+    for (const entry of group) {
+      if (seen.has(entry.id)) continue
+      seen.add(entry.id)
+      out.push(entry)
     }
   }
   return out.sort((a, b) => b.at - a.at)
 }
 
+/** One payment listed twice, e.g. a merge after a restore, comes back once. */
+export const mergePayments = (...groups: Payment[][]) => mergeNewest(...groups)
+
 /** One money-out entry listed twice, e.g. a merge after a restore, comes back once. */
-export function mergeExpenses(...groups: Expense[][]): Expense[] {
-  const seen = new Set<string>()
-  const out: Expense[] = []
-  for (const group of groups) {
-    for (const expense of group) {
-      if (seen.has(expense.id)) continue
-      seen.add(expense.id)
-      out.push(expense)
-    }
-  }
-  return out.sort((a, b) => b.at - a.at)
-}
+export const mergeExpenses = (...groups: Expense[][]) => mergeNewest(...groups)
 
 /** Closes from a restore and from the phone: the newer save for a day wins. */
 export function mergeCloses(...groups: DayClose[][]): DayClose[] {
