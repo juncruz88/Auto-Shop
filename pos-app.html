@@ -429,7 +429,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.57</p>
+        <p class="muted" id="appVersion">Version 1.58</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -921,9 +921,8 @@ main{padding:12px 14px 96px}
   function creditBalances() {
     var map = {};
     credits.forEach(function (e) {
-      var c = map[e.key] || (map[e.key] = { key: e.key, name: e.name, balance: 0, last: 0, lastPay: 0, open: [] });
+      var c = map[e.key] || (map[e.key] = { key: e.key, name: e.name, balance: 0, lastPay: 0, open: [] });
       c.name = e.name;
-      c.last = e.ts;
       if (e.type === "paid") {
         c.lastPay = e.ts;
         c.balance -= e.amount;
@@ -957,7 +956,7 @@ main{padding:12px 14px 96px}
     var map = creditBalances();
     var list = Object.keys(map).map(function (k) { return map[k]; })
       .filter(function (c) { return c.balance > 0; })
-      .sort(function (a, b) { return (a.lastPay || 0) - (b.lastPay || 0) || b.balance - a.balance; });
+      .sort(function (a, b) { return a.lastPay - b.lastPay || b.balance - a.balance; });
     var total = list.reduce(function (a, c) { return a + c.balance; }, 0);
     el("utangStats").innerHTML = stat("Total utang", money(total)) + stat("Customers", String(list.length));
     if (!list.length) {
