@@ -416,7 +416,7 @@ main{padding:12px 14px 96px}
           <button class="smallbtn" id="expenseBtn">Cash out</button>
         </div>
         <button class="btn ghost" id="daySummaryBtn" style="width:100%;margin-top:8px">Share day summary</button>
-        <p class="muted">Cash in is cash sales plus utang payments, not utang sales. The drawer also adds the opening float and takes off cash out.</p>
+        <p class="muted">Cash in is cash sales plus utang payments. Utang sales and GCash sales are not cash. The drawer also adds the opening float and takes off cash out.</p>
       </div>
 
       <div class="card">
@@ -432,7 +432,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.62</p>
+        <p class="muted" id="appVersion">Version 1.63</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -826,6 +826,7 @@ main{padding:12px 14px 96px}
         received: received,
         change: s.change != null ? Math.round(Number(s.change) || 0) : Math.max(0, received - total),
         credit: String(s.credit || ""),
+        gcash: !s.credit && !!s.gcash,
         qty: items.reduce(function (a, it) { return a + it.qty; }, 0)
       };
     }).sort(function (a, b) { return a.ts - b.ts; });
@@ -1410,6 +1411,7 @@ main{padding:12px 14px 96px}
       '<div class="due"><span>Amount due</span><strong id="dueVal">' + money(subtotal) + "</strong></div>" +
       '<div class="disc-row"><span>Payment</span><div class="chips cash" id="payChips">' +
         '<button type="button" data-pay="cash" aria-pressed="true">Cash</button>' +
+        '<button type="button" data-pay="gcash" aria-pressed="false">GCash</button>' +
         '<button type="button" data-pay="utang" aria-pressed="false">Utang</button>' +
       "</div></div>" +
       '<div class="disc-row"><span>Discount</span><div class="chips cash" id="discChips">' +
@@ -1428,6 +1430,7 @@ main{padding:12px 14px 96px}
         "</div></label>" +
       '<div class="chips cash" id="cashChips">' + cashChipsHtml(subtotal) + "</div>" +
       '<div class="change-box" id="changeBox"><span>Change</span><strong>' + money(0) + "</strong></div>" +
+      '<p class="muted" id="gcashBox" hidden style="margin:0 2px 10px">Customer sends the exact amount by GCash or e-wallet. It is not added to the cash drawer.</p>' +
       '<div id="utangBox" hidden>' +
         '<label class="field"><span>Customer name</span>' +
           '<input id="utangName" autocomplete="off" list="utangNames" placeholder="e.g. Aling Nena"></label>' +
@@ -1443,21 +1446,25 @@ main{padding:12px 14px 96px}
     var btn = el("completeBtn");
     var mode = "cash";
 
-    // Cash or utang; the cash fields only show for cash.
+    // Cash, GCash or utang; the cash fields only show for cash.
     function setMode(next) {
       mode = next;
       var onUtang = mode === "utang";
+      var onGcash = mode === "gcash";
       Array.prototype.forEach.call(el("payChips").querySelectorAll("[data-pay]"), function (x) {
         x.setAttribute("aria-pressed", x.getAttribute("data-pay") === mode ? "true" : "false");
       });
-      el("cashField").hidden = onUtang;
-      el("cashChips").hidden = onUtang;
-      el("changeBox").hidden = onUtang;
+      el("cashField").hidden = onUtang || onGcash;
+      el("cashChips").hidden = onUtang || onGcash;
+      el("changeBox").hidden = onUtang || onGcash;
+      el("gcashBox").hidden = !onGcash;
       el("utangBox").hidden = !onUtang;
       btn.textContent = onUtang ? "Put on utang" : "Complete sale";
       if (onUtang) {
         btn.disabled = !el("utangName").value.trim();
         el("utangName").focus();
+      } else if (onGcash) {
+        btn.disabled = false;
       } else {
         update();
       }
@@ -1476,7 +1483,7 @@ main{padding:12px 14px 96px}
     }
 
     function update() {
-      if (mode === "utang") return;
+      if (mode !== "cash") return;
       var received = toCents(cashIn.value);
       if (!cashIn.value.trim()) {
         box.className = "change-box";
@@ -1550,19 +1557,22 @@ main{padding:12px 14px 96px}
         var name = el("utangName").value.trim();
         if (!name) { toast("Enter the customer name"); el("utangName").focus(); return; }
         completeSale(0, discount, name);
+      } else if (mode === "gcash") {
+        completeSale(due(), discount, "", true);
       } else {
         completeSale(toCents(cashIn.value), discount);
       }
     });
   }
 
-  function completeSale(received, discount, creditName) {
+  function completeSale(received, discount, creditName, gcash) {
     var subtotal = cartTotal();
     var disc = Math.min(subtotal, Math.max(0, Math.round(Number(discount) || 0)));
     var total = subtotal - disc;
     var onCredit = !!String(creditName || "").trim();
+    var onGcash = !onCredit && !!gcash;
     if (!cart.length) return;
-    if (!onCredit && received < total) return;
+    if (!onCredit && !onGcash && received < total) return;
 
     var items = cart.map(function (l) {
       var p = findProduct(l.id);
@@ -1576,9 +1586,10 @@ main{padding:12px 14px 96px}
       subtotal: subtotal,
       discount: disc,
       total: total,
-      received: onCredit ? 0 : received,
-      change: onCredit ? 0 : received - total,
+      received: onCredit || onGcash ? 0 : received,
+      change: onCredit || onGcash ? 0 : received - total,
       credit: onCredit ? String(creditName).trim() : "",
+      gcash: onGcash,
       qty: items.reduce(function (a, it) { return a + it.qty; }, 0)
     };
 
@@ -1637,8 +1648,10 @@ main{padding:12px 14px 96px}
         '<div class="r-row total"><span>Total</span><span>' + money(sale.total) + "</span></div>" +
         (sale.credit
           ? '<div class="r-row"><span>On utang</span><span>' + esc(sale.credit) + "</span></div>"
-          : '<div class="r-row"><span>Cash received</span><span>' + money(sale.received) + "</span></div>" +
-            '<div class="r-change"><span>Change</span><strong>' + money(sale.change) + "</strong></div>") +
+          : sale.gcash
+            ? '<div class="r-row"><span>Paid by GCash</span><span>' + money(sale.total) + "</span></div>"
+            : '<div class="r-row"><span>Cash received</span><span>' + money(sale.received) + "</span></div>" +
+              '<div class="r-change"><span>Change</span><strong>' + money(sale.change) + "</strong></div>") +
       "</div>" +
       (saveFail.sales
         ? '<p class="backup-warn">This sale is not saved. The phone storage is full.</p>' +
@@ -2065,11 +2078,16 @@ main{padding:12px 14px 96px}
     }, 0);
   }
 
-  // Cash in for a period: money from paid sales (an utang sale gives none) plus utang payments.
+  // Cash in for a period: money from cash sales (utang and GCash sales give none) plus utang payments.
   function cashInBetween(from, to) {
     var inRange = function (ts) { return ts >= from && ts < to; };
-    return sales.reduce(function (a, s) { return inRange(s.ts) && !s.credit ? a + s.total : a; }, 0) +
+    return sales.reduce(function (a, s) { return inRange(s.ts) && !s.credit && !s.gcash ? a + s.total : a; }, 0) +
       credits.reduce(function (a, e) { return inRange(e.ts) && e.type === "paid" ? a + e.amount : a; }, 0);
+  }
+
+  // GCash and e-wallet sales for a period. This money is not in the cash drawer.
+  function gcashBetween(from, to) {
+    return sales.reduce(function (a, s) { return s.ts >= from && s.ts < to && s.gcash ? a + s.total : a; }, 0);
   }
 
   // Cash taken out of the drawer for a period.
@@ -2092,6 +2110,7 @@ main{padding:12px 14px 96px}
   function renderClose() {
     var from = rangeStart(reportRange);
     var cashIn = cashInBetween(from, Infinity);
+    var gcash = gcashBetween(from, Infinity);
     var out = cashOutBetween(from, Infinity);
     var floatAmt = floatCents();
     var expect = drawerExpect(from);
@@ -2099,7 +2118,8 @@ main{padding:12px 14px 96px}
       rangeName(reportRange) + " cash in " + money(cashIn) +
       (floatAmt ? " + float " + money(floatAmt) : "") +
       (out ? " \u2212 cash out " + money(out) : "") +
-      ". Type the cash you counted.";
+      ". Type the cash you counted." +
+      (gcash ? " GCash in " + money(gcash) + " is not in the drawer." : "");
     var box = el("closeBox");
     var raw = el("countIn").value.trim();
     box.hidden = !raw;
@@ -2162,6 +2182,7 @@ main{padding:12px 14px 96px}
     var total = list.reduce(function (a, s) { return a + s.total; }, 0);
     var cogs = cogsOf(list);
     var credit = list.reduce(function (a, s) { return a + (s.credit ? s.total : 0); }, 0);
+    var gcash = list.reduce(function (a, s) { return a + (s.gcash ? s.total : 0); }, 0);
     var paid = credits.reduce(function (a, e) {
       return e.ts >= from && e.ts < to && e.type === "paid" ? a + e.amount : a;
     }, 0);
@@ -2177,6 +2198,7 @@ main{padding:12px 14px 96px}
       "Profit: " + money(total - cogs) + "\n" +
       "Utang given: " + money(credit) + "\n" +
       "Utang paid: " + money(paid) + "\n" +
+      "GCash: " + money(gcash) + "\n" +
       "Cash in: " + money(cashIn) + "\n" +
       "Cash out: " + money(cashOut) + "\n" +
       "Opening float: " + money(floatAmt) + "\n\n" +
@@ -2377,7 +2399,7 @@ main{padding:12px 14px 96px}
       return { ts: s.ts, html:
         "<li><span class=\"no\">#" + padNo(s.no) + "</span>" +
           '<span class="when">' + fmtDateTime(s.ts) + " \u00B7 " + s.qty + " item" + (s.qty === 1 ? "" : "s") +
-            (s.credit ? " \u00B7 utang " + esc(s.credit) : "") + "</span>" +
+            (s.credit ? " \u00B7 utang " + esc(s.credit) : s.gcash ? " \u00B7 GCash" : "") + "</span>" +
           '<span class="amt">' + money(s.total) + "</span></li>" };
     });
     (pays || []).forEach(function (e) {
@@ -2730,7 +2752,7 @@ main{padding:12px 14px 96px}
           padNo(s.no), date, time, it.name, it.barcode || "",
           it.qty, (it.price / 100).toFixed(2), ((it.price * it.qty) / 100).toFixed(2),
           (s.total / 100).toFixed(2), (s.received / 100).toFixed(2), (s.change / 100).toFixed(2),
-          "Sale"
+          s.gcash ? "GCash" : "Sale"
         ] });
       });
     });
