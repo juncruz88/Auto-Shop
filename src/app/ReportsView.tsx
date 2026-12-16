@@ -66,6 +66,32 @@ export function ReportsView({ notify }: { notify: Notify }) {
   const maxTop = summary.top[0]?.revenue ?? 0
   const margin = summary.revenue > 0 ? Math.round((summary.profit / summary.revenue) * 100) : 0
 
+  /** Copies the period report as plain text for a partner or a helper. */
+  const shareReport = async () => {
+    const prevLabel = COMPARED_WITH[mode].replace(/^./, (c) => c.toUpperCase())
+    const lines = [
+      `Sales report — ${state.settings.storeName}`,
+      period.label,
+      '',
+      `Revenue: ${money(summary.revenue)}`,
+      `Sales: ${summary.count}`,
+      `Items sold: ${summary.units}`,
+      ...(summary.cost > 0 ? [`Profit: ${money(summary.profit)} (${margin}% margin)`] : []),
+      `Average sale: ${money(summary.avg)}`,
+      `${prevLabel}: ${money(previous.revenue)}`,
+      ...(summary.top.length
+        ? [
+            '',
+            'Best sellers:',
+            ...summary.top.slice(0, 5).map((entry, index) => `${index + 1}. ${entry.name}: ${money(entry.revenue)} (${entry.qty} sold)`),
+          ]
+        : []),
+    ]
+    const ok = await copyText(lines.join('\n'))
+    if (ok) notify('Report copied')
+    else notify('Could not copy the report', undefined, 'error')
+  }
+
   /** Restoring a sale puts its units back on the shelf, so it takes two taps. */
   const restore = (sale: Sale) => {
     if (confirmRestore !== sale.id) {
@@ -81,7 +107,15 @@ export function ReportsView({ notify }: { notify: Notify }) {
 
   return (
     <div className="rise">
-      <PageHeading title="Reports" subtitle="Every sale on this device, by day, month and year." />
+      <PageHeading
+        title="Reports"
+        subtitle="Every sale on this device, by day, month and year."
+        action={
+          <Button variant="secondary" onClick={shareReport}>
+            <Share2 size={15} /> Share report
+          </Button>
+        }
+      />
 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <SegmentedControl
