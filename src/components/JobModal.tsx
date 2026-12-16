@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useShop } from '../store';
-import type { CatalogItem, Job, JobPhoto, LineItem } from '../types';
+import type { CatalogItem, Job, LineItem } from '../types';
 import {
   JOB_STATUS,
   JOB_STATUS_ORDER,
@@ -173,7 +173,7 @@ export default function JobModal({
   const viewingIndex = viewingId
     ? savedPhotos.findIndex((photo) => photo.id === viewingId)
     : -1;
-  const viewingPhoto: JobPhoto | null = viewingIndex >= 0 ? savedPhotos[viewingIndex] : null;
+  const viewingPhoto = viewingIndex >= 0 ? savedPhotos[viewingIndex] : null;
   const jobNumber = (id?: string) =>
     state.jobs.find((entry) => entry.id === id)?.number ?? '?';
   const paymentTotals = savedJob
@@ -348,7 +348,7 @@ export default function JobModal({
     try {
       for (const file of files) {
         if (count >= MAX_JOB_PHOTOS) {
-          setPhotoNotice(photoLimitReason(count, totalChars, ''));
+          setPhotoNotice(photoLimitReason(count, totalChars));
           break;
         }
         const dataUrl = await photoFromFile(file);

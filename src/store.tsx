@@ -15,7 +15,7 @@ import type {
   Appointment,
   ApptStatus,
   CatalogItem,
-    CreditMove,
+  CreditMove,
   Customer,
   DayClose,
   ID,
@@ -346,13 +346,8 @@ export function reducer(state: AppState, action: Action): AppState {
       const id = action.photo.id.trim().slice(0, 64);
       if (!id || photos.some((photo) => photo.id === id)) return state;
       const addedAt = new Date(action.photo.addedAt);
-      const photo: JobPhoto = {
-        id,
-        dataUrl: action.photo.dataUrl,
-        addedAt: Number.isNaN(addedAt.getTime())
-          ? new Date().toISOString()
-          : addedAt.toISOString(),
-      };
+      if (Number.isNaN(addedAt.getTime())) return state;
+      const photo: JobPhoto = { id, dataUrl: action.photo.dataUrl, addedAt: addedAt.toISOString() };
       return {
         ...state,
         jobs: state.jobs.map((entry) =>

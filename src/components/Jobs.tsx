@@ -406,9 +406,7 @@ export default function Jobs() {
                         Promised {prettyDate(job.promisedAt)}
                       </span>
                       {job.photos?.length ? (
-                        <span className="row-sub">
-                          {plural(job.photos.length, 'photo')} on this work order
-                        </span>
+                        <span className="row-sub">{plural(job.photos.length, 'photo')}</span>
                       ) : null}
                       <span className="row-sub">
                         {pay.balance > 0

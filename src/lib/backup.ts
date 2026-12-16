@@ -19,7 +19,7 @@ import type {
 } from '../types';
 import { CURRENCIES, addDays, jobTotals, plural, today, uid } from './format';
 import { markOffDeviceSave } from './backupHealth';
-import { MAX_JOB_PHOTOS, photoDataOk } from './photos';
+import { MAX_JOB_PHOTOS, MAX_TOTAL_PHOTO_CHARS, photoDataOk } from './photos';
 
 declare global {
   interface Window {
@@ -256,20 +256,24 @@ function comebackFrom(entry: Record<string, unknown>, status: JobStatus): Comeba
   return note && loggedAt ? { note, loggedAt } : undefined;
 }
 
-/** Keeps only readable photos, up to the limit one work order can hold. */
-function photosFrom(input: unknown): JobPhoto[] {
+/**
+ * Keeps only readable photos, up to the limit one work order can hold and the
+ * photo storage left for the whole backup.
+ */
+function photosFrom(input: unknown, budget: { chars: number }): JobPhoto[] {
   if (!Array.isArray(input)) return [];
   const seen = new Set<string>();
   const photos: JobPhoto[] = [];
   for (const entry of input) {
     if (!isObject(entry)) continue;
     const dataUrl = entry.dataUrl;
-    if (!photoDataOk(dataUrl)) continue;
+    if (!photoDataOk(dataUrl) || dataUrl.length > budget.chars) continue;
     const addedAt = isoOrNull(entry.addedAt);
     if (!addedAt) continue;
     const id = cleanText(entry.id, 64) || uid();
     if (seen.has(id)) continue;
     seen.add(id);
+    budget.chars -= dataUrl.length;
     photos.push({ id, dataUrl, addedAt });
     if (photos.length >= MAX_JOB_PHOTOS) break;
   }
@@ -285,6 +289,7 @@ function jobsFrom(
 ): { items: Job[]; skipped: number } {
   const seen = new Set<string>();
   const items: Job[] = [];
+  const photoBudget = { chars: MAX_TOTAL_PHOTO_CHARS };
   let skipped = 0;
   for (const entry of input) {
     if (!isObject(entry)) {
@@ -306,7 +311,7 @@ function jobsFrom(
     const status = oneOf(entry.status, JOB_STATUSES, 'estimate');
     const completedAt = isoOrNull(entry.completedAt);
     const comeback = comebackFrom(entry, status);
-    const photos = photosFrom(entry.photos);
+    const photos = photosFrom(entry.photos, photoBudget);
     items.push({
       id,
       number: wholeNumber(entry.number, 0, 0, 999_999),

@@ -190,6 +190,26 @@ describe('readBackup', () => {
     expect(readBackup(backup(fixture()), FALLBACK).state.jobs[0].photos).toBeUndefined();
   });
 
+  it('stops restoring photos once the phone photo storage limit is reached', () => {
+    const raw = fixture();
+    const big = `data:image/jpeg;base64,${'A'.repeat(399_000)}`;
+    const extraJobs = Array.from({ length: 3 }, (_, index) => ({
+      ...raw.jobs[0],
+      id: `job-extra-${index}`,
+      number: 1010 + index,
+      photos: [{ id: `big-${index}`, dataUrl: big, addedAt: CREATED }],
+    }));
+    raw.jobs = [
+      { ...raw.jobs[0], photos: [{ id: 'big-first', dataUrl: big, addedAt: CREATED }] },
+      ...extraJobs,
+    ] as typeof raw.jobs;
+
+    const jobs = readBackup(backup(raw), FALLBACK).state.jobs;
+
+    // Three photos fit (about 1.2 M characters); the fourth is left out.
+    expect(jobs.map((job) => job.photos?.length ?? 0)).toEqual([1, 1, 1, 0]);
+  });
+
   it('rejects JSON from another app', () => {
     expect(() =>
       readBackup(JSON.stringify({ app: 'other-shop', state: fixture() }), FALLBACK),
