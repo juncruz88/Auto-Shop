@@ -408,6 +408,8 @@ main{padding:12px 14px 96px}
           <span id="closeBoxLabel">Result</span>
           <strong id="closeBoxValue"></strong>
         </div>
+        <button class="btn primary" id="saveCloseBtn" style="width:100%;margin-top:8px" disabled>Save today's close</button>
+        <ul class="ledger" id="closeList" style="margin-top:10px"></ul>
         <div class="close-acts">
           <button class="smallbtn" id="floatBtn">Opening float</button>
           <button class="smallbtn" id="expenseBtn">Cash out</button>
@@ -429,7 +431,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.58</p>
+        <p class="muted" id="appVersion">Version 1.59</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -509,6 +511,7 @@ main{padding:12px 14px 96px}
   var U_KEY = "tindahan-pos-undo-v1";
   var L_KEY = "tindahan-pos-utang-v1";
   var E_KEY = "tindahan-pos-expenses-v1";
+  var D_KEY = "tindahan-pos-closes-v1";
   var APP_ID = "tindahan-pos";
   var SCHEMA = 1;
   var LOW_STOCK = 5;
@@ -537,6 +540,7 @@ main{padding:12px 14px 96px}
   var cart = [];
   var credits = [];
   var expenses = [];
+  var closes = [];
   var meta = { lastBackup: null, lastRestore: null, autoBackupOn: null, autoBackupSaved: null, autoBackupSince: null, float: 0, phones: {}, seq: 0 };
   var undoSnap = null;
   var currentTab = "sell";
@@ -752,6 +756,7 @@ main{padding:12px 14px 96px}
   function persistCart() { return noteSave("cart", writeJSON(C_KEY, cart)); }
   function persistCredits() { return noteSave("credits", writeJSON(L_KEY, credits)); }
   function persistExpenses() { return noteSave("expenses", writeJSON(E_KEY, expenses)); }
+  function persistCloses() { return noteSave("closes", writeJSON(D_KEY, closes)); }
 
   function persistAll() {
     // Write all of them, then judge them together.
@@ -761,6 +766,7 @@ main{padding:12px 14px 96px}
     noteSave("cart", writeJSON(C_KEY, cart));
     noteSave("credits", writeJSON(L_KEY, credits));
     noteSave("expenses", writeJSON(E_KEY, expenses));
+    noteSave("closes", writeJSON(D_KEY, closes));
     return !anySaveFail();
   }
 
@@ -914,6 +920,20 @@ main{padding:12px 14px 96px}
       };
     }).filter(function (e) { return e.amount > 0; })
       .sort(function (a, b) { return a.ts - b.ts; });
+  }
+
+  // One saved close for each day, oldest first: the counted cash and what the drawer should hold.
+  function normalizeCloses(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter(function (c) { return c && typeof c === "object"; }).map(function (c) {
+      return {
+        date: String(c.date || "").slice(0, 10),
+        ts: Number(c.ts) || Date.now(),
+        expect: Math.round(Number(c.expect) || 0),
+        counted: Math.max(0, Math.round(Number(c.counted) || 0))
+      };
+    }).filter(function (c) { return /^\d{4}-\d{2}-\d{2}$/.test(c.date); })
+      .sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; });
   }
 
   // One running balance for each customer, from the charges and the payments.
@@ -2050,11 +2070,47 @@ main{padding:12px 14px 96px}
     var box = el("closeBox");
     var raw = el("countIn").value.trim();
     box.hidden = !raw;
+    var saveBtn = el("saveCloseBtn");
+    var today = reportRange === "today";
+    saveBtn.disabled = !raw || !today;
+    saveBtn.textContent = today ? "Save today's close" : "Pick Today to save the close";
     if (!raw) return;
     var diff = toCents(raw) - expect;
     box.className = "change-box " + (diff === 0 ? "ok" : "short");
     el("closeBoxLabel").textContent = diff === 0 ? "Result" : diff > 0 ? "Over by" : "Short by";
     el("closeBoxValue").textContent = diff === 0 ? "Exact match" : money(Math.abs(diff));
+  }
+
+  // How the counted cash sits against the drawer: exact, over, or short.
+  function closeResult(diff) {
+    return diff === 0 ? "Exact match" : (diff > 0 ? "Over by " : "Short by ") + money(Math.abs(diff));
+  }
+
+  // Saves today's close. One record for each day; a second save replaces it.
+  function saveClose() {
+    var raw = el("countIn").value.trim();
+    if (!raw) return;
+    var from = startOfToday();
+    var expect = floatCents() + cashInBetween(from, Infinity) - cashOutBetween(from, Infinity);
+    var counted = toCents(raw);
+    var rec = { date: todayStr(), ts: Date.now(), expect: expect, counted: counted };
+    var i = closes.length - 1;
+    while (i >= 0 && closes[i].date !== rec.date) i--;
+    if (i >= 0) closes[i] = rec; else closes.push(rec);
+    persistCloses();
+    renderCloseList();
+    saveToast((i >= 0 ? "Today's close updated" : "Today's close saved") + " \u00B7 " + closeResult(counted - expect));
+  }
+
+  // Saved closes, newest first, up to the last 14 days.
+  function renderCloseList() {
+    var rows = closes.slice(-14).reverse();
+    el("closeList").innerHTML = rows.length ? rows.map(function (c) {
+      return '<li><span class="lb">' + (c.date === todayStr() ? "Today" : fmtDate(c.ts)) +
+          "<small>Counted " + money(c.counted) + "</small></span>" +
+        '<span class="am">' + closeResult(c.counted - c.expect) +
+          "<small>Should hold " + money(c.expect) + "</small></span></li>";
+    }).join("") : '<li class="muted">No saved close yet.</li>';
   }
 
   // Today's numbers as plain text, for a partner or a notes app.
@@ -2216,6 +2272,7 @@ main{padding:12px 14px 96px}
 
     renderChart();
     renderClose();
+    renderCloseList();
     renderTop(list);
     renderTx(list, pays);
     renderLastBackup();
@@ -2350,6 +2407,7 @@ main{padding:12px 14px 96px}
         sales: sales.length,
         credits: credits.length,
         expenses: expenses.length,
+        closes: closes.length,
         lastSaleAt: sales.length ? sales[sales.length - 1].ts : null
       },
       store: "Tindahan POS",
@@ -2358,7 +2416,8 @@ main{padding:12px 14px 96px}
       products: products,
       sales: sales,
       credits: credits,
-      expenses: expenses
+      expenses: expenses,
+      closes: closes
     }, null, 2);
   }
 
@@ -2595,6 +2654,7 @@ main{padding:12px 14px 96px}
     sales = normalizeSales(data.sales);
     credits = normalizeCredits(data.credits);
     expenses = normalizeExpenses(data.expenses);
+    closes = normalizeCloses(data.closes);
     meta.float = Math.max(0, Math.round(Number(data.float) || 0));
     meta.phones = normalizePhones(data.phones);
     cart = cart.filter(function (l) { return !!findProduct(l.id); });
@@ -3222,6 +3282,7 @@ main{padding:12px 14px 96px}
     el("daySummaryBtn").addEventListener("click", function () {
       shareText("Day summary \u00B7 " + fmtDate(Date.now()), daySummary(), "day-summary-" + todayStr() + ".txt");
     });
+    el("saveCloseBtn").addEventListener("click", saveClose);
 
     el("countIn").addEventListener("input", function () {
       renderClose();
@@ -3268,12 +3329,13 @@ main{padding:12px 14px 96px}
     el("undoImportBtn").addEventListener("click", undoImport);
     el("voidLastBtn").addEventListener("click", voidLastSale);
     el("clearDataBtn").addEventListener("click", function () {
-      if (!confirm("Erase all products, sales, utang, cash out and the current bag on this device?")) return;
+      if (!confirm("Erase all products, sales, utang, cash out, saved closes and the current bag on this device?")) return;
       if (!confirm("This can't be undone unless you have a backup file. Continue?")) return;
       products = [];
       sales = [];
       credits = [];
       expenses = [];
+      closes = [];
       meta.float = 0;
       meta.phones = {};
       cart = [];
@@ -3322,6 +3384,7 @@ main{padding:12px 14px 96px}
     sales = normalizeSales(readJSON(S_KEY, []));
     credits = normalizeCredits(readJSON(L_KEY, []));
     expenses = normalizeExpenses(readJSON(E_KEY, []));
+    closes = normalizeCloses(readJSON(D_KEY, []));
 
     var m = readJSON(M_KEY, null);
     if (m && typeof m === "object") {
@@ -3351,6 +3414,7 @@ main{padding:12px 14px 96px}
     persistMeta();
     persistCart();
     persistExpenses();
+    persistCloses();
 
     bind();
     setScanHint(defaultHint(), "");
