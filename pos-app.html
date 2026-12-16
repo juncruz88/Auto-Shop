@@ -432,7 +432,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.61</p>
+        <p class="muted" id="appVersion">Version 1.62</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -1670,19 +1670,19 @@ main{padding:12px 14px 96px}
   }
 
   // Plain text for a helper or supplier: what to buy and how much is on the shelf.
-  function buyNextText(list) {
+  function buyNextText(day) {
+    var list = reorderItems();
     var lines = list.map(function (p) {
       return p.name + " \u2014 buy " + (FULL_STOCK - p.stock) +
         (p.stock > 0 ? " (" + p.stock + " left)" : " (out)");
     });
-    return "Tindahan POS \u00B7 Buy next\n" + fmtDate(Date.now()) + "\n\n" + lines.join("\n") +
+    return "Tindahan POS \u00B7 Buy next\n" + day + "\n\n" + lines.join("\n") +
       "\n\n" + count(list.length, "item") + " to buy.";
   }
 
   function shareBuyNext() {
-    var list = reorderItems();
-    if (!list.length) { toast("No items to buy"); return; }
-    shareText("Buy next \u00B7 " + fmtDate(Date.now()), buyNextText(list), "buy-next-" + todayStr() + ".txt");
+    var day = fmtDate(Date.now());
+    shareText("Buy next \u00B7 " + day, buyNextText(day), "buy-next-" + todayStr() + ".txt");
   }
 
   function renderInventory() {
