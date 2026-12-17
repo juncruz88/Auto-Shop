@@ -108,6 +108,24 @@ describe('customer TIN', () => {
   });
 });
 
+describe('customer TIN on the list', () => {
+  it('shows the TIN only when it is set', () => {
+    mocks.state.customers = [
+      customer,
+      { ...customer, id: 'cust-2', name: 'Ben Lim', tin: '123-456-789-00000' },
+    ];
+    mocks.state.vehicles = [];
+    mocks.state.jobs = [];
+
+    render(<Customers />);
+
+    expect(screen.getAllByText('TIN 123-456-789-00000')).toHaveLength(2);
+    const cards = document.querySelectorAll('.customer-card');
+    expect(cards[0].textContent).not.toContain('TIN');
+    expect(cards[1].textContent).toContain('TIN 123-456-789-00000');
+  });
+});
+
 describe('customer history', () => {
   it('opens the history from a customer and then opens its work order', () => {
     mocks.state.customers = [customer];

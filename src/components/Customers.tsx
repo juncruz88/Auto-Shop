@@ -153,6 +153,9 @@ export default function Customers() {
                         {customer.address ? (
                           <span className="cell-sub">{customer.address}</span>
                         ) : null}
+                        {customer.tin ? (
+                          <span className="cell-sub">TIN {customer.tin}</span>
+                        ) : null}
                       </td>
                       <td>
                         <span className="cell-title">{customer.phone || '—'}</span>
@@ -206,6 +209,9 @@ export default function Customers() {
                       <div className="row-main">
                         <span className="row-title">{customer.name}</span>
                         <span className="row-sub">{customer.phone || 'No phone'}</span>
+                        {customer.tin ? (
+                          <span className="row-sub">TIN {customer.tin}</span>
+                        ) : null}
                       </div>
                       <Button variant="secondary" size="sm" onClick={() => openEdit(customer)}>
                         Edit
