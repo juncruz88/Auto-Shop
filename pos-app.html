@@ -243,9 +243,9 @@ main{padding:12px 14px 96px}
 .tax-filed span{flex:1;min-width:0;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
 .tax-filed span.on{color:var(--brand);font-weight:600}
 .tax-filed .smallbtn{margin:0;flex:none;padding:4px 9px}
-.due-soon{margin:0 0 10px;padding:9px 11px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:12.5px;font-weight:600;line-height:1.4}
+.due-soon,.tax-watch.soon{background:#fffbeb;border:1px solid #fde68a;color:#92400e}
+.due-soon{margin:0 0 10px;padding:9px 11px;border-radius:10px;font-size:12.5px;font-weight:600;line-height:1.4}
 .tax-watch{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 2px;padding:8px 10px;border-radius:10px;background:var(--brand-soft);color:var(--brand-dark);font-size:12px;line-height:1.4}
-.tax-watch.soon{background:#fffbeb;border:1px solid #fde68a;color:#92400e}
 .tax-watch p{flex:1;min-width:0;margin:0}
 .tax-watch b{display:block;font-size:10px;letter-spacing:.08em;text-transform:uppercase}
 .tax-watch .smallbtn{flex:none;margin:0;background:#fff}
@@ -484,7 +484,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.79</p>
+        <p class="muted" id="appVersion">Version 1.80</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -2587,7 +2587,7 @@ main{padding:12px 14px 96px}
       for (var q = 1; q <= 4; q++) {
         taxFacts(yr, q).forms.forEach(function (x) {
           if (x.due >= now && !filingFor(yr, q, x.code)) {
-            list.push({ year: yr, q: q, code: x.code, due: x.due, amount: x.amount });
+            list.push({ year: yr, q: q, code: x.code, due: x.due });
           }
         });
       }
@@ -2617,8 +2617,10 @@ main{padding:12px 14px 96px}
     box.hidden = false;
     box.classList.toggle("soon", soon);
     note.hidden = !soon;
-    note.textContent = "Due soon: BIR " + whats + " \u2014 " + dueDaysText(left) +
-      " (" + dueText(w.due) + ").";
+    if (soon) {
+      note.textContent = "Due soon: BIR " + whats + " \u2014 " + dueDaysText(left) +
+        " (" + dueText(w.due) + ").";
+    }
   }
 
   function icsDate(d) {
@@ -2632,14 +2634,13 @@ main{padding:12px 14px 96px}
   // One all-day calendar event for each form, with a reminder one day before.
   function taxCalendarText(list) {
     var stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+    var desc = icsText("Based on your Tindahan POS records. Check with BIR or your bookkeeper before you file. If the due date is a weekend or holiday, file on the next working day.");
     var lines = [
       "BEGIN:VCALENDAR", "VERSION:2.0",
-      "PRODID:-//Tindahan POS//BIR due dates//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"
+      "PRODID:-//Tindahan POS//BIR due dates//EN", "CALSCALE:GREGORIAN"
     ];
     list.forEach(function (x) {
       var title = "BIR Form " + x.code + " - " + quarterName(x.year, x.q) + " due";
-      var est = x.amount == null ? "Amount depends on your deductions." :
-        "Estimated tax: PHP " + (x.amount / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ".";
       var d = new Date(x.due);
       var next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
       lines.push(
@@ -2649,7 +2650,7 @@ main{padding:12px 14px 96px}
         "DTSTART;VALUE=DATE:" + icsDate(d),
         "DTEND;VALUE=DATE:" + icsDate(next),
         "SUMMARY:" + icsText(title),
-        "DESCRIPTION:" + icsText(est + " Based on your Tindahan POS records. Check with BIR or your bookkeeper before you file. If the due date is a weekend or holiday, file on the next working day."),
+        "DESCRIPTION:" + desc,
         "BEGIN:VALARM", "TRIGGER:-P1D", "ACTION:DISPLAY",
         "DESCRIPTION:" + icsText(title), "END:VALARM", "END:VEVENT"
       );
@@ -2659,6 +2660,7 @@ main{padding:12px 14px 96px}
   }
 
   function saveTaxCalendar() {
+    // Up to 8 dates: about one year of returns.
     var list = upcomingTaxDue().slice(0, 8);
     if (!list.length) { toast("No BIR form due ahead"); return; }
     var name = "bir-due-dates-" + todayStr() + ".ics";
