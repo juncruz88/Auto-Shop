@@ -6,6 +6,7 @@ import { IconButton } from '../components/IconButton'
 import { SearchField } from '../components/SearchField'
 import { SegmentedControl } from '../components/SegmentedControl'
 import { copyText } from '../lib/clipboard'
+import { DAYS_LOW, dailyUse, daysLeft } from '../lib/days'
 import { MAX_ITEMS, dateLabel, figureFit, round2, stockLevel } from '../lib/format'
 import { useStore } from '../lib/store'
 import type { Notify } from '../lib/toast'
@@ -32,6 +33,7 @@ export function InventoryView({ onEdit, onNew, notify }: Props) {
   const lowCount = state.items.filter((item) => stockLevel(item.stock, item.lowAt) !== 'ok').length
   const outCount = state.items.filter((item) => item.stock <= 0).length
   const stockValue = round2(state.items.reduce((sum, item) => sum + item.cost * item.stock, 0))
+  const perDay = useMemo(() => dailyUse(state.sales), [state.sales])
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -166,6 +168,7 @@ export function InventoryView({ onEdit, onNew, notify }: Props) {
                 key={item.id}
                 item={item}
                 money={money}
+                perDay={perDay.get(item.id)}
                 onEdit={() => onEdit(item)}
                 onStock={(delta) => actions.adjustStock(item.id, delta)}
               />
@@ -217,15 +220,19 @@ function Stat({
 function ItemRow({
   item,
   money,
+  perDay,
   onEdit,
   onStock,
 }: {
   item: Item
   money: (value: number) => string
+  /** Pieces sold per day over the last two weeks, when the item sold. */
+  perDay?: number
   onEdit: () => void
   onStock: (delta: number) => void
 }) {
   const level = stockLevel(item.stock, item.lowAt)
+  const left = daysLeft(item.stock, perDay)
   const badge =
     level === 'out'
       ? 'bg-danger-tint text-danger'
@@ -253,9 +260,20 @@ function ItemRow({
 
       <span className="hidden w-[84px] shrink-0 text-right text-[13.5px] font-semibold tabular-nums sm:block">{money(item.price)}</span>
 
-      <span className={`inline-flex h-7 shrink-0 items-center rounded-full px-2 text-[11.5px] font-semibold tabular-nums ${badge}`}>
-        {item.stock <= 0 ? 'Out' : `${item.stock} in stock`}
-      </span>
+      <div className="flex shrink-0 flex-col items-end gap-0.5">
+        <span className={`inline-flex h-7 items-center rounded-full px-2 text-[11.5px] font-semibold tabular-nums ${badge}`}>
+          {item.stock <= 0 ? 'Out' : `${item.stock} in stock`}
+        </span>
+        {left && (
+          <span
+            className={`text-[10.5px] leading-none font-medium whitespace-nowrap tabular-nums ${
+              left.days <= DAYS_LOW ? 'text-amber-ink' : 'text-muted'
+            }`}
+          >
+            {left.label}
+          </span>
+        )}
+      </div>
 
       <span className="flex shrink-0 items-center gap-0.5">
         <IconButton

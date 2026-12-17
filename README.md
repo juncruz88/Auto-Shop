@@ -9,9 +9,12 @@ day, month and year back in reports.
   a payment step that takes the cash handed over and works out the change
   before the sale is filed and the units leave stock.
 - **Inventory** — up to **2,000 items**, each with name, category, barcode,
-  selling price, cost price, stock and a low-stock threshold. Search, filter
-  by low/out of stock, nudge stock with ±, edit or delete in a sheet, or load
-  a whole catalogue from a CSV file (see below).
+  selling price, cost price, stock and a low-stock threshold. Each item also
+  shows how many days its stock will last at the rate it sold over the last
+  two weeks; 3 days or less stands out in amber. An item with no sale in that
+  time shows no figure. Search, filter by low/out of stock, nudge stock with
+  ±, edit or delete in a sheet, or load a whole catalogue from a CSV file (see
+  below).
 - **Reports** — daily, monthly and yearly views with revenue, sales, units,
   average sale, profit, a revenue-per-hour/day/month chart, best sellers and
   the day's individual sales, each of which can be restored to put its units
@@ -197,6 +200,9 @@ them into the Android project without invoking Gradle.
 - `src/lib/pin.ts` — the PIN lock: a salted hash kept in its own key, apart
   from the shop data, so a backup never carries it. It is a simple lock for a
   shop phone, not strong security.
+- `src/lib/days.ts` — days of stock left: each item's sales over the last two
+  weeks, packs counted as their pieces, divided by the days the shop has
+  traded, then the stock on hand divided by that rate.
 - `src/lib/storage.ts` — the files on the phone: one shop file, one file per
   month of sales, the spare copy behind each, the JSON backup pair and the
   month-file archive.
