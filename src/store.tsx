@@ -86,8 +86,7 @@ export type Action =
   | { type: 'appt/delete'; id: ID }
   | { type: 'appt/setStatus'; id: ID; status: ApptStatus }
   | { type: 'reminder/add'; reminder: Reminder }
-  | { type: 'reminder/done'; id: ID }
-  | { type: 'reminder/delete'; id: ID }
+  | { type: 'reminder/remove'; id: ID }
   | { type: 'settings/save'; settings: ShopSettings; taxRate: number }
   | { type: 'data/import'; state: AppState }
   | { type: 'data/merge'; incoming: AppState }
@@ -240,6 +239,9 @@ export function reducer(state: AppState, action: Action): AppState {
         customers,
         vehicles,
         appointments: state.appointments.filter((a) => liveVehicleIds.has(a.vehicleId)),
+        reminders: (state.reminders ?? []).filter(
+          (reminder) => !reminder.vehicleId || liveVehicleIds.has(reminder.vehicleId),
+        ),
       };
     }
 
@@ -250,6 +252,7 @@ export function reducer(state: AppState, action: Action): AppState {
         customers: state.customers.filter((c) => c.id !== action.id),
         vehicles: state.vehicles.filter((v) => v.customerId !== action.id),
         appointments: state.appointments.filter((a) => a.customerId !== action.id),
+        reminders: (state.reminders ?? []).filter((r) => r.customerId !== action.id),
       };
     }
 
@@ -616,7 +619,9 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'reminder/add': {
       const reminder = action.reminder;
       const note = reminder.note.trim().slice(0, 200);
+      const reminders = state.reminders ?? [];
       if (!reminder.id || !note || !/^\d{4}-\d{2}-\d{2}$/.test(reminder.dueDate)) return state;
+      if (reminders.some((entry) => entry.id === reminder.id)) return state;
       if (!state.customers.some((customer) => customer.id === reminder.customerId)) return state;
       const vehicle = reminder.vehicleId
         ? state.vehicles.find(
@@ -632,22 +637,10 @@ export function reducer(state: AppState, action: Action): AppState {
         note,
         createdAt: reminder.createdAt,
       };
-      return { ...state, reminders: [clean, ...(state.reminders ?? [])] };
+      return { ...state, reminders: [clean, ...reminders] };
     }
 
-    case 'reminder/done': {
-      const reminders = state.reminders ?? [];
-      if (!reminders.some((reminder) => reminder.id === action.id && !reminder.doneAt)) return state;
-      const doneAt = new Date().toISOString();
-      return {
-        ...state,
-        reminders: reminders.map((reminder) =>
-          reminder.id === action.id ? { ...reminder, doneAt } : reminder,
-        ),
-      };
-    }
-
-    case 'reminder/delete': {
+    case 'reminder/remove': {
       const reminders = state.reminders ?? [];
       if (!reminders.some((reminder) => reminder.id === action.id)) return state;
       return {

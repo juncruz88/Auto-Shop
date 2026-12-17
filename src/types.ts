@@ -170,8 +170,6 @@ export interface Reminder {
   dueDate: string;
   note: string;
   createdAt: string;
-  /** Set when the shop finished the reminder. */
-  doneAt?: string;
 }
 
 export interface Appointment {
@@ -250,7 +248,7 @@ export interface AppState {
   expenses?: Expense[];
   dayCloses: DayClose[];
   appointments: Appointment[];
-  /** Reminders, open and done. Older backups have none. */
+  /** Reminders to follow up, newest first. Older backups have none. */
   reminders?: Reminder[];
   settings: ShopSettings;
   nextJobNumber: number;

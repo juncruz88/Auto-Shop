@@ -552,7 +552,6 @@ function remindersFrom(
     seen.add(id);
     const vehicle = vehicles.get(cleanText(entry.vehicleId, 64));
     const vehicleId = vehicle && vehicle.customerId === customerId ? vehicle.id : undefined;
-    const doneAt = isoOrNull(entry.doneAt);
     items.push({
       id,
       customerId,
@@ -560,7 +559,6 @@ function remindersFrom(
       dueDate,
       note,
       createdAt: isoOr(entry.createdAt),
-      ...(doneAt ? { doneAt } : {}),
     });
   }
   return { items, skipped };

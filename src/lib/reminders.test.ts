@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Reminder } from '../types';
-import { openReminders, reminderWhen } from './reminders';
+import { remindersByDue, reminderWhen } from './reminders';
 
 const reminder = (overrides: Partial<Reminder> = {}): Reminder => ({
   id: 'rem-1',
@@ -24,26 +24,22 @@ describe('reminderWhen', () => {
   });
 });
 
-describe('openReminders', () => {
-  it('keeps open reminders, the most overdue or soonest first', () => {
+describe('remindersByDue', () => {
+  it('puts the most overdue or soonest first, then the oldest first', () => {
     const list = [
       reminder({ id: 'later', dueDate: '2026-12-24' }),
-      reminder({ id: 'done', dueDate: '2026-12-10', doneAt: '2026-12-10T10:00:00.000Z' }),
       reminder({ id: 'today', dueDate: '2026-12-17' }),
       reminder({ id: 'late-b', dueDate: '2026-12-15', createdAt: '2026-12-02T09:00:00.000Z' }),
       reminder({ id: 'late-a', dueDate: '2026-12-15', createdAt: '2026-12-01T09:00:00.000Z' }),
     ];
 
-    expect(openReminders(list).map((entry) => entry.id)).toEqual([
+    expect(remindersByDue(list).map((entry) => entry.id)).toEqual([
       'late-a',
       'late-b',
       'today',
       'later',
     ]);
-  });
-
-  it('has nothing open when every reminder is done', () => {
-    expect(openReminders([reminder({ doneAt: '2026-12-17T10:00:00.000Z' })])).toEqual([]);
-    expect(openReminders()).toEqual([]);
+    expect(list.map((entry) => entry.id)).toEqual(['later', 'today', 'late-b', 'late-a']);
+    expect(remindersByDue()).toEqual([]);
   });
 });

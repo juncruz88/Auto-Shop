@@ -28,7 +28,7 @@ export default function ReminderModal({ onClose }: { onClose: () => void }) {
   }
 
   function save() {
-    if (!customerId || !note.trim() || !dueDate) return;
+    if (!valid) return;
     dispatch({
       type: 'reminder/add',
       reminder: {

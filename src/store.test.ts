@@ -904,6 +904,16 @@ describe('reminder actions', () => {
         plate: '',
         mileage: 0,
       },
+      {
+        id: 'veh-2',
+        customerId: 'cust-2',
+        year: 2021,
+        make: 'Toyota',
+        model: 'Corolla',
+        vin: '',
+        plate: '',
+        mileage: 0,
+      },
     ],
   });
 
@@ -942,19 +952,97 @@ describe('reminder actions', () => {
         reminder: reminder({ customerId: 'cust-2', vehicleId: 'veh-1' }),
       }),
     ).toBe(state);
+
+    const added = reducer(state, { type: 'reminder/add', reminder: reminder() });
+    expect(reducer(added, { type: 'reminder/add', reminder: reminder() })).toBe(added);
   });
 
-  it('marks a reminder done once, deletes it, and ignores missing ones', () => {
+  it('removes a reminder and ignores a missing one', () => {
     const added = reducer(withCustomer(), { type: 'reminder/add', reminder: reminder() });
-    const done = reducer(added, { type: 'reminder/done', id: 'rem-1' });
+    const removed = reducer(added, { type: 'reminder/remove', id: 'rem-1' });
 
-    expect(done.reminders?.[0].doneAt).toEqual(expect.any(String));
-    expect(reducer(done, { type: 'reminder/done', id: 'rem-1' })).toBe(done);
-    expect(reducer(done, { type: 'reminder/done', id: 'missing' })).toBe(done);
+    expect(removed.reminders).toEqual([]);
+    expect(reducer(removed, { type: 'reminder/remove', id: 'missing' })).toBe(removed);
+  });
 
-    const deleted = reducer(done, { type: 'reminder/delete', id: 'rem-1' });
-    expect(deleted.reminders).toEqual([]);
-    expect(reducer(deleted, { type: 'reminder/delete', id: 'missing' })).toBe(deleted);
+  it('clears reminders when a customer is deleted', () => {
+    const state: AppState = {
+      ...shopState([], []),
+      jobs: [],
+      customers: [
+        {
+          id: 'cust-1',
+          name: 'Ana Cruz',
+          phone: '',
+          email: '',
+          address: '',
+          notes: '',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          id: 'cust-2',
+          name: 'Ben Lim',
+          phone: '',
+          email: '',
+          address: '',
+          notes: '',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      vehicles: [
+        {
+          id: 'veh-1',
+          customerId: 'cust-1',
+          year: 2020,
+          make: 'Toyota',
+          model: 'Hilux',
+          vin: '',
+          plate: '',
+          mileage: 0,
+        },
+        {
+          id: 'veh-2',
+          customerId: 'cust-2',
+          year: 2021,
+          make: 'Toyota',
+          model: 'Corolla',
+          vin: '',
+          plate: '',
+          mileage: 0,
+        },
+      ],
+      reminders: [
+        reminder({ id: 'rem-wide', vehicleId: undefined }),
+        reminder({ id: 'rem-vehicle' }),
+        reminder({ id: 'rem-other', customerId: 'cust-2', vehicleId: 'veh-2' }),
+      ],
+    };
+
+    const next = reducer(state, { type: 'customer/delete', id: 'cust-1' });
+
+    expect(next.reminders?.map((entry) => entry.id)).toEqual(['rem-other']);
+  });
+
+  it('clears reminders for a vehicle removed from a customer', () => {
+    const state: AppState = {
+      ...withCustomer(),
+      jobs: [],
+      reminders: [
+        reminder({ id: 'rem-wide', vehicleId: undefined }),
+        reminder({ id: 'rem-vehicle' }),
+        reminder({ id: 'rem-other', customerId: 'cust-2', vehicleId: 'veh-2' }),
+      ],
+    };
+    const customer = state.customers[0];
+    const keptVehicle = { ...state.vehicles[0], id: 'veh-3' };
+
+    const next = reducer(state, {
+      type: 'customer/save',
+      customer,
+      vehicles: [keptVehicle],
+    });
+
+    expect(next.reminders?.map((entry) => entry.id)).toEqual(['rem-wide', 'rem-other']);
   });
 });
 

@@ -12,15 +12,10 @@ const mocks = vi.hoisted(() => ({
     reminders: [] as Reminder[],
   },
   dispatch: vi.fn(),
-  money: (value: number) => `₱${value.toFixed(2)}`,
 }));
 
 vi.mock('../store', () => ({
-  useShop: () => ({
-    state: mocks.state,
-    dispatch: mocks.dispatch,
-    money: mocks.money,
-  }),
+  useShop: () => ({ state: mocks.state, dispatch: mocks.dispatch }),
 }));
 
 const ana: Customer = {
@@ -63,14 +58,6 @@ beforeEach(() => {
       note: 'Ask for fleet invoice',
       createdAt: '2026-12-02T09:00:00.000Z',
     },
-    {
-      id: 'rem-done',
-      customerId: 'cust-1',
-      dueDate: addDays(-5),
-      note: 'Old reminder',
-      createdAt: '2026-11-01T09:00:00.000Z',
-      doneAt: '2026-11-02T09:00:00.000Z',
-    },
   ];
   mocks.dispatch.mockReset();
 });
@@ -81,7 +68,7 @@ afterEach(() => {
 });
 
 describe('RemindersCard', () => {
-  it('lists open reminders with the most overdue first', () => {
+  it('lists reminders with the most overdue first', () => {
     render(<RemindersCard />);
 
     const items = screen.getAllByRole('listitem');
@@ -91,16 +78,15 @@ describe('RemindersCard', () => {
     expect(items[0].textContent).toContain('Overdue by 2 days');
     expect(items[1].textContent).toContain('Ask for fleet invoice');
     expect(items[1].textContent).toContain('Today');
-    expect(screen.queryByText('Old reminder')).toBeNull();
   });
 
-  it('marks a reminder done', () => {
+  it('clears a reminder on Done', () => {
     render(<RemindersCard />);
 
     const first = screen.getAllByRole('listitem')[0];
     fireEvent.click(within(first).getByRole('button', { name: 'Done' }));
 
-    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'reminder/done', id: 'rem-overdue' });
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'reminder/remove', id: 'rem-overdue' });
   });
 
   it('asks before deleting a reminder', () => {
@@ -110,7 +96,7 @@ describe('RemindersCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete reminder Call about brakes' }));
 
     expect(confirm).toHaveBeenCalledWith('Delete this reminder?');
-    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'reminder/delete', id: 'rem-overdue' });
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'reminder/remove', id: 'rem-overdue' });
   });
 
   it('does not delete when the question is declined', () => {

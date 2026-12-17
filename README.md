@@ -259,7 +259,8 @@ next oil change**. Tap **Save reminder**.
 
 Open reminders show on **Overview**, with the most overdue first. Each row shows the customer,
 the vehicle, the due day and a badge such as **Overdue by 2 days**, **Today** or **In 5 days**.
-Tap **Done** to clear a reminder, or **Delete** to remove it. Reminders travel with a backup file
+Tap **Done** to clear a reminder, or **Delete** to remove it. When you delete a customer or a
+vehicle, its reminders are removed too. Reminders travel with a backup file
 and with **Add work from another phone**.
 
 ## Customer and vehicle history

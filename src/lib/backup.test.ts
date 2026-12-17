@@ -526,7 +526,7 @@ describe('readBackup', () => {
     });
   });
 
-  it('restores reminders and repairs bad ones', () => {
+  it('restores reminders and skips bad ones', () => {
     const raw = fixture();
     (raw as Record<string, unknown>).reminders = [
       {
@@ -546,7 +546,6 @@ describe('readBackup', () => {
         vehicleId: 'missing',
         dueDate: '2026-03-04',
         note: 'Whole customer',
-        doneAt: '2026-03-04T10:00:00.000Z',
         createdAt: CREATED,
       },
     ];
@@ -567,7 +566,6 @@ describe('readBackup', () => {
       customerId: 'c1',
       dueDate: '2026-03-04',
       note: 'Whole customer',
-      doneAt: '2026-03-04T10:00:00.000Z',
     });
     expect(preview.state.reminders?.[1].vehicleId).toBeUndefined();
   });

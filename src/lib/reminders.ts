@@ -4,14 +4,14 @@ import type { Reminder, Tone } from '../types';
 const DAY_MS = 86_400_000;
 
 /** Whole days from one calendar day to another. Negative means the day has passed. */
-export function daysUntil(dueDate: string, from = new Date()): number {
+function daysUntil(dueDate: string, from = new Date()): number {
   const due = new Date(`${dueDate}T12:00:00`);
   const start = new Date(from.getFullYear(), from.getMonth(), from.getDate(), 12);
   if (Number.isNaN(due.getTime())) return Number.NaN;
   return Math.round((due.getTime() - start.getTime()) / DAY_MS);
 }
 
-export interface ReminderWhen {
+interface ReminderWhen {
   label: string;
   tone: Tone;
 }
@@ -26,9 +26,9 @@ export function reminderWhen(dueDate: string, now = new Date()): ReminderWhen {
   return { label: `In ${days} days`, tone: 'slate' };
 }
 
-/** Open reminders, the most overdue or soonest first. */
-export function openReminders(reminders: Reminder[] = []): Reminder[] {
-  return reminders
-    .filter((reminder) => !reminder.doneAt)
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt.localeCompare(b.createdAt));
+/** Reminders in due order, the most overdue or soonest first. */
+export function remindersByDue(reminders: Reminder[] = []): Reminder[] {
+  return [...reminders].sort(
+    (a, b) => a.dueDate.localeCompare(b.dueDate) || a.createdAt.localeCompare(b.createdAt),
+  );
 }

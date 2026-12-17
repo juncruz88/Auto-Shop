@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { useShop } from '../store';
 import { prettyDate, vehicleName } from '../lib/format';
-import { openReminders, reminderWhen } from '../lib/reminders';
+import { remindersByDue, reminderWhen } from '../lib/reminders';
 import { Badge, Button, Empty } from './ui';
 import ReminderModal from './ReminderModal';
 
 export default function RemindersCard() {
   const { state, dispatch } = useShop();
   const [adding, setAdding] = useState(false);
-  const reminders = openReminders(state.reminders);
+  const reminders = remindersByDue(state.reminders);
   const customerOf = (id: string) => state.customers.find((customer) => customer.id === id);
   const vehicleOf = (id?: string) => state.vehicles.find((vehicle) => vehicle.id === id);
 
@@ -45,7 +45,7 @@ export default function RemindersCard() {
                   <Button
                     variant="secondary"
                     size="sm"
-                    onClick={() => dispatch({ type: 'reminder/done', id: reminder.id })}
+                    onClick={() => dispatch({ type: 'reminder/remove', id: reminder.id })}
                   >
                     Done
                   </Button>
@@ -55,7 +55,7 @@ export default function RemindersCard() {
                     aria-label={`Delete reminder ${reminder.note}`}
                     onClick={() => {
                       if (window.confirm('Delete this reminder?')) {
-                        dispatch({ type: 'reminder/delete', id: reminder.id });
+                        dispatch({ type: 'reminder/remove', id: reminder.id });
                       }
                     }}
                   >
