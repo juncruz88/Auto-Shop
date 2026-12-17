@@ -233,6 +233,11 @@ main{padding:12px 14px 96px}
 .disc-row .chips{justify-content:flex-end;flex-wrap:wrap}
 .disc-row .chips button{height:32px;padding:0 12px;font-size:12px}
 .disc-row .chips button[aria-pressed="true"]{background:var(--brand);border-color:var(--brand);color:#fff}
+.tax-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.tax-head h3{margin-bottom:0}
+.tax-year{height:34px;border:1px solid var(--line);border-radius:9px;background:#fff;padding:0 8px;font-size:12.5px;font-weight:600;color:var(--ink);outline:0}
+.tax-year:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+#taxModeChips button[aria-pressed="true"],#taxQuarterChips button[aria-pressed="true"]{background:var(--brand);border-color:var(--brand);color:#fff}
 .disc-line{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin:-4px 0 10px}
 .disc-line strong{color:var(--ink)}
 .disc-line[hidden]{display:none}
@@ -426,6 +431,29 @@ main{padding:12px 14px 96px}
         <p class="muted">Cash in is cash sales plus utang payments. Utang sales and GCash sales are not cash. The drawer also adds the opening float and takes off cash out.</p>
       </div>
 
+      <div class="card" id="taxCard">
+        <div class="tax-head">
+          <h3>BIR tax</h3>
+          <select id="taxYear" class="tax-year" aria-label="Tax year"></select>
+        </div>
+        <div class="chips cash" id="taxModeChips">
+          <button type="button" data-tax-mode="percent" aria-pressed="true">3% percentage</button>
+          <button type="button" data-tax-mode="eight" aria-pressed="false">8% income tax</button>
+        </div>
+        <div class="chips cash" id="taxQuarterChips" style="margin-top:6px">
+          <button type="button" data-tax-q="1" aria-pressed="false">Q1</button>
+          <button type="button" data-tax-q="2" aria-pressed="false">Q2</button>
+          <button type="button" data-tax-q="3" aria-pressed="false">Q3</button>
+          <button type="button" data-tax-q="4" aria-pressed="false">Q4</button>
+        </div>
+        <div class="stat-row" id="taxStats"></div>
+        <p class="limitline over" id="taxWarn" hidden></p>
+        <ul class="ledger" id="taxForms"></ul>
+        <button class="btn ghost" id="taxShareBtn" style="width:100%;margin-top:8px">Share BIR worksheet</button>
+        <p class="muted" id="taxNote" style="margin-top:8px"></p>
+        <p class="muted" style="margin-top:6px">Registration: Form 1901 for a new business, or Form 1905 to update your details. Keep Form 2303, your invoices and books.</p>
+      </div>
+
       <div class="card">
         <h3>Top sellers</h3>
         <ul class="top" id="topList"></ul>
@@ -439,7 +467,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.74</p>
+        <p class="muted" id="appVersion">Version 1.75</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -549,10 +577,12 @@ main{padding:12px 14px 96px}
   var credits = [];
   var expenses = [];
   var closes = [];
-  var meta = { lastBackup: null, lastRestore: null, autoBackupOn: null, autoBackupSaved: null, autoBackupSince: null, float: 0, phones: {}, limits: {}, seq: 0 };
+  var meta = { lastBackup: null, lastRestore: null, autoBackupOn: null, autoBackupSaved: null, autoBackupSince: null, float: 0, phones: {}, limits: {}, seq: 0, taxMode: "percent" };
   var undoSnap = null;
   var currentTab = "sell";
   var reportRange = "today";
+  var taxYear = new Date().getFullYear();
+  var taxQuarter = Math.floor(new Date().getMonth() / 3) + 1;
   var counting = false;
   var countMap = {};
   var saveFail = {};
@@ -2338,6 +2368,263 @@ main{padding:12px 14px 96px}
     }).join("") : '<li class="muted">No saved close yet.</li>';
   }
 
+  /* ---------------------------------------------------------------- BIR tax */
+  var TAX_CAP = 300000000;    // \u20B13,000,000: VAT threshold and 8% ceiling.
+  var TAX_EXEMPT = 25000000;  // \u20B1250,000: 8% income tax exemption.
+
+  function taxMode() { return meta.taxMode === "eight" ? "eight" : "percent"; }
+
+  function quarterRange(year, q) {
+    return {
+      from: new Date(year, (q - 1) * 3, 1).getTime(),
+      to: new Date(year, q * 3, 1).getTime()
+    };
+  }
+
+  function yearRange(year) {
+    return { from: new Date(year, 0, 1).getTime(), to: new Date(year + 1, 0, 1).getTime() };
+  }
+
+  function grossBetween(from, to) {
+    return sales.reduce(function (a, s) { return s.ts >= from && s.ts < to ? a + s.total : a; }, 0);
+  }
+
+  function quarterGross(year, q) {
+    var b = quarterRange(year, q);
+    return grossBetween(b.from, b.to);
+  }
+
+  function yearGross(year) {
+    var b = yearRange(year);
+    return grossBetween(b.from, b.to);
+  }
+
+  // Gross sales from January 1 to the end of that quarter, for the 8% option.
+  function cumGross(year, q) {
+    if (q < 1) return 0;
+    return grossBetween(new Date(year, 0, 1).getTime(), quarterRange(year, q).to);
+  }
+
+  function eightTax(cum) {
+    return Math.round(Math.max(0, cum - TAX_EXEMPT) * 0.08);
+  }
+
+  // Income tax due for the quarter; Q4 has no 1701Q, so it is the 1701A balance.
+  function incomeTaxDue(year, q) {
+    if (q > 3) return eightTax(yearGross(year)) - eightTax(cumGross(year, 3));
+    return eightTax(cumGross(year, q)) - eightTax(cumGross(year, q - 1));
+  }
+
+  function taxDueDate(year, q, kind) {
+    if (kind === "annual") return new Date(year + 1, 3, 15).getTime(); // Apr 15 next year
+    if (kind === "income") return new Date(year, q * 3 + 1, 15).getTime(); // May 15, Aug 15, Nov 15
+    return new Date(year, q * 3, 25).getTime(); // 25 days after quarter end
+  }
+
+  function dueText(ts) {
+    return new Date(ts).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" });
+  }
+
+  function quarterName(year, q) { return "Q" + q + " " + year; }
+
+  function quarterSpan(year, q) {
+    var a = new Date(year, (q - 1) * 3, 1);
+    var b = new Date(year, q * 3, 0);
+    var f = function (d) { return d.toLocaleDateString("en-PH", { month: "short", day: "numeric" }); };
+    return f(a) + " \u2013 " + f(b) + ", " + year;
+  }
+
+  // Everything the card and the worksheet show for one year and quarter.
+  function taxFacts(year, q) {
+    var mode = taxMode();
+    var yr = yearRange(year);
+    var f = {
+      mode: mode, year: year, q: q, capHit: yearGross(year) > TAX_CAP,
+      qGross: quarterGross(year, q), yGross: yearGross(year),
+      yCogs: cogsOf(sales.filter(function (s) { return s.ts >= yr.from && s.ts < yr.to; })),
+      forms: []
+    };
+    if (mode === "eight") {
+      f.cum = cumGross(year, q);
+      f.cumTax = eightTax(f.cum);
+      f.paidBefore = q > 3 ? eightTax(cumGross(year, 3)) : eightTax(cumGross(year, q - 1));
+      f.taxDue = incomeTaxDue(year, q);
+      f.annualTax = eightTax(f.yGross);
+      f.annualPaid = eightTax(cumGross(year, 3));
+      f.annualAfter = f.annualTax - f.annualPaid;
+      f.taxable = Math.max(0, f.cum - TAX_EXEMPT);
+      if (q <= 3) {
+        f.forms.push({ code: "1701Q", name: "Quarterly income tax return (8%)",
+          due: taxDueDate(year, q, "income"), amount: f.taxDue });
+      } else {
+        f.forms.push({ code: "1701A", name: "Annual income tax return (8%)",
+          due: taxDueDate(year, q, "annual"), amount: f.annualAfter });
+      }
+    } else {
+      f.pct = Math.round(f.qGross * 0.03);
+      f.forms.push({ code: "2551Q", name: "Quarterly percentage tax return",
+        due: taxDueDate(year, q, "pct"), amount: f.pct });
+      if (q <= 3) {
+        f.forms.push({ code: "1701Q", name: "Quarterly income tax return",
+          due: taxDueDate(year, q, "income"), amount: null });
+      } else {
+        f.forms.push({ code: "1701A", name: "Annual income tax return",
+          due: taxDueDate(year, q, "annual"), amount: null });
+      }
+    }
+    return f;
+  }
+
+  function renderTax() {
+    var year = taxYear;
+    var q = taxQuarter;
+    var f = taxFacts(year, q);
+    var yearSel = el("taxYear");
+    if (!yearSel.options.length) {
+      var nowY = new Date().getFullYear();
+      for (var y = nowY; y >= nowY - 4; y--) {
+        var o = document.createElement("option");
+        o.value = String(y);
+        o.textContent = String(y);
+        yearSel.appendChild(o);
+      }
+    }
+    yearSel.value = String(year);
+    Array.prototype.forEach.call(el("taxModeChips").querySelectorAll("[data-tax-mode]"), function (b) {
+      b.setAttribute("aria-pressed", b.getAttribute("data-tax-mode") === f.mode ? "true" : "false");
+    });
+    Array.prototype.forEach.call(el("taxQuarterChips").querySelectorAll("[data-tax-q]"), function (b) {
+      b.setAttribute("aria-pressed", Number(b.getAttribute("data-tax-q")) === q ? "true" : "false");
+    });
+
+    if (f.mode === "eight") {
+      el("taxStats").innerHTML =
+        stat("Quarter sales", money(f.qGross)) +
+        stat(q > 3 ? "1701A tax due" : "1701Q tax due", money(f.taxDue)) +
+        stat("Year sales", money(f.yGross)) +
+        stat(q > 3 ? "Annual 8% tax" : "8% tax to date", q > 3 ? money(f.annualTax) : money(f.cumTax));
+    } else {
+      el("taxStats").innerHTML =
+        stat("Quarter sales", money(f.qGross)) +
+        stat("2551Q tax due", money(f.pct)) +
+        stat("Year sales", money(f.yGross)) +
+        stat("Year cost of goods", money(f.yCogs));
+    }
+
+    var warn = el("taxWarn");
+    warn.hidden = !f.capHit;
+    warn.textContent = f.capHit
+      ? "Year sales passed \u20B13,000,000. " +
+        (f.mode === "eight" ? "The 8% option may not apply. " : "You may need to register for VAT. ") +
+        "Ask BIR before you file."
+      : "";
+
+    el("taxForms").innerHTML = f.forms.map(function (x) {
+      return '<li><span class="lb">Form ' + x.code + " \u00B7 " + esc(x.name) +
+          "<small>" + quarterName(year, q) + " \u00B7 Due " + dueText(x.due) + "</small></span>" +
+        '<span class="am">' + (x.amount == null ? "\u2014<small>use deductions</small>" : money(x.amount)) + "</span></li>";
+    }).join("");
+
+    el("taxNote").textContent = f.mode === "eight"
+      ? "Based on sales recorded in this app. The \u20B1250,000 exemption is for business income only. Check with BIR or your bookkeeper before you file."
+      : "Based on sales recorded in this app. 1701Q and 1701A amounts depend on your deductions. Check with BIR or your bookkeeper before you file.";
+    fitMoney(el("taxCard"));
+  }
+
+  // Plain text for the share sheet: form numbers, due dates and the amounts.
+  function birWorksheet() {
+    var year = taxYear;
+    var q = taxQuarter;
+    var f = taxFacts(year, q);
+    var lines = [
+      "Tindahan POS \u00B7 BIR tax worksheet",
+      quarterName(year, q) + " \u00B7 " + (f.mode === "eight" ? "8% income tax" : "3% percentage tax"),
+      "Prepared: " + fmtDate(Date.now()),
+      "",
+      "SALES",
+      "Quarter gross sales (" + quarterSpan(year, q) + "): " + money(f.qGross),
+      "Year gross sales (Jan 1 \u2013 Dec 31, " + year + "): " + money(f.yGross),
+      "Year cost of goods (reference): " + money(f.yCogs)
+    ];
+    if (f.capHit) {
+      lines.push("", "WARNING: Year sales passed \u20B13,000,000. " +
+        (f.mode === "eight" ? "The 8% option may not apply. " : "You may need to register for VAT. ") +
+        "Ask BIR before you file.");
+    }
+    lines.push("");
+    if (f.mode === "eight") {
+      if (q <= 3) {
+        lines.push("FORM 1701Q \u00B7 QUARTERLY INCOME TAX RETURN (8% OPTION)",
+          "Period: " + quarterSpan(year, q) + " (cumulative from Jan 1)",
+          "Due: " + dueText(taxDueDate(year, q, "income")) + " (next working day if weekend or holiday)",
+          "Cumulative gross sales: " + money(f.cum),
+          "Exemption: " + money(TAX_EXEMPT),
+          "Taxable amount: " + money(f.taxable),
+          "8% tax to date: " + money(f.cumTax),
+          "Less tax paid in earlier quarters: " + money(f.paidBefore),
+          "Tax due: " + money(f.taxDue),
+          "");
+      } else {
+        lines.push("No 1701Q for Q4. The annual 1701A covers Q4.", "");
+      }
+      if (q <= 3) {
+        lines.push("FORM 1701A \u00B7 ANNUAL INCOME TAX RETURN (8% OPTION)",
+          "Period: Jan 1 \u2013 Dec 31, " + year,
+          "Due: " + dueText(taxDueDate(year, q, "annual")) + " (next working day if weekend or holiday)",
+          "Covers Q4 and the full year. Pick Q4 after Dec 31 for the full amounts.",
+          "",
+          "No 2551Q when you choose 8%. It replaces the 3% percentage tax.",
+          "");
+      } else {
+        lines.push("FORM 1701A \u00B7 ANNUAL INCOME TAX RETURN (8% OPTION)",
+          "Period: Jan 1 \u2013 Dec 31, " + year,
+          "Due: " + dueText(taxDueDate(year, q, "annual")) + " (next working day if weekend or holiday)",
+          "Year gross sales: " + money(f.yGross),
+          "Exemption: " + money(TAX_EXEMPT),
+          "Taxable amount: " + money(Math.max(0, f.yGross - TAX_EXEMPT)),
+          "8% tax for the year: " + money(f.annualTax),
+          "Less tax paid in Q1\u2013Q3: " + money(f.annualPaid),
+          "Balance due: " + money(f.annualAfter),
+          "",
+          "No 2551Q when you choose 8%. It replaces the 3% percentage tax.",
+          "");
+      }
+    } else {
+      lines.push("FORM 2551Q \u00B7 QUARTERLY PERCENTAGE TAX RETURN",
+        "Period: " + quarterSpan(year, q),
+        "Due: " + dueText(taxDueDate(year, q, "pct")) + " (next working day if weekend or holiday)",
+        "Gross sales: " + money(f.qGross),
+        "Rate: 3%",
+        "Percentage tax due: " + money(f.pct),
+        "");
+      if (q <= 3) {
+        lines.push("FORM 1701Q \u00B7 QUARTERLY INCOME TAX RETURN (GRADUATED RATES)",
+          "Period: " + quarterSpan(year, q),
+          "Due: " + dueText(taxDueDate(year, q, "income")) + " (next working day if weekend or holiday)",
+          "Gross sales: " + money(f.qGross),
+          "Income tax due: use your deductions. Ask your bookkeeper.",
+          "");
+      } else {
+        lines.push("FORM 1701A \u00B7 ANNUAL INCOME TAX RETURN (GRADUATED RATES)",
+          "Period: Jan 1 \u2013 Dec 31, " + year,
+          "Due: " + dueText(taxDueDate(year, q, "annual")) + " (next working day if weekend or holiday)",
+          "Year gross sales: " + money(f.yGross),
+          "Year cost of goods: " + money(f.yCogs),
+          "Income tax due: use your deductions or 40% OSD. Ask your bookkeeper.",
+          "");
+      }
+    }
+    lines.push("FORMS TO HAVE ON FILE",
+      "Registration: Form 1901 (new business) or Form 1905 (update details). Keep Form 2303, your invoices and books.",
+      f.mode === "eight"
+        ? "Quarterly: 1701Q for Q1\u2013Q3 (due May 15, Aug 15, Nov 15). Q4 is covered by 1701A."
+        : "Quarterly: 2551Q (due 25 days after the quarter) and 1701Q for Q1\u2013Q3 (due May 15, Aug 15, Nov 15).",
+      "Annual: 1701A (business income only) or 1701 (with salary or itemized deductions), due Apr 15.",
+      "",
+      "This worksheet uses the sales recorded in this app. Rates and deadlines can change. Check with BIR or your bookkeeper before you file.");
+    return lines.join("\n");
+  }
+
   // Numbers for the picked report range as plain text, for a partner or a notes app.
   function rangeSummary() {
     var from = rangeStart(reportRange);
@@ -2510,6 +2797,7 @@ main{padding:12px 14px 96px}
     renderChart();
     renderClose();
     renderCloseList();
+    renderTax();
     renderTop(list);
     renderTx(list, pays);
     renderLastBackup();
@@ -2656,6 +2944,7 @@ main{padding:12px 14px 96px}
       float: floatCents(),
       phones: meta.phones,
       limits: meta.limits,
+      taxMode: meta.taxMode,
       products: products,
       sales: sales,
       credits: credits,
@@ -2903,6 +3192,7 @@ main{padding:12px 14px 96px}
     meta.float = Math.max(0, Math.round(Number(data.float) || 0));
     meta.phones = normalizePhones(data.phones);
     meta.limits = normalizeLimits(data.limits);
+    meta.taxMode = data.taxMode === "eight" ? "eight" : "percent";
     cart = cart.filter(function (l) { return !!findProduct(l.id); });
     clearUndoSnapshot();
     meta.lastRestore = new Date().toISOString();
@@ -3550,6 +3840,28 @@ main{padding:12px 14px 96px}
     el("saveCloseBtn").addEventListener("click", saveClose);
     el("closeNote").addEventListener("input", function () { el("closeNote").dataset.dirty = "1"; });
 
+    el("taxModeChips").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-tax-mode]");
+      if (!b) return;
+      meta.taxMode = b.getAttribute("data-tax-mode") === "eight" ? "eight" : "percent";
+      persistMeta();
+      renderTax();
+    });
+    el("taxQuarterChips").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-tax-q]");
+      if (!b) return;
+      taxQuarter = Number(b.getAttribute("data-tax-q")) || taxQuarter;
+      renderTax();
+    });
+    el("taxYear").addEventListener("change", function () {
+      taxYear = Number(el("taxYear").value) || new Date().getFullYear();
+      renderTax();
+    });
+    el("taxShareBtn").addEventListener("click", function () {
+      shareText("BIR tax worksheet \u00B7 " + quarterName(taxYear, taxQuarter), birWorksheet(),
+        "bir-tax-" + taxYear + "-q" + taxQuarter + ".txt");
+    });
+
     el("countIn").addEventListener("input", function () {
       renderClose();
       // The result can be a long figure: measure that one box, not the whole page.
@@ -3605,6 +3917,7 @@ main{padding:12px 14px 96px}
       meta.float = 0;
       meta.phones = {};
       meta.limits = {};
+      meta.taxMode = "percent";
       cart = [];
       el("closeNote").value = "";
       delete el("closeNote").dataset.dirty;
@@ -3665,6 +3978,7 @@ main{padding:12px 14px 96px}
       meta.float = Math.max(0, Math.round(Number(m.float) || 0));
       meta.phones = normalizePhones(m.phones);
       meta.limits = normalizeLimits(m.limits);
+      meta.taxMode = m.taxMode === "eight" ? "eight" : "percent";
       meta.seq = Math.max(0, Math.floor(Number(m.seq) || 0));
     }
     meta.seq = Math.max(meta.seq, sales.reduce(function (a, s) { return Math.max(a, s.no || 0); }, 0));
