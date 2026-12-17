@@ -18,37 +18,42 @@ export default function ReceiveStockModal({
   );
   const [supplier, setSupplier] = useState(part.supplier ?? '');
 
+  const currentStock = part.stock ?? 0;
+  const hasQty = qtyText.trim() !== '';
   const qty = Number(qtyText);
-  const qtyOk = qtyText.trim() !== '' && Number.isInteger(qty) && qty > 0;
+  const qtyOk = hasQty && Number.isInteger(qty) && qty > 0;
   const trimmedCost = costText.trim();
+  const hasCost = trimmedCost !== '';
   const typedCost = Number(trimmedCost);
-  const costOk = trimmedCost === '' || (Number.isFinite(typedCost) && typedCost >= 0);
-  const unitCost =
-    costOk && trimmedCost !== '' ? Math.round(typedCost * 100) / 100 : undefined;
-  const newStock = (part.stock ?? 0) + (qtyOk ? qty : 0);
-  const newCost = costOk && trimmedCost !== '' ? Math.round(typedCost * 100) / 100 : part.cost;
+  const costOk = !hasCost || (Number.isFinite(typedCost) && typedCost >= 0);
+  const unitCost = costOk && hasCost ? Math.round(typedCost * 100) / 100 : undefined;
+  const newStock = currentStock + (qtyOk ? qty : 0);
+  const newCost = unitCost ?? part.cost;
   const margin = itemMargin(part.price, newCost);
-  const percent = margin && margin.percent !== null ? ` (${margin.percent}%)` : '';
+  const marginText = margin
+    ? `Margin ${money(margin.amount)}${margin.percent === null ? '' : ` (${margin.percent}%)`}`
+    : '';
   const valid = qtyOk && costOk;
 
   const costHint = !costOk
     ? 'Enter a cost of 0 or more, or leave it blank.'
-    : trimmedCost === '' && part.cost !== undefined
+    : !hasCost && part.cost !== undefined
       ? `Leave blank to keep ${money(part.cost)}.`
-      : margin
-        ? `What you paid for one unit. Margin ${money(margin.amount)}${percent} at the current price.`
+      : marginText
+        ? `What you paid for one unit. ${marginText} at the current price.`
         : 'Optional. What you paid for one unit to see the margin.';
 
-  const note = !qtyOk
-    ? 'Enter how many units arrived.'
-    : !costOk
-      ? 'Enter a cost of 0 or more.'
-      : `Stock ${part.stock ?? 0} → ${newStock}` +
-        (unitCost === undefined
-          ? part.cost === undefined
-            ? ''
-            : ` · cost stays ${money(part.cost)}`
-          : ` · cost ${money(unitCost)}`);
+  function note(): string {
+    if (!qtyOk) return 'Enter how many units arrived.';
+    if (!costOk) return 'Enter a cost of 0 or more.';
+    const cost =
+      unitCost !== undefined
+        ? ` · cost ${money(unitCost)}`
+        : part.cost !== undefined
+          ? ` · cost stays ${money(part.cost)}`
+          : '';
+    return `Stock ${currentStock} → ${newStock}${cost}`;
+  }
 
   function save() {
     if (!valid) return;
@@ -70,7 +75,7 @@ export default function ReceiveStockModal({
       size="sm"
       footer={
         <>
-          <span className="muted">{note}</span>
+          <span className="muted">{note()}</span>
           <div className="foot-actions">
             <Button variant="ghost" onClick={onClose}>
               Cancel
@@ -85,11 +90,7 @@ export default function ReceiveStockModal({
       <div className="form-grid cols-2">
         <Field
           label="Quantity"
-          hint={
-            qtyText.trim() !== '' && !qtyOk
-              ? 'Enter a whole number above 0.'
-              : 'How many units arrived.'
-          }
+          hint={hasQty && !qtyOk ? 'Enter a whole number above 0.' : 'How many units arrived.'}
         >
           <input
             type="number"
