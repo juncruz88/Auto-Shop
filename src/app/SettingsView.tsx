@@ -205,7 +205,10 @@ export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () =>
       : pending.state.payments
     const closes = pending.dayCopy ? mergeCloses(state.closes ?? [], pending.state.closes ?? []) : pending.state.closes
     const expenses = pending.dayCopy ? mergeExpenses(state.expenses ?? [], pending.state.expenses ?? []) : pending.state.expenses
-    actions.replaceAll({ ...pending.state, sales, payments, closes, expenses })
+    const archivedMonths = pending.dayCopy
+      ? [...new Set([...(state.archivedMonths ?? []), ...(pending.state.archivedMonths ?? [])])].sort()
+      : pending.state.archivedMonths
+    actions.replaceAll({ ...pending.state, sales, payments, closes, expenses, archivedMonths })
     notify(`Backup restored — ${pending.state.items.length.toLocaleString()} items and ${sales.length.toLocaleString()} sales`)
     setPending(null)
   }

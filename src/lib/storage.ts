@@ -16,6 +16,7 @@ export const SHOP_KEY = 'tally:v1'
 const SALES_PREFIX = 'tally:sales:'
 const PREV = ':prev'
 const SALES_KIND = 'tally-sales'
+const MONTH_KEY = /^\d{4}-(0[1-9]|1[0-2])$/
 
 export const CURRENT_SETTINGS_VERSION = 2
 
@@ -171,6 +172,12 @@ function byDayNewest(closes: DayClose[]): DayClose[] {
 const toCloses = (raw: unknown): DayClose[] =>
   byDayNewest((Array.isArray(raw) ? raw : []).map(toClose).filter((close): close is DayClose => close !== null))
 
+/** Month keys like "2026-10", sorted and without duplicates; bad text is dropped. */
+const toMonths = (raw: unknown): string[] =>
+  Array.isArray(raw)
+    ? [...new Set(raw.filter((month): month is string => typeof month === 'string' && MONTH_KEY.test(month)))].sort()
+    : []
+
 const toSales = (raw: unknown): Sale[] =>
   Array.isArray(raw) ? raw.map(toSale).filter((s): s is Sale => s !== null) : []
 
@@ -189,6 +196,7 @@ function normalize(raw: Record<string, unknown>): StoreState {
     payments: toPayments(raw.payments),
     expenses: toExpenses(raw.expenses),
     closes: toCloses(raw.closes),
+    archivedMonths: toMonths(raw.archivedMonths),
     seededDemo: raw.seededDemo === true,
     settingsVersion: num(raw.settingsVersion, 0),
   }
@@ -201,6 +209,7 @@ const emptyState = (): StoreState => ({
   payments: [],
   expenses: [],
   closes: [],
+  archivedMonths: [],
 })
 
 /** Saves made before the shop moved to pesos pick up the new default once. */
@@ -328,6 +337,7 @@ function shopText(state: StoreState): string {
     ...(state.payments?.length ? { payments: state.payments } : {}),
     ...(state.expenses?.length ? { expenses: state.expenses } : {}),
     ...(state.closes?.length ? { closes: state.closes } : {}),
+    ...(state.archivedMonths?.length ? { archivedMonths: state.archivedMonths } : {}),
     ...(state.seededDemo ? { seededDemo: true } : {}),
     settingsVersion: CURRENT_SETTINGS_VERSION,
   })

@@ -100,6 +100,8 @@ export type StoreState = {
   expenses?: Expense[]
   /** Saved day closes, newest day first. One per day. */
   closes?: DayClose[]
+  /** Months kept as files and taken off the phone, e.g. "2026-10". */
+  archivedMonths?: string[]
   /** True while sample data from the first run is still in the store. */
   seededDemo?: boolean
   /** Bumped when a stored default changes, so older saves can be migrated once. */

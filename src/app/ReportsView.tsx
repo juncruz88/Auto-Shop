@@ -1,5 +1,5 @@
-import { Banknote, Check, ChevronLeft, ChevronRight, ClipboardCheck, Clock, Download, FileSpreadsheet, ReceiptText, RotateCcw, Share2, TrendingUp, Wallet } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { Banknote, Check, ChevronLeft, ChevronRight, ClipboardCheck, Clock, Download, FileSpreadsheet, ReceiptText, RotateCcw, Share2, TrendingUp, TriangleAlert, Wallet } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 
 import { BarChart } from '../components/BarChart'
 import { Button } from '../components/Button'
@@ -27,9 +27,9 @@ import {
   type Mode,
   type Period,
 } from '../lib/format'
-import { saveTextFile } from '../lib/save-file'
+import { isNativeApp, listQuietNames, saveTextFile } from '../lib/save-file'
 import { useStore } from '../lib/store'
-import { taxCsv, taxYear, type TaxQuarter } from '../lib/tax'
+import { monthsOffPhone, taxCsv, taxYear, type TaxQuarter } from '../lib/tax'
 import type { Notify } from '../lib/toast'
 import type { Expense, Sale } from '../lib/types'
 import { PageHeading } from './SellView'
@@ -573,11 +573,37 @@ function SavedCloses() {
   )
 }
 
+/** A month kept as a file is named `tally-sales-2026-10.json`; the name holds the month key. */
+const SALES_FILE = /^tally-sales-(\d{4}-\d{2})\.json$/
+
+/** Short month name for a month key, e.g. "2026-10" → "Oct". */
+function shortMonth(key: string) {
+  const [year, month] = key.split('-').map(Number)
+  return new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: 'short' })
+}
+
 /** Year quarters for BIR filing, from the sales saved on this device. */
 function TaxSummary({ year, notify }: { year: number; notify: Notify }) {
   const { state, money } = useStore()
   const [saving, setSaving] = useState(false)
+  const [fileMonths, setFileMonths] = useState<string[]>([])
   const tax = useMemo(() => taxYear(year, state.sales, state.expenses ?? []), [year, state.sales, state.expenses])
+  const missing = useMemo(
+    () => monthsOffPhone(year, state.sales, [...(state.archivedMonths ?? []), ...fileMonths]),
+    [year, state.sales, state.archivedMonths, fileMonths],
+  )
+
+  // In the Android app, a month kept as a file may still sit in the phone's folder.
+  useEffect(() => {
+    if (!isNativeApp()) return
+    let live = true
+    void listQuietNames().then((names) => {
+      if (live) setFileMonths(names.flatMap((name) => SALES_FILE.exec(name)?.[1] ?? []))
+    })
+    return () => {
+      live = false
+    }
+  }, [])
 
   const exportCsv = async () => {
     const name = `tally-tax-${year}.csv`
@@ -604,6 +630,22 @@ function TaxSummary({ year, notify }: { year: number; notify: Notify }) {
           <Download size={14} /> {saving ? 'Saving…' : 'Export CSV'}
         </Button>
       </header>
+
+      {missing.length > 0 && (
+        <div className="border-b border-line bg-amber-tint px-4 py-3 text-amber-ink">
+          <p className="flex items-start gap-1.5 text-[12px] font-semibold">
+            <TriangleAlert size={14} className="mt-0.5 shrink-0" />
+            <span className="min-w-0 break-words">
+              Not in these figures: {missing.map(shortMonth).join(', ')} {year}
+            </span>
+          </p>
+          <p className="mt-1 pl-[21.5px] text-[11.5px] leading-snug">
+            {missing.length === 1
+              ? 'This month is kept as a file and is not on this phone. Load it in Settings, under Sales by month, to count it.'
+              : 'These months are kept as files and are not on this phone. Load them in Settings, under Sales by month, to count them.'}
+          </p>
+        </div>
+      )}
 
       <div className="grid gap-px bg-line sm:grid-cols-2 xl:grid-cols-4">
         {tax.quarters.map((q) => (

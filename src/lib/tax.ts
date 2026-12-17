@@ -1,4 +1,4 @@
-import { round2 } from './format'
+import { monthOf, round2 } from './format'
 import type { Expense, Sale } from './types'
 
 /** One calendar quarter of shop figures, the period BIR forms ask about. */
@@ -75,6 +75,15 @@ export function taxYear(year: number, sales: Sale[], expenses: Expense[]): TaxYe
     out: sum('out'),
     count: quarters.reduce((total, q) => total + q.count, 0),
   }
+}
+
+/** Months of `year` with sales kept as files and no sale on this phone. */
+export function monthsOffPhone(year: number, sales: Sale[], keptMonths: string[]): string[] {
+  const onPhone = new Set<string>()
+  for (const sale of sales) {
+    if (new Date(sale.at).getFullYear() === year) onPhone.add(monthOf(sale.at))
+  }
+  return [...new Set(keptMonths)].filter((month) => month.startsWith(`${year}-`) && !onPhone.has(month)).sort()
 }
 
 /** The year's quarters and totals as a CSV file: one row per quarter, then the whole year. */

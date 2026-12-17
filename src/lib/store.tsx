@@ -346,9 +346,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }))
   }, [])
 
-  const archiveSales = useCallback((month: string) => {    const archived = stateRef.current.sales.filter((sale) => monthOf(sale.at) === month)
+  const archiveSales = useCallback((month: string) => {
+    const archived = stateRef.current.sales.filter((sale) => monthOf(sale.at) === month)
     if (!archived.length) return 0
-    setState((prev) => ({ ...prev, sales: prev.sales.filter((sale) => monthOf(sale.at) !== month) }))
+    setState((prev) => ({
+      ...prev,
+      sales: prev.sales.filter((sale) => monthOf(sale.at) !== month),
+      archivedMonths: [...new Set([...(prev.archivedMonths ?? []), month])].sort(),
+    }))
     return archived.length
   }, [])
 
@@ -356,7 +361,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const known = new Set(stateRef.current.sales.map((sale) => sale.id))
     const fresh = sales.filter((sale) => !known.has(sale.id))
     if (!fresh.length) return 0
-    setState((prev) => ({ ...prev, sales: [...fresh, ...prev.sales].sort((a, b) => b.at - a.at) }))
+    const loaded = new Set(fresh.map((sale) => monthOf(sale.at)))
+    setState((prev) => ({
+      ...prev,
+      sales: [...fresh, ...prev.sales].sort((a, b) => b.at - a.at),
+      archivedMonths: (prev.archivedMonths ?? []).filter((month) => !loaded.has(month)),
+    }))
     return fresh.length
   }, [])
 
@@ -385,7 +395,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const resetAll = useCallback(() => {
-    setState((prev) => ({ settings: prev.settings, items: [], sales: [], payments: [], expenses: [], closes: [], seededDemo: false }))
+    setState((prev) => ({
+      settings: prev.settings,
+      items: [],
+      sales: [],
+      payments: [],
+      expenses: [],
+      closes: [],
+      archivedMonths: [],
+      seededDemo: false,
+    }))
   }, [])
 
   const replaceAll = useCallback((next: StoreState) => {
