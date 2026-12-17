@@ -270,8 +270,9 @@ return and the withholding forms that may apply. Check each form and due date wi
 Tap **Download BIR sales journal** to save a CSV file for the quarter. The file has one row for each
 completed work order, with the BIR Sales Journal columns: Date, Customer's TIN, Customer's Name,
 Address, Description, Reference/Document No., Amount, Discount, VAT Amount (Output Tax) and Net
-Sales. Amount is before discount and VAT. Net Sales is after discount and before VAT. The app does
-not keep customer TINs, so that column is blank. Add a TIN for business buyers before you file.
+Sales. Amount is before discount and VAT. Net Sales is after discount and before VAT. Customer TIN
+comes from the **TIN (optional)** field on the customer record. It is blank when the customer has
+no TIN. Add a TIN for business buyers before you file.
 
 The BIR card helps you prepare figures for your accountant. It is not an official BIR e-filing,
 DAT file or invoice format. For VAT, set the shop tax rate to 12%. For a non-VAT shop, set it to

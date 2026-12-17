@@ -15,6 +15,7 @@ const blankCustomer = (): Customer => ({
   phone: '',
   email: '',
   address: '',
+  tin: '',
   notes: '',
   createdAt: new Date().toISOString(),
 });
@@ -76,10 +77,13 @@ export default function Customers() {
   function save() {
     if (!draft || !draft.customer.name.trim()) return;
     const customerId = draft.customer.id || uid();
+    const { tin: rawTin, ...rest } = draft.customer;
+    const tin = rawTin?.trim() ?? '';
     const customer: Customer = {
-      ...draft.customer,
+      ...rest,
       id: customerId,
       name: draft.customer.name.trim(),
+      ...(tin ? { tin } : {}),
       createdAt: draft.customer.createdAt || new Date().toISOString(),
     };
     const vehicles = draft.vehicles
@@ -312,6 +316,19 @@ export default function Customers() {
                   })
                 }
                 placeholder="Street, city"
+              />
+            </Field>
+            <Field label="TIN (optional)" hint="For the BIR sales journal.">
+              <input
+                value={draft.customer.tin ?? ''}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    customer: { ...draft.customer, tin: event.target.value },
+                  })
+                }
+                placeholder="000-000-000-00000"
+                maxLength={24}
               />
             </Field>
             <Field label="Notes" className="span-2">

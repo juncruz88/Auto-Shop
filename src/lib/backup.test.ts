@@ -14,6 +14,7 @@ function fixture() {
         phone: '0917 555 0100',
         email: 'ana@example.com',
         address: '1 Main Street',
+        tin: ' 123-456-789-00000 ',
         notes: 'VIP',
         createdAt: CREATED,
       },
@@ -90,6 +91,7 @@ describe('readBackup', () => {
     expect(preview.notes).toEqual([]);
     expect(preview.state.customers[0].name).toBe('Ana Cruz');
     expect(preview.state.customers[0].phone).toBe('0917 555 0100');
+    expect(preview.state.customers[0].tin).toBe('123-456-789-00000');
     expect(preview.state.vehicles[0].plate).toBe('ABC 123');
     expect(preview.state.items[0]).toMatchObject({
       kind: 'part',

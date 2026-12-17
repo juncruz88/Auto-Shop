@@ -125,12 +125,14 @@ function customersFrom(input: unknown[]): { items: Customer[]; skipped: number }
       continue;
     }
     seen.add(id);
+    const tin = cleanText(entry.tin, 24);
     items.push({
       id,
       name,
       phone: cleanText(entry.phone, 40),
       email: cleanText(entry.email, 120),
       address: cleanText(entry.address, 160),
+      ...(tin ? { tin } : {}),
       notes: cleanText(entry.notes, 2000),
       createdAt: isoOr(entry.createdAt),
     });

@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => {
         phone: '',
         email: '',
         address: '',
+        tin: '123-456-789-00000',
         notes: '',
         createdAt: '2026-01-01T00:00:00.000Z',
       },
@@ -533,7 +534,9 @@ describe('BIR tax filing', () => {
     expect(text).toContain(
       "Date,Customer's TIN,Customer's Name,Address,Description,Reference/Document No.,Amount,Discount,VAT Amount (Output Tax),Net Sales",
     );
-    expect(text).toContain(`${month}-10,,Ana Cruz,,Brake job,1043,100.00,0.00,12.00,100.00`);
+    expect(text).toContain(
+      `${month}-10,123-456-789-00000,Ana Cruz,,Brake job,1043,100.00,0.00,12.00,100.00`,
+    );
     expect(screen.getByRole('status').textContent).toContain('BIR sales journal downloaded');
   });
 });

@@ -176,6 +176,8 @@ export function birFilings(quarter: BirQuarter, taxType: BirTaxType): BirFiling[
 
 export interface BirSalesJournalRow {
   date: string;
+  /** The customer's TIN, or blank when the customer has none. */
+  customerTin: string;
   customerName: string;
   address: string;
   description: string;
@@ -211,6 +213,7 @@ export function birSalesJournalRows(
         .join('; ');
       return {
         date: jobCompletionDay(job, payments),
+        customerTin: customer?.tin ?? '',
         customerName: customer?.name ?? 'Customer',
         address: customer?.address ?? '',
         description: description || 'Auto repair service',
@@ -237,14 +240,14 @@ const BIR_HEADER = [
   'Net Sales',
 ];
 
-/** The quarter's BIR sales journal as CSV text. Customer TIN is always blank. */
+/** The quarter's BIR sales journal as CSV text. Customer TIN is blank when not set. */
 export function birSalesJournalCsv(rows: BirSalesJournalRow[]): string {
   const lines = [
     BIR_HEADER.join(','),
     ...rows.map((row) =>
       [
         row.date,
-        '',
+        row.customerTin,
         row.customerName,
         row.address,
         row.description,
