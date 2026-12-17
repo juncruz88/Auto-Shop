@@ -243,6 +243,13 @@ main{padding:12px 14px 96px}
 .tax-filed span{flex:1;min-width:0;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
 .tax-filed span.on{color:var(--brand);font-weight:600}
 .tax-filed .smallbtn{margin:0;flex:none;padding:4px 9px}
+.due-soon{margin:0 0 10px;padding:9px 11px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:12.5px;font-weight:600;line-height:1.4}
+.tax-watch{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:8px 0 2px;padding:8px 10px;border-radius:10px;background:var(--brand-soft);color:var(--brand-dark);font-size:12px;line-height:1.4}
+.tax-watch.soon{background:#fffbeb;border:1px solid #fde68a;color:#92400e}
+.tax-watch p{flex:1;min-width:0;margin:0}
+.tax-watch b{display:block;font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+.tax-watch .smallbtn{flex:none;margin:0;background:#fff}
+.tax-watch.soon .smallbtn{color:var(--amber);border-color:var(--amber)}
 .disc-line{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin:-4px 0 10px}
 .disc-line strong{color:var(--ink)}
 .disc-line[hidden]{display:none}
@@ -399,6 +406,7 @@ main{padding:12px 14px 96px}
     </section>
 
     <section class="view" id="view-report" hidden>
+      <p class="due-soon" id="dueNotice" hidden></p>
       <div class="chips" id="rangeChips">
         <button data-range="today" aria-pressed="true">Today</button>
         <button data-range="7" aria-pressed="false">7 days</button>
@@ -451,6 +459,10 @@ main{padding:12px 14px 96px}
           <button type="button" data-tax-q="3" aria-pressed="false">Q3</button>
           <button type="button" data-tax-q="4" aria-pressed="false">Q4</button>
         </div>
+        <div class="tax-watch" id="taxWatch" hidden>
+          <p id="taxWatchText"></p>
+          <button type="button" class="smallbtn" id="taxCalBtn">Save to calendar</button>
+        </div>
         <div class="stat-row" id="taxStats"></div>
         <p class="limitline over" id="taxWarn" hidden></p>
         <ul class="ledger" id="taxForms"></ul>
@@ -472,7 +484,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.78</p>
+        <p class="muted" id="appVersion">Version 1.79</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -2403,6 +2415,7 @@ main{padding:12px 14px 96px}
   /* ---------------------------------------------------------------- BIR tax */
   var TAX_CAP = 300000000;    // \u20B13,000,000: VAT threshold and 8% ceiling.
   var TAX_EXEMPT = 25000000;  // \u20B1250,000: 8% income tax exemption.
+  var DUE_SOON_DAYS = 14;     // Show the due soon notice within this many days.
 
   function normTaxMode(v) { return v === "eight" ? "eight" : "percent"; }
 
@@ -2565,6 +2578,98 @@ main{padding:12px 14px 96px}
     });
   }
 
+  // Unfiled forms due today or later, soonest first, for last, this and next year.
+  function upcomingTaxDue() {
+    var now = startOfToday();
+    var y = new Date().getFullYear();
+    var list = [];
+    for (var yr = y - 1; yr <= y + 1; yr++) {
+      for (var q = 1; q <= 4; q++) {
+        taxFacts(yr, q).forms.forEach(function (x) {
+          if (x.due >= now && !filingFor(yr, q, x.code)) {
+            list.push({ year: yr, q: q, code: x.code, due: x.due, amount: x.amount });
+          }
+        });
+      }
+    }
+    return list.sort(function (a, b) { return a.due - b.due; });
+  }
+
+  function dueDaysText(n) {
+    return n === 0 ? "due today" : n === 1 ? "due tomorrow" : n + " days left";
+  }
+
+  // Next BIR due line in the tax card, and the due soon notice on the Reports tab.
+  function paintDue() {
+    var w = upcomingTaxDue()[0];
+    var box = el("taxWatch");
+    var note = el("dueNotice");
+    if (!w) {
+      box.hidden = true;
+      note.hidden = true;
+      return;
+    }
+    var left = Math.round((w.due - startOfToday()) / DAY);
+    var soon = left <= DUE_SOON_DAYS;
+    var whats = "Form " + w.code + " \u00B7 " + quarterName(w.year, w.q);
+    el("taxWatchText").innerHTML = "<b>Next BIR due</b>" + esc(whats) + " \u00B7 " +
+      dueText(w.due) + " \u00B7 " + dueDaysText(left);
+    box.hidden = false;
+    box.classList.toggle("soon", soon);
+    note.hidden = !soon;
+    note.textContent = "Due soon: BIR " + whats + " \u2014 " + dueDaysText(left) +
+      " (" + dueText(w.due) + ").";
+  }
+
+  function icsDate(d) {
+    return d.getFullYear() + String(d.getMonth() + 1).padStart(2, "0") + String(d.getDate()).padStart(2, "0");
+  }
+
+  function icsText(s) {
+    return String(s).replace(/\\/g, "\\\\").replace(/;/g, "\\;").replace(/,/g, "\\,").replace(/\n/g, "\\n");
+  }
+
+  // One all-day calendar event for each form, with a reminder one day before.
+  function taxCalendarText(list) {
+    var stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+    var lines = [
+      "BEGIN:VCALENDAR", "VERSION:2.0",
+      "PRODID:-//Tindahan POS//BIR due dates//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"
+    ];
+    list.forEach(function (x) {
+      var title = "BIR Form " + x.code + " - " + quarterName(x.year, x.q) + " due";
+      var est = x.amount == null ? "Amount depends on your deductions." :
+        "Estimated tax: PHP " + (x.amount / 100).toLocaleString("en-PH", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ".";
+      var d = new Date(x.due);
+      var next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+      lines.push(
+        "BEGIN:VEVENT",
+        "UID:bir-" + x.code + "-" + x.year + "-q" + x.q + "@tindahan-pos",
+        "DTSTAMP:" + stamp,
+        "DTSTART;VALUE=DATE:" + icsDate(d),
+        "DTEND;VALUE=DATE:" + icsDate(next),
+        "SUMMARY:" + icsText(title),
+        "DESCRIPTION:" + icsText(est + " Based on your Tindahan POS records. Check with BIR or your bookkeeper before you file. If the due date is a weekend or holiday, file on the next working day."),
+        "BEGIN:VALARM", "TRIGGER:-P1D", "ACTION:DISPLAY",
+        "DESCRIPTION:" + icsText(title), "END:VALARM", "END:VEVENT"
+      );
+    });
+    lines.push("END:VCALENDAR");
+    return lines.join("\r\n") + "\r\n";
+  }
+
+  function saveTaxCalendar() {
+    var list = upcomingTaxDue().slice(0, 8);
+    if (!list.length) { toast("No BIR form due ahead"); return; }
+    var name = "bir-due-dates-" + todayStr() + ".ics";
+    if (download(name, taxCalendarText(list), "text/calendar;charset=utf-8")) {
+      toast(inApp() ? "Calendar file saved to Downloads \u2014 open it to add the dates"
+        : "Calendar file downloaded \u2014 open it to add the dates");
+    } else {
+      toast("Calendar file not saved \u2014 check free space and try again");
+    }
+  }
+
   function renderTax() {
     var year = taxYear;
     var q = taxQuarter;
@@ -2619,6 +2724,7 @@ main{padding:12px 14px 96px}
     el("taxNote").textContent = f.mode === "eight"
       ? "Based on sales recorded in this app. The \u20B1250,000 exemption is for business income only. Check with BIR or your bookkeeper before you file."
       : "Based on sales recorded in this app. 1701Q and 1701A amounts depend on your deductions. Check with BIR or your bookkeeper before you file.";
+    paintDue();
     fitMoney(el("taxCard"));
   }
 
@@ -3948,6 +4054,7 @@ main{padding:12px 14px 96px}
       shareText("BIR tax worksheet \u00B7 " + quarterName(taxYear, taxQuarter), birWorksheet(),
         "bir-tax-" + taxYear + "-q" + taxQuarter + ".txt");
     });
+    el("taxCalBtn").addEventListener("click", saveTaxCalendar);
     el("taxForms").addEventListener("click", function (e) {
       var b = e.target.closest("[data-filing]");
       if (!b) return;
