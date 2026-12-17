@@ -15,7 +15,8 @@ import {
   refundRows,
 } from '../lib/payments';
 import { isDayClosed } from '../lib/cashUp';
-import { customerDebts } from '../lib/aging';
+import { balanceText, customerDebts, type CustomerDebt } from '../lib/aging';
+import { shareText } from '../lib/share';
 import { periodProfit } from '../lib/profit';
 import { periodSalesTax } from '../lib/salesTax';
 import {
@@ -106,6 +107,7 @@ export default function Payments() {
   const [month, setMonth] = useState(thisMonth);
   const [openJobId, setOpenJobId] = useState<ID | null>(null);
   const [addingExpense, setAddingExpense] = useState(false);
+  const [messageNote, setMessageNote] = useState('');
   const { offer, offerUndo, clearUndo } = useUndo();
 
   const closed = isDayClosed(state.dayCloses, date);
@@ -185,6 +187,12 @@ export default function Payments() {
     : null;
   const average = summary.count > 0 ? summary.receiptTotal / summary.count : 0;
 
+  async function messageCustomer(debt: CustomerDebt) {
+    const title = `Balance due — ${state.settings.shopName}`;
+    const note = await shareText(title, balanceText(debt, state.settings.shopName, money));
+    setMessageNote(note);
+  }
+
   return (
     <div className="page">
       <PageHeader
@@ -257,7 +265,7 @@ export default function Payments() {
           <>
             <ul className="rows wrap-lines">
               {debts.map((debt) => (
-                <li key={debt.customerId} className="row">
+                <li key={debt.customerId} className="row debt-row">
                   <div className="row-main">
                     <span className="row-title">{debt.name}</span>
                     <span className="row-sub job-links">
@@ -283,9 +291,24 @@ export default function Payments() {
                     </Badge>
                     <span className="amount">{money(debt.due)}</span>
                   </span>
+                  <div className="debt-actions">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      aria-label={`Message customer about ${debt.name}'s balance`}
+                      onClick={() => void messageCustomer(debt)}
+                    >
+                      Message customer
+                    </Button>
+                  </div>
                 </li>
               ))}
             </ul>
+            {messageNote ? (
+              <p className="field-hint invoice-notice" role="status">
+                {messageNote}
+              </p>
+            ) : null}
             <p className="muted profit-note">
               Each age counts from the day the work order was finished, or from the day it opened
               when it is still open. A part payment does not reset it.

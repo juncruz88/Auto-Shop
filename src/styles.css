@@ -1045,6 +1045,19 @@ textarea {
   outline-offset: 1px;
 }
 
+/* The message button on a debt row sits under the name, so a narrow phone keeps it in the card. */
+.debt-row {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+.debt-actions {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* The discount kind sits beside its own rate on one line. */
 .tax-row .discount-type {
   width: auto;

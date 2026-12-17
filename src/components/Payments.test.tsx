@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Payments from './Payments';
 import { addDays, today } from '../lib/format';
@@ -97,6 +97,53 @@ describe('collections page money safety', () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    delete (navigator as { share?: unknown }).share;
+  });
+
+  it('messages a customer every unpaid work order and the total due', async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'share', { value: share, configurable: true });
+    mocks.state.jobs = [
+      mocks.job,
+      { ...mocks.job, id: 'job-2', number: 1047 },
+    ];
+
+    render(<Payments />);
+    const card = screen
+      .getByRole('heading', { name: 'Who owes money' })
+      .closest('.card') as HTMLElement;
+    const row = within(card).getByText('Ana Cruz').closest('.row') as HTMLElement;
+    fireEvent.click(
+      within(row).getByRole('button', { name: "Message customer about Ana Cruz's balance" }),
+    );
+
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    const shared = share.mock.calls[0][0] as { title: string; text: string };
+    expect(shared.title).toContain('Ridgeline Auto Service');
+    expect(shared.text).toContain('Hi Ana Cruz,');
+    expect(shared.text).toContain('Unpaid work orders: #1043, #1047');
+    expect(shared.text).toContain('Total due: ₱200.00');
+  });
+
+  it('copies the balance message and says so when the phone cannot share', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(<Payments />);
+    fireEvent.click(
+      screen.getByRole('button', { name: "Message customer about Ana Cruz's balance" }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByRole('status').textContent).toContain(
+        'Copied. Paste it into Viber, Messenger or Messages.',
+      ),
+    );
+    expect(writeText).toHaveBeenCalledTimes(1);
+    expect(writeText.mock.calls[0][0]).toContain('Total due: ₱100.00');
   });
 
   it('shows each work order number and opens it', () => {

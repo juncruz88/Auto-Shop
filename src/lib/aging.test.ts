@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Customer, Job, Payment } from '../types';
-import { customerDebts, daysSince } from './aging';
+import { balanceText, customerDebts, daysSince } from './aging';
 
 const customer = (id: string, name: string): Customer => ({
   id,
@@ -113,5 +113,30 @@ describe('customerDebts', () => {
     ];
     const list = customerDebts(jobs, customers, [payment('a1', 100)], 0, [], '2026-12-13');
     expect(list).toHaveLength(0);
+  });
+});
+
+describe('balanceText', () => {
+  const money = (value: number) => `₱${value.toFixed(2)}`;
+
+  it('lists every unpaid work order and the total due', () => {
+    const jobs = [
+      job({ id: 'a1', number: 1044, customerId: 'cust-1' }),
+      job({ id: 'a2', number: 1043, customerId: 'cust-1' }),
+    ];
+    const [debt] = customerDebts(jobs, customers, [], 0, [], '2026-12-13');
+    const text = balanceText(debt, 'Ridgeline Auto Service', money);
+    expect(text).toContain('Ridgeline Auto Service');
+    expect(text).toContain('Hi Ana Cruz,');
+    expect(text).toContain('Unpaid work orders: #1043, #1044');
+    expect(text).toContain('Total due: ₱200.00');
+    expect(text).toContain('Thank you.');
+  });
+
+  it('uses the singular for one unpaid work order', () => {
+    const [debt] = customerDebts([job({ id: 'a1' })], customers, [], 0, [], '2026-12-13');
+    const text = balanceText(debt, 'Ridgeline Auto Service', money);
+    expect(text).toContain('Unpaid work order: #1042');
+    expect(text).toContain('Total due: ₱100.00');
   });
 });

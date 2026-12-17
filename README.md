@@ -282,6 +282,11 @@ day it opened when it is still open. A part payment does not reset the age.
 Each row shows the numbers of the work orders that owe money. Tap a number to open that work order.
 From there you can record a payment or check the work.
 
+Each row has a **Message customer** button. The phone's share sheet sends a short message with
+the shop name, the customer name, every unpaid work order number and the total due. Send it to
+Viber, Messenger, SMS or any app that shares. When the phone cannot share, the app copies the
+message and says so, ready to paste.
+
 ## Credit to use or refund
 
 **Collections** also lists each work order that holds credit, the customer, and the amount. The

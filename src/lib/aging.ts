@@ -36,6 +36,23 @@ export interface CustomerDebt {
   days: number;
 }
 
+/** A short message to a customer: every unpaid work order and the total due. */
+export function balanceText(
+  debt: Pick<CustomerDebt, 'name' | 'due' | 'jobs'>,
+  shopName: string,
+  money: (value: number) => string,
+): string {
+  const label = debt.jobs.length === 1 ? 'Unpaid work order' : 'Unpaid work orders';
+  const numbers = debt.jobs.map((job) => `#${job.number}`).join(', ');
+  return [
+    shopName,
+    `Hi ${debt.name},`,
+    `${label}: ${numbers}`,
+    `Total due: ${money(debt.due)}`,
+    'Thank you.',
+  ].join('\n');
+}
+
 /**
  * Who owes money, one row per customer, oldest debt first. A work order that
  * is still an estimate is not a debt yet, and a credit or a paid work order
