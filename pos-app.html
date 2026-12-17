@@ -432,7 +432,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.63</p>
+        <p class="muted" id="appVersion">Version 1.64</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -1454,9 +1454,10 @@ main{padding:12px 14px 96px}
       Array.prototype.forEach.call(el("payChips").querySelectorAll("[data-pay]"), function (x) {
         x.setAttribute("aria-pressed", x.getAttribute("data-pay") === mode ? "true" : "false");
       });
-      el("cashField").hidden = onUtang || onGcash;
-      el("cashChips").hidden = onUtang || onGcash;
-      el("changeBox").hidden = onUtang || onGcash;
+      var notCash = onUtang || onGcash;
+      el("cashField").hidden = notCash;
+      el("cashChips").hidden = notCash;
+      el("changeBox").hidden = notCash;
       el("gcashBox").hidden = !onGcash;
       el("utangBox").hidden = !onUtang;
       btn.textContent = onUtang ? "Put on utang" : "Complete sale";
@@ -1571,6 +1572,7 @@ main{padding:12px 14px 96px}
     var total = subtotal - disc;
     var onCredit = !!String(creditName || "").trim();
     var onGcash = !onCredit && !!gcash;
+    var noMoney = onCredit || onGcash;
     if (!cart.length) return;
     if (!onCredit && !onGcash && received < total) return;
 
@@ -1586,8 +1588,8 @@ main{padding:12px 14px 96px}
       subtotal: subtotal,
       discount: disc,
       total: total,
-      received: onCredit || onGcash ? 0 : received,
-      change: onCredit || onGcash ? 0 : received - total,
+      received: noMoney ? 0 : received,
+      change: noMoney ? 0 : received - total,
       credit: onCredit ? String(creditName).trim() : "",
       gcash: onGcash,
       qty: items.reduce(function (a, it) { return a + it.qty; }, 0)
@@ -2113,7 +2115,7 @@ main{padding:12px 14px 96px}
     var gcash = gcashBetween(from, Infinity);
     var out = cashOutBetween(from, Infinity);
     var floatAmt = floatCents();
-    var expect = drawerExpect(from);
+    var expect = floatAmt + cashIn - out;
     el("closeExpect").textContent = "Drawer should hold " + money(expect) + ". " +
       rangeName(reportRange) + " cash in " + money(cashIn) +
       (floatAmt ? " + float " + money(floatAmt) : "") +
@@ -2182,7 +2184,7 @@ main{padding:12px 14px 96px}
     var total = list.reduce(function (a, s) { return a + s.total; }, 0);
     var cogs = cogsOf(list);
     var credit = list.reduce(function (a, s) { return a + (s.credit ? s.total : 0); }, 0);
-    var gcash = list.reduce(function (a, s) { return a + (s.gcash ? s.total : 0); }, 0);
+    var gcash = gcashBetween(from, to);
     var paid = credits.reduce(function (a, e) {
       return e.ts >= from && e.ts < to && e.type === "paid" ? a + e.amount : a;
     }, 0);
