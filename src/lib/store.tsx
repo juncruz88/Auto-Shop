@@ -377,6 +377,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         ...prev,
         settings: {
           storeName: next.storeName.trim() || prev.settings.storeName,
+          owner: next.owner.trim().slice(0, 80),
+          tin: next.tin.trim().slice(0, 30),
+          address: next.address.replace(/\s+/g, ' ').trim().slice(0, 120),
           currency: next.currency || prev.settings.currency,
           lowStockAt: Math.max(0, Math.floor(next.lowStockAt)),
           startingCash: round2(Math.max(0, next.startingCash)),

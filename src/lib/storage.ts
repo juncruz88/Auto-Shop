@@ -187,6 +187,9 @@ function normalize(raw: Record<string, unknown>): StoreState {
   return {
     settings: {
       storeName: text(settingsRaw.storeName, 'My store').trim() || 'My store',
+      owner: text(settingsRaw.owner).trim().slice(0, 80),
+      tin: text(settingsRaw.tin).trim().slice(0, 30),
+      address: text(settingsRaw.address).replace(/\s+/g, ' ').trim().slice(0, 120),
       currency: text(settingsRaw.currency, 'PHP'),
       lowStockAt: whole(settingsRaw.lowStockAt, 5),
       startingCash: round2(Math.max(0, num(settingsRaw.startingCash))),
@@ -203,7 +206,7 @@ function normalize(raw: Record<string, unknown>): StoreState {
 }
 
 const emptyState = (): StoreState => ({
-  settings: { storeName: 'My store', currency: 'PHP', lowStockAt: 5, startingCash: 0 },
+  settings: { storeName: 'My store', owner: '', tin: '', address: '', currency: 'PHP', lowStockAt: 5, startingCash: 0 },
   items: [],
   sales: [],
   payments: [],

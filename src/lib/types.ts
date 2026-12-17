@@ -82,6 +82,12 @@ export type DayClose = {
 
 export type Settings = {
   storeName: string
+  /** Name of the shop owner, printed on the tax export. */
+  owner: string
+  /** Taxpayer Identification Number, printed on the tax export. */
+  tin: string
+  /** Shop address, printed on the tax export. */
+  address: string
   /** ISO 4217 code used for every price in the app. */
   currency: string
   /** Default low-stock threshold for new items. */

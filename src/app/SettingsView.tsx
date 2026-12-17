@@ -30,6 +30,9 @@ const pinDigits = (value: string) => value.replace(/\D/g, '').slice(0, PIN_LENGT
 export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () => void }) {
   const { state, actions, money } = useStore()
   const [name, setName] = useState(state.settings.storeName)
+  const [owner, setOwner] = useState(state.settings.owner)
+  const [tin, setTin] = useState(state.settings.tin)
+  const [address, setAddress] = useState(state.settings.address)
   const [startingCash, setStartingCash] = useState(cashText(state.settings.startingCash))
   const [confirmReset, setConfirmReset] = useState(false)
   const [pending, setPending] = useState<Backup | null>(null)
@@ -54,6 +57,18 @@ export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () =>
     setName(state.settings.storeName)
   }, [state.settings.storeName])
 
+  useEffect(() => {
+    setOwner(state.settings.owner)
+  }, [state.settings.owner])
+
+  useEffect(() => {
+    setTin(state.settings.tin)
+  }, [state.settings.tin])
+
+  useEffect(() => {
+    setAddress(state.settings.address)
+  }, [state.settings.address])
+
   // Follow a restore or reset, but keep the text as typed while the shop saves it.
   useEffect(() => {
     if (cashValue(startingCash) !== state.settings.startingCash) setStartingCash(cashText(state.settings.startingCash))
@@ -73,15 +88,26 @@ export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () =>
 
   // The flag comes first, so a normal build drops this block and its buttons.
   const testBuild = __TALLY_TEST__ && isNativeApp()
-  const dirty = name.trim() !== state.settings.storeName && name.trim().length > 0
+  const details = {
+    storeName: name.trim(),
+    owner: owner.trim(),
+    tin: tin.trim(),
+    address: address.replace(/\s+/g, ' ').trim(),
+  }
+  const dirty =
+    details.storeName.length > 0 &&
+    (details.storeName !== state.settings.storeName ||
+      details.owner !== state.settings.owner ||
+      details.tin !== state.settings.tin ||
+      details.address !== state.settings.address)
   const demoItems = state.items.filter((item) => item.demo).length
   const demoSales = state.sales.filter((sale) => sale.demo).length
   const oldest = state.sales.length ? state.sales[state.sales.length - 1].at : null
 
-  const saveName = () => {
-    if (!name.trim()) return
-    actions.setSettings({ storeName: name })
-    notify(`Store name saved as “${name.trim()}”`)
+  const saveDetails = () => {
+    if (!details.storeName) return
+    actions.setSettings(details)
+    notify(`Store details saved — “${details.storeName}”`)
   }
 
   const changePin = (setter: (value: string) => void) => (event: ChangeEvent<HTMLInputElement>) => {
@@ -270,15 +296,17 @@ export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () =>
           <h2 className="flex items-center gap-2 text-[14px] font-semibold">
             <Store size={16} /> Store
           </h2>
-          <p className="mt-1 text-[12.5px] text-muted">The name shows in the sidebar, in the phone header and on your reports.</p>
+          <p className="mt-1 text-[12.5px] leading-snug text-muted">
+            The name shows in the sidebar, in the phone header and on your reports. The owner, TIN and address go on the tax export.
+          </p>
           <form
-            className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end"
+            className="mt-3 grid gap-2 sm:grid-cols-2"
             onSubmit={(event) => {
               event.preventDefault()
-              saveName()
+              saveDetails()
             }}
           >
-            <Field label="Store name" htmlFor="store-name" className="flex-1">
+            <Field label="Store name" htmlFor="store-name">
               <TextInput
                 id="store-name"
                 value={name}
@@ -288,10 +316,44 @@ export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () =>
                 maxLength={60}
               />
             </Field>
-            <Button type="submit" variant="primary" className="h-11" disabled={!dirty}>
-              {dirty ? <Check size={16} /> : null}
-              {dirty ? 'Save name' : 'Saved'}
-            </Button>
+            <Field label="Owner name" htmlFor="store-owner">
+              <TextInput
+                id="store-owner"
+                value={owner}
+                onChange={(event) => setOwner(event.target.value)}
+                placeholder="e.g. Nena Cruz"
+                autoComplete="name"
+                maxLength={80}
+              />
+            </Field>
+            <Field label="TIN" htmlFor="store-tin" hint="tax number">
+              <TextInput
+                id="store-tin"
+                value={tin}
+                onChange={(event) => setTin(event.target.value)}
+                placeholder="000-000-000-00000"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={30}
+                className="tabular-nums"
+              />
+            </Field>
+            <Field label="Address" htmlFor="store-address">
+              <TextInput
+                id="store-address"
+                value={address}
+                onChange={(event) => setAddress(event.target.value)}
+                placeholder="e.g. 12 Mabini St, Cebu City"
+                autoComplete="street-address"
+                maxLength={120}
+              />
+            </Field>
+            <div className="sm:col-span-2 flex justify-end">
+              <Button type="submit" variant="primary" className="h-11" disabled={!dirty}>
+                {dirty ? <Check size={16} /> : null}
+                {dirty ? 'Save details' : 'Saved'}
+              </Button>
+            </div>
           </form>
         </section>
 

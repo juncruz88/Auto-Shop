@@ -24,7 +24,9 @@ day, month and year back in reports.
   back in stock. Every period can be stepped forward and back. A **Tax summary**
   card for the year you are viewing lists gross sales, cost of goods, gross
   profit and money out for each quarter, and **Export CSV** saves it as
-  `tally-tax-2026.csv` the same way as a backup file. If a month of that year
+  `tally-tax-2026.csv` the same way as a backup file. Every row of that file
+  carries the store name, owner, TIN and address from Settings, so the file
+  says whose sales it holds. If a month of that year
   was kept as a file and is not on the phone, the card warns which months are
   missing from the figures. It also warns when items sold that year had no
   cost price, because cost and profit are then too low.
@@ -39,7 +41,8 @@ day, month and year back in reports.
   their case, so "Nena" and "nena" are one person. Each person shows how many
   days their oldest unpaid sale has been open; 30 days or more stands out in
   amber, and the top card names the oldest utang.
-- **Settings** — rename the store, pick the currency, set the default
+- **Settings** — set the store name, owner name, TIN and address (the last
+  three go on the tax export), pick the currency, set the default
   low-stock alert, set a 4-digit PIN lock that Tally asks for when it opens and
   after it sits in the background for a minute, keep a month of sales as a
   file, take it off the phone once the file is there or load one back, download
@@ -231,8 +234,9 @@ them into the Android project without invoking Gradle.
   and `summarize()`, which every report figure comes from.
 - `src/lib/csv.ts` — CSV parsing and column matching for the item import.
 - `src/lib/tax.ts` — the tax summary: one year of sales and money out split into
-  quarters, the CSV text for the export, which months of the year are kept off
-  the phone, and items that sold with no cost price.
+  quarters, the CSV text for the export with the shop's name, owner, TIN and
+  address, which months of the year are kept off the phone, and items that sold
+  with no cost price.
 - `src/lib/demo.ts` — the sample catalogue and a deterministic year of sales.
 - `src/app/Scanner.tsx` — the camera overlay (native BarcodeDetector where
   available, ZXing otherwise).

@@ -610,7 +610,16 @@ function TaxSummary({ year, notify }: { year: number; notify: Notify }) {
   const exportCsv = async () => {
     const name = `tally-tax-${year}.csv`
     setSaving(true)
-    const saved = await saveTextFile(name, taxCsv(tax, state.settings.currency), 'text/csv')
+    const saved = await saveTextFile(
+      name,
+      taxCsv(tax, state.settings.currency, {
+        name: state.settings.storeName,
+        owner: state.settings.owner,
+        tin: state.settings.tin,
+        address: state.settings.address,
+      }),
+      'text/csv',
+    )
     setSaving(false)
     if (!saved.ok) {
       notify(`Not saved. ${saved.error}`, undefined, 'error')

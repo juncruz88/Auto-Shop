@@ -108,9 +108,24 @@ export function itemsWithoutCost(year: number, sales: Sale[]): string[] {
   return [...names].sort((a, b) => a.localeCompare(b))
 }
 
+/** Who the shop is: printed beside every row of the tax export so the file says whose sales it holds. */
+export type TaxShop = {
+  name: string
+  owner: string
+  tin: string
+  address: string
+}
+
+/** One CSV cell: text with a comma, quote or line break is quoted so columns stay aligned. */
+const cell = (value: string) => (/[,"\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value)
+
 /** The year's quarters and totals as a CSV file: one row per quarter, then the whole year. */
-export function taxCsv(tax: TaxYear, currency: string): string {
+export function taxCsv(tax: TaxYear, currency: string, shop: TaxShop): string {
   const header = [
+    'Store',
+    'Owner',
+    'TIN',
+    'Address',
     'Quarter',
     'Months',
     `Gross sales (${currency})`,
@@ -118,8 +133,17 @@ export function taxCsv(tax: TaxYear, currency: string): string {
     `Gross profit (${currency})`,
     `Money out (${currency})`,
   ]
+  const who = [shop.name, shop.owner, shop.tin, shop.address].map(cell)
   const row = (label: string, months: string, figures: Pick<TaxQuarter, 'sales' | 'cost' | 'profit' | 'out'>) =>
-    [label, months, figures.sales.toFixed(2), figures.cost.toFixed(2), figures.profit.toFixed(2), figures.out.toFixed(2)].join(',')
+    [
+      ...who,
+      label,
+      cell(months),
+      figures.sales.toFixed(2),
+      figures.cost.toFixed(2),
+      figures.profit.toFixed(2),
+      figures.out.toFixed(2),
+    ].join(',')
   const lines = [
     header.join(','),
     ...tax.quarters.map((q) => row(q.label, `${q.months} ${tax.year}`, q)),
