@@ -472,7 +472,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.77</p>
+        <p class="muted" id="appVersion">Version 1.78</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -2508,34 +2508,25 @@ main{padding:12px 14px 96px}
   }
 
   function filingFor(year, q, code) {
-    var i = filingIndex(year, q, code);
-    return i >= 0 ? filings[i] : null;
-  }
-
-  function filingDateText(date) {
-    var p = date.split("-");
-    return fmtDate(new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])).getTime());
+    return filings[filingIndex(year, q, code)] || null;
   }
 
   function filingRow(year, q, x) {
     var fl = filingFor(year, q, x.code);
-    var info = fl
-      ? '<span class="on">\u2713 Filed ' + filingDateText(fl.date) + " \u00B7 Paid " + money(fl.amount) +
-        (fl.ref ? " \u00B7 Ref " + esc(fl.ref) : "") + "</span>" +
-        '<button type="button" class="smallbtn" data-filing="' + x.code + '">Edit</button>'
-      : '<span>Not marked as filed</span>' +
-        '<button type="button" class="smallbtn" data-filing="' + x.code + '">Mark filed</button>';
-    return '<div class="tax-filed">' + info + "</div>";
+    var btn = '<button type="button" class="smallbtn" data-filing="' + x.code + '">';
+    return '<div class="tax-filed">' + (fl
+      ? '<span class="on">\u2713 Filed ' + fmtDate(dayStart(fl.date)) + " \u00B7 Paid " + money(fl.amount) +
+        (fl.ref ? " \u00B7 Ref " + esc(fl.ref) : "") + "</span>" + btn + "Edit</button>"
+      : "<span>Not marked as filed</span>" + btn + "Mark filed</button>") + "</div>";
   }
 
   function openFilingSheet(year, q, code) {
-    var facts = taxFacts(year, q);
-    var form = null;
-    facts.forms.forEach(function (x) { if (x.code === code) form = x; });
+    var form = taxFacts(year, q).forms.filter(function (x) { return x.code === code; })[0];
     if (!form) return;
-    var old = filingFor(year, q, code);
-    var amt = old ? (old.amount / 100).toFixed(2)
-      : (form.amount != null ? (form.amount / 100).toFixed(2) : "");
+    var i = filingIndex(year, q, code);
+    var old = i >= 0 ? filings[i] : null;
+    var cents = old ? old.amount : form.amount;
+    var amt = cents == null ? "" : (cents / 100).toFixed(2);
     openSheet("Form " + code + " \u00B7 " + quarterName(year, q),
       '<p class="muted" style="margin:-4px 2px 10px">A note for you only. It does not file anything with BIR. Due ' +
         dueText(form.due) + '.</p>' +
@@ -2558,17 +2549,15 @@ main{padding:12px 14px 96px}
         amount: toCents(el("filingAmt").value),
         ref: el("filingRef").value.trim().slice(0, 30)
       };
-      var i = filingIndex(year, q, code);
-      if (i >= 0) filings[i] = rec; else filings.push(rec);
+      if (old) filings[i] = rec; else filings.push(rec);
       persistFilings();
       closeSheet();
       renderTax();
-      saveToast((i >= 0 ? "Filing updated" : "Marked as filed") + " \u00B7 " + code + " " + quarterName(year, q));
+      saveToast((old ? "Filing updated" : "Marked as filed") + " \u00B7 " + code + " " + quarterName(year, q));
     });
     if (old) el("filingRemove").addEventListener("click", function () {
       if (!confirm("Remove the filed mark for Form " + code + " \u00B7 " + quarterName(year, q) + "?")) return;
-      var i = filingIndex(year, q, code);
-      if (i >= 0) filings.splice(i, 1);
+      filings.splice(i, 1);
       persistFilings();
       closeSheet();
       renderTax();
@@ -3289,8 +3278,8 @@ main{padding:12px 14px 96px}
     delete el("closeNote").dataset.dirty;
     meta.float = Math.max(0, Math.round(Number(data.float) || 0));
     meta.phones = normalizePhones(data.phones);
-    meta.limits = normalizeLimits(data.limits);
-          meta.taxMode = normTaxMode(data.taxMode);
+        meta.limits = normalizeLimits(data.limits);
+    meta.taxMode = normTaxMode(data.taxMode);
     cart = cart.filter(function (l) { return !!findProduct(l.id); });
     clearUndoSnapshot();
     meta.lastRestore = new Date().toISOString();
