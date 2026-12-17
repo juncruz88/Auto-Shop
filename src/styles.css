@@ -2675,22 +2675,19 @@ textarea {
 }
 
 /* Follow-up answers under an estimate. */
-.follow-up-ask {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.follow-up-row .follow-up-buttons {
   padding: 0 8px 10px;
-}
-
-.follow-up-ask > .muted {
-  font-size: 12px;
 }
 
 .follow-up-buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+}
+
+/* Keep the three answers on one line inside a work order. */
+.invoice-open-row .follow-up-buttons .btn {
+  width: auto;
 }
 
 .follow-up-buttons .btn[aria-pressed='true'] {

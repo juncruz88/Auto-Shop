@@ -110,6 +110,12 @@ function PeriodTable({
   );
 }
 
+function csvNote(result: 'android' | 'download', file: string): string {
+  return result === 'android'
+    ? 'Choose a location — Downloads, Drive or an SD card.'
+    : `${file} downloaded. Check your Downloads folder.`;
+}
+
 export default function Payments() {
   const { state, dispatch, money } = useShop();
   const [date, setDate] = useState(today());
@@ -166,6 +172,7 @@ export default function Payments() {
     birQ.to,
   );
   const birForms = birFilings(birQ, birTaxType);
+  const hasBirSales = birSalesTax.jobCount > 0;
   const vatableSales = Math.round((birSalesTax.sales - birSalesTax.exemptSales) * 100) / 100;
   const percentageTax = Math.round(birSalesTax.sales * 0.03 * 100) / 100;
   // Older completed work orders have no completion day, so the report says how
@@ -228,11 +235,7 @@ export default function Payments() {
       taxDays.to,
     );
     const result = saveCsvFile(salesCsvFilename(state.settings.shopName, month), salesCsv(rows));
-    setSalesNote(
-      result === 'android'
-        ? 'Choose a location — Downloads, Drive or an SD card.'
-        : 'Sales file downloaded. Check your Downloads folder.',
-    );
+    setSalesNote(csvNote(result, 'Sales file'));
   }
 
   function downloadBirJournal() {
@@ -249,11 +252,7 @@ export default function Payments() {
       birSalesJournalFilename(state.settings.shopName, birQ),
       birSalesJournalCsv(rows),
     );
-    setBirNote(
-      result === 'android'
-        ? 'Choose a location — Downloads, Drive or an SD card.'
-        : 'BIR sales journal downloaded. Check your Downloads folder.',
-    );
+    setBirNote(csvNote(result, 'BIR sales journal'));
   }
 
   return (
@@ -789,7 +788,7 @@ export default function Payments() {
             {birNote}
           </p>
         ) : null}
-        {birSalesTax.jobCount === 0 ? (
+        {!hasBirSales ? (
           <p className="muted">
             No completed work orders in {birQ.label}. A quarter with no sales still needs a return.
           </p>
@@ -818,7 +817,7 @@ export default function Payments() {
                 <div className="cash-figure">
                   <span className="cell-sub">Sales after discounts</span>
                   <strong>{money(birSalesTax.sales)}</strong>
-                  <span className="muted">{money(birSalesTax.discounts)} discount given</span>
+                  <span className="muted">Before percentage tax</span>
                 </div>
                 <div className="cash-figure">
                   <span className="cell-sub">Discounts</span>
@@ -852,7 +851,7 @@ export default function Payments() {
             )}
           </div>
         )}
-        {birSalesTax.jobCount > 0 ? (
+        {hasBirSales ? (
           <div className="settings-actions">
             <Button variant="secondary" onClick={downloadBirJournal}>
               Download BIR sales journal
@@ -861,16 +860,15 @@ export default function Payments() {
         ) : null}
         <p className="muted profit-note">
           Sales are labor and parts after any discount, without tax. Work orders count by the day
-          they were completed, the same as the Sales and tax card. The sales journal uses the BIR
-          columns: Date, Customer's TIN, Customer's Name, Address, Description,
-          Reference/Document No., Amount, Discount, VAT Amount (Output Tax) and Net Sales.
+          they were completed, the same as the Sales and tax card. The sales journal has one row
+          for each completed work order.
         </p>
         <div className="section-head">
           <h3>Forms to file for {birQ.label}</h3>
         </div>
         <ul className="rows wrap-lines">
           {birForms.map((item) => (
-            <li key={`${item.form}-${item.title}`} className="row">
+            <li key={item.form} className="row">
               <div className="row-main">
                 <span className="row-title">
                   {item.form} · {item.title}

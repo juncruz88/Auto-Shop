@@ -1,22 +1,21 @@
 import type { Customer, Job, Payment } from '../types';
 import { isoDate, jobTotals } from './format';
 import { completedInPeriod, jobCompletionDay } from './profit';
+import { csvAmount, csvCell, shopSlug } from './salesCsv';
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
-export type BirTaxType = 'vat' | 'percentage' | 'income8';
-
-export const BIR_TAX_TYPES: { id: BirTaxType; label: string }[] = [
+export const BIR_TAX_TYPES = [
   { id: 'vat', label: 'VAT-registered' },
   { id: 'percentage', label: 'Non-VAT, 3% percentage tax' },
   { id: 'income8', label: 'Non-VAT, 8% income tax' },
-];
+] as const;
+
+export type BirTaxType = (typeof BIR_TAX_TYPES)[number]['id'];
 
 export interface BirQuarter {
   year: number;
   quarter: 1 | 2 | 3 | 4;
-  /** First month of the quarter, `YYYY-MM`. */
-  month: string;
   from: string;
   to: string;
   label: string;
@@ -37,7 +36,6 @@ export function birQuarter(month: string): BirQuarter {
   return {
     year,
     quarter,
-    month: `${year}-${pad(start)}`,
     from: `${year}-${pad(start)}-01`,
     to: `${year}-${pad(end)}-${pad(lastDay)}`,
     label: `Q${quarter} ${year}`,
@@ -60,7 +58,7 @@ function dueLabel(day: string): string {
   });
 }
 
-export function addDaysTo(day: string, days: number): string {
+function addDaysTo(day: string, days: number): string {
   const date = localDate(day);
   if (Number.isNaN(date.getTime())) return day;
   date.setDate(date.getDate() + days);
@@ -68,7 +66,7 @@ export function addDaysTo(day: string, days: number): string {
 }
 
 /** The next weekday, because a return due on a weekend moves to Monday. */
-export function nextWeekday(day: string): string {
+function nextWeekday(day: string): string {
   const date = localDate(day);
   if (Number.isNaN(date.getTime())) return day;
   while (date.getDay() === 0 || date.getDay() === 6) {
@@ -78,7 +76,7 @@ export function nextWeekday(day: string): string {
 }
 
 /** Business tax returns are due 25 days after the quarter closes. */
-export function birBusinessTaxDue(quarter: BirQuarter): string {
+function birBusinessTaxDue(quarter: BirQuarter): string {
   return nextWeekday(addDaysTo(quarter.to, 25));
 }
 
@@ -98,18 +96,30 @@ export interface BirFiling {
   detail: string;
 }
 
+const WITHHOLDING: BirFiling = {
+  form: '0619-E / 1601-EQ / 1601-C',
+  title: 'Withholding tax, if it applies',
+  due: 'Monthly by the 10th of the next month · 1601-EQ by the end of the month after the quarter',
+  detail:
+    'Only if you pay rent, contractors or professional fees (0619-E and 1601-EQ), or employee wages (1601-C).',
+};
+
 /**
  * The returns a shop usually needs for the quarter, based on the BIR
  * registration chosen on screen. Withholding tax applies only to some shops.
  */
 export function birFilings(quarter: BirQuarter, taxType: BirTaxType): BirFiling[] {
-  const businessDue = dueLabel(birBusinessTaxDue(quarter));
+  const businessDay = dueLabel(birBusinessTaxDue(quarter));
+  const annualDay = dueLabel(annualIncomeTaxDue(quarter));
+  const quarterDay = dueLabel(incomeTaxQuarterDue(quarter));
+  const q4 = quarter.quarter === 4;
   const items: BirFiling[] = [];
+
   if (taxType === 'vat') {
     items.push({
       form: '2550Q',
       title: 'Quarterly VAT return',
-      due: `Due ${businessDue}`,
+      due: `Due ${businessDay}`,
       detail:
         '25 days after the quarter ends. Report VATable and exempt sales, and output tax. Subtract input tax and credits on the return.',
     });
@@ -117,60 +127,55 @@ export function birFilings(quarter: BirQuarter, taxType: BirTaxType): BirFiling[
     items.push({
       form: '2551Q',
       title: 'Quarterly percentage tax return',
-      due: `Due ${businessDue}`,
+      due: `Due ${businessDay}`,
       detail: '25 days after the quarter ends. Report gross sales and pay 3% percentage tax.',
     });
-  } else if (quarter.quarter === 4) {
-    items.push({
-      form: 'Annual ITR',
-      title: 'Annual income tax return (8% option)',
-      due: `Due ${dueLabel(annualIncomeTaxDue(quarter))}`,
-      detail:
-        'Covers the whole year, including Q4. The 8% option replaces the 3% percentage tax and graduated income tax.',
-    });
+  }
+
+  if (taxType === 'income8') {
+    items.push(
+      q4
+        ? {
+            form: 'Annual ITR',
+            title: 'Annual income tax return (8% option)',
+            due: `Due ${annualDay}`,
+            detail:
+              'Covers the whole year, including Q4. The 8% option replaces the 3% percentage tax and graduated income tax.',
+          }
+        : {
+            form: '1701Q',
+            title: 'Quarterly income tax return (8% option)',
+            due: `Due ${quarterDay}`,
+            detail:
+              'Covers cumulative sales for the year. The 8% option replaces the 3% percentage tax and graduated income tax.',
+          },
+    );
   } else {
-    items.push({
-      form: '1701Q',
-      title: 'Quarterly income tax return (8% option)',
-      due: `Due ${dueLabel(incomeTaxQuarterDue(quarter))}`,
-      detail:
-        'Covers cumulative sales for the year. The 8% option replaces the 3% percentage tax and graduated income tax.',
-    });
+    items.push(
+      q4
+        ? {
+            form: 'Annual ITR',
+            title: 'Annual income tax return',
+            due: `Due ${annualDay}`,
+            detail:
+              'Form 1701, 1701A or 1701-MS for a sole proprietor. Form 1702 for a corporation.',
+          }
+        : {
+            form: '1701Q / 1702Q',
+            title: 'Quarterly income tax return',
+            due: `1701Q due ${quarterDay} · 1702Q within 60 days after the quarter`,
+            detail:
+              'For a sole proprietor, file 1701Q. For a corporation, file 1702Q. Q4 goes on the annual return.',
+          },
+    );
   }
 
-  if (taxType !== 'income8') {
-    if (quarter.quarter === 4) {
-      items.push({
-        form: 'Annual ITR',
-        title: 'Annual income tax return',
-        due: `Due ${dueLabel(annualIncomeTaxDue(quarter))}`,
-        detail:
-          'Form 1701, 1701A or 1701-MS for a sole proprietor. Form 1702 for a corporation.',
-      });
-    } else {
-      items.push({
-        form: '1701Q / 1702Q',
-        title: 'Quarterly income tax return',
-        due: `1701Q due ${dueLabel(incomeTaxQuarterDue(quarter))} · 1702Q within 60 days after the quarter`,
-        detail:
-          'For a sole proprietor, file 1701Q. For a corporation, file 1702Q. Q4 goes on the annual return.',
-      });
-    }
-  }
-
-  items.push({
-    form: '0619-E / 1601-EQ / 1601-C',
-    title: 'Withholding tax, if it applies',
-    due: 'Monthly by the 10th of the next month · 1601-EQ by the end of the month after the quarter',
-    detail:
-      'Only if you pay rent, contractors or professional fees (0619-E and 1601-EQ), or employee wages (1601-C).',
-  });
+  items.push(WITHHOLDING);
   return items;
 }
 
 export interface BirSalesJournalRow {
   date: string;
-  customerTin: string;
   customerName: string;
   address: string;
   description: string;
@@ -206,7 +211,6 @@ export function birSalesJournalRows(
         .join('; ');
       return {
         date: jobCompletionDay(job, payments),
-        customerTin: '',
         customerName: customer?.name ?? 'Customer',
         address: customer?.address ?? '',
         description: description || 'Auto repair service',
@@ -233,31 +237,24 @@ const BIR_HEADER = [
   'Net Sales',
 ];
 
-function cell(value: string | number): string {
-  const text = String(value);
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
-const amount = (value: number): string => value.toFixed(2);
-
-/** The quarter's BIR sales journal as CSV text. */
+/** The quarter's BIR sales journal as CSV text. Customer TIN is always blank. */
 export function birSalesJournalCsv(rows: BirSalesJournalRow[]): string {
   const lines = [
     BIR_HEADER.join(','),
     ...rows.map((row) =>
       [
         row.date,
-        row.customerTin,
+        '',
         row.customerName,
         row.address,
         row.description,
         row.reference,
-        amount(row.amount),
-        amount(row.discount),
-        amount(row.vat),
-        amount(row.netSales),
+        csvAmount(row.amount),
+        csvAmount(row.discount),
+        csvAmount(row.vat),
+        csvAmount(row.netSales),
       ]
-        .map(cell)
+        .map(csvCell)
         .join(','),
     ),
   ];
@@ -265,9 +262,5 @@ export function birSalesJournalCsv(rows: BirSalesJournalRow[]): string {
 }
 
 export function birSalesJournalFilename(shopName: string, quarter: BirQuarter): string {
-  const slug = shopName
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return `${slug || 'shop'}-bir-sales-journal-${quarter.year}-Q${quarter.quarter}.csv`;
+  return `${shopSlug(shopName)}-bir-sales-journal-${quarter.year}-Q${quarter.quarter}.csv`;
 }

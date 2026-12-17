@@ -129,11 +129,12 @@ export default function Jobs() {
   // estimate is forgotten.
   const followUps = estimatesToFollowUp(state.jobs);
   const answers = followUpCounts(followUps);
+  const answered = answers.yes + answers.no + answers.noAnswer;
   const lostQuotes = answers.no + answers.noAnswer;
   const answerParts = [
     answers.yes > 0 ? `${answers.yes} yes` : '',
     answers.no > 0 ? `${answers.no} no` : '',
-    answers.noAnswer > 0 ? `${answers.noAnswer} no answer` : '',
+    answers.noAnswer > 0 ? plural(answers.noAnswer, 'no answer') : '',
   ].filter(Boolean);
   const comebacks = comebackJobs(state.jobs);
 
@@ -248,7 +249,7 @@ export default function Jobs() {
               );
             })}
           </ul>
-          {answers.total > 0 ? (
+          {answered > 0 ? (
             <p className="muted follow-up-summary">
               Last answers: {answerParts.join(' · ')}.{' '}
               {lostQuotes > 0

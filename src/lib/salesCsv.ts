@@ -52,12 +52,12 @@ const CSV_HEADER = [
   'Total',
 ];
 
-function cell(value: string | number): string {
+export function csvCell(value: string | number): string {
   const text = String(value);
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
-const amount = (value: number): string => value.toFixed(2);
+export const csvAmount = (value: number): string => value.toFixed(2);
 
 /** The month's sales as CSV text: one row for each completed work order. */
 export function salesCsv(rows: SalesRow[]): string {
@@ -68,24 +68,28 @@ export function salesCsv(rows: SalesRow[]): string {
         row.number,
         row.date,
         row.customer,
-        amount(row.sales),
-        amount(row.discount),
-        amount(row.tax),
-        amount(row.total),
+        csvAmount(row.sales),
+        csvAmount(row.discount),
+        csvAmount(row.tax),
+        csvAmount(row.total),
       ]
-        .map(cell)
+        .map(csvCell)
         .join(','),
     ),
   ];
   return lines.join('\n');
 }
 
-export function salesCsvFilename(shopName: string, month: string): string {
+export function shopSlug(shopName: string): string {
   const slug = shopName
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return `${slug || 'shop'}-sales-${month}.csv`;
+  return slug || 'shop';
+}
+
+export function salesCsvFilename(shopName: string, month: string): string {
+  return `${shopSlug(shopName)}-sales-${month}.csv`;
 }
 
 declare global {

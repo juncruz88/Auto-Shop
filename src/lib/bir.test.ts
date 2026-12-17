@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Customer, Job, LineItem } from '../types';
 import {
-  birBusinessTaxDue,
   birFilings,
   birQuarter,
   birSalesJournalCsv,
@@ -49,7 +48,6 @@ describe('birQuarter', () => {
     expect(birQuarter('2026-12')).toEqual({
       year: 2026,
       quarter: 4,
-      month: '2026-10',
       from: '2026-10-01',
       to: '2026-12-31',
       label: 'Q4 2026',
@@ -65,8 +63,8 @@ describe('birQuarter', () => {
 
 describe('BIR due dates and forms', () => {
   it('moves a business tax deadline off a weekend', () => {
-    expect(birBusinessTaxDue(birQuarter('2026-12'))).toBe('2027-01-25');
-    expect(birBusinessTaxDue(birQuarter('2026-02'))).toBe('2026-04-27');
+    expect(birFilings(birQuarter('2026-12'), 'vat')[0].due).toBe('Due Mon, Jan 25, 2027');
+    expect(birFilings(birQuarter('2026-02'), 'vat')[0].due).toBe('Due Mon, Apr 27, 2026');
   });
 
   it('lists the forms for a VAT-registered shop', () => {
@@ -145,7 +143,6 @@ describe('birSalesJournalRows', () => {
     expect(rows).toEqual([
       {
         date: '2026-12-01',
-        customerTin: '',
         customerName: 'Ben Reyes',
         address: '12 Main St',
         description: 'Cabin filter',
@@ -157,7 +154,6 @@ describe('birSalesJournalRows', () => {
       },
       {
         date: '2026-12-08',
-        customerTin: '',
         customerName: 'Ana Cruz',
         address: '44 Willow Rd',
         description: 'Brake job; Oil filter x2',
@@ -190,7 +186,6 @@ describe('birSalesJournalCsv', () => {
     const csv = birSalesJournalCsv([
       {
         date: '2026-12-08',
-        customerTin: '',
         customerName: 'Ana "AC" Cruz, Jr.',
         address: '12 Main St',
         description: 'Brake job; Oil filter x2',

@@ -95,6 +95,6 @@ describe('follow-up notes', () => {
       }),
     ];
 
-    expect(followUpCounts(jobs)).toEqual({ yes: 1, no: 1, noAnswer: 1, total: 3 });
+    expect(followUpCounts(jobs)).toEqual({ yes: 1, no: 1, noAnswer: 1 });
   });
 });

@@ -10,29 +10,26 @@ export default function FollowUpButtons({ job }: { job: Job }) {
   if (job.status !== 'estimate') return null;
 
   return (
-    <div className="follow-up-ask">
-      <span className="muted">Asked:</span>
-      <div className="follow-up-buttons">
-        {FOLLOW_UP_OUTCOMES.map((option) => (
-          <Button
-            key={option.id}
-            variant="secondary"
-            size="sm"
-            aria-label={`Mark estimate #${job.number} as asked: ${option.label}`}
-            aria-pressed={job.followUp?.outcome === option.id}
-            onClick={() =>
-              dispatch({
-                type: 'job/followUp',
-                id: job.id,
-                outcome: option.id,
-                date: today(),
-              })
-            }
-          >
-            {option.label}
-          </Button>
-        ))}
-      </div>
+    <div className="follow-up-buttons">
+      {FOLLOW_UP_OUTCOMES.map((option) => (
+        <Button
+          key={option.id}
+          variant="secondary"
+          size="sm"
+          aria-label={`Mark estimate #${job.number} as asked: ${option.label}`}
+          aria-pressed={job.followUp?.outcome === option.id}
+          onClick={() =>
+            dispatch({
+              type: 'job/followUp',
+              id: job.id,
+              outcome: option.id,
+              date: today(),
+            })
+          }
+        >
+          {option.label}
+        </Button>
+      ))}
     </div>
   );
 }
