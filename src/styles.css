@@ -1575,6 +1575,287 @@ textarea {
   .print-sheet .invoice-total-row {
     break-inside: avoid;
   }
+
+  .print-sheet .tax-paper {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    font-size: 12pt;
+  }
+
+  .print-sheet .tax-line {
+    break-inside: avoid;
+  }
+}
+
+/* ---------- BIR tax filing ---------- */
+
+.tax-year {
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 13.5px;
+  outline: none;
+}
+
+.tax-year:focus {
+  border-color: #f3a26a;
+  box-shadow: 0 0 0 3px rgba(234, 88, 12, 0.12);
+}
+
+.tax-setup {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tax-alert {
+  border-color: #f3c1bc;
+  background: #fef3f2;
+  color: #912018;
+}
+
+.tax-chips {
+  margin-bottom: 6px;
+}
+
+.tax-amount {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  text-align: right;
+}
+
+.tax-amount b {
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tax-amount em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--ink-faint);
+  white-space: nowrap;
+}
+
+.tax-help {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* The filing sheet, on screen and on paper. */
+.tax-paper {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px 16px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.tax-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 2px solid var(--ink);
+}
+
+.tax-kicker {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.tax-head h3 {
+  margin: 2px 0;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.tax-head p {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+
+.tax-meta {
+  text-align: right;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+}
+
+.tax-meta span {
+  display: block;
+  margin-top: 6px;
+  font-size: 10px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.tax-meta b {
+  display: block;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.tax-meta em {
+  font-style: normal;
+}
+
+.tax-notice {
+  padding: 9px 12px;
+  margin-bottom: 14px;
+  border: 1px solid #fbdba7;
+  border-radius: 8px;
+  background: #fffaeb;
+  color: #93400b;
+  font-size: 12px;
+}
+
+.tax-party {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px 14px;
+  margin-bottom: 14px;
+}
+
+.tax-party span {
+  display: block;
+  font-size: 10.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.tax-party b {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.tax-lines {
+  border-top: 1px solid var(--line);
+}
+
+.tax-line {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid #f0f3f6;
+}
+
+.tax-line-main {
+  min-width: 0;
+}
+
+.tax-line-main em {
+  display: block;
+  font-style: normal;
+  color: var(--ink-faint);
+  font-size: 11.5px;
+}
+
+.tax-line b {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.tax-line.strong {
+  border-bottom-color: var(--ink);
+  font-weight: 700;
+}
+
+.tax-fill {
+  flex: none;
+  width: 120px;
+  height: 15px;
+  margin-top: 2px;
+  border-bottom: 1px solid var(--ink-soft);
+}
+
+.tax-warning {
+  margin-top: 14px;
+  padding: 9px 12px;
+  border: 1px solid #f3c1bc;
+  border-radius: 8px;
+  background: #fef3f2;
+  color: #912018;
+  font-size: 12px;
+}
+
+.tax-filed {
+  margin-top: 12px;
+  color: #166534;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tax-notes {
+  margin-top: 14px;
+}
+
+.tax-notes h4 {
+  margin: 0 0 4px;
+  font-size: 11px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--ink-faint);
+}
+
+.tax-notes ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.tax-notes li {
+  margin-bottom: 3px;
+}
+
+@media (max-width: 520px) {
+  .tax-paper {
+    padding: 14px 12px;
+  }
+
+  .tax-party {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tax-meta {
+    text-align: left;
+  }
+
+  .tax-fill {
+    width: 80px;
+  }
+
+  .stack-rows .tax-amount {
+    align-items: flex-start;
+    text-align: left;
+  }
 }
 
 /* ---------- Responsive ---------- */

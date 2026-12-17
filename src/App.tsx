@@ -9,6 +9,7 @@ import Dashboard from './components/Dashboard';
 import Jobs from './components/Jobs';
 import Payments from './components/Payments';
 import CashUp from './components/CashUp';
+import Taxes from './components/Taxes';
 import Customers from './components/Customers';
 import Inventory from './components/Inventory';
 import Schedule from './components/Schedule';
@@ -46,6 +47,7 @@ function Shell() {
         {tab === 'jobs' ? <Jobs /> : null}
         {tab === 'payments' ? <Payments /> : null}
         {tab === 'cashup' ? <CashUp /> : null}
+        {tab === 'taxes' ? <Taxes /> : null}
         {tab === 'customers' ? <Customers /> : null}
         {tab === 'inventory' ? <Inventory /> : null}
         {tab === 'schedule' ? <Schedule /> : null}

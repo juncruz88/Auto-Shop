@@ -401,4 +401,61 @@ describe('readBackup', () => {
     });
     expect(preview.state.creditMoves[1].toJobId).toBeUndefined();
   });
+
+  it('restores the BIR details and filed returns', () => {
+    const raw = fixture() as unknown as Record<string, unknown>;
+    raw.taxProfile = {
+      registeredName: 'Cruz Auto',
+      tin: '123-456-789-00000',
+      rdo: '049',
+      address: '12 Rizal St, Cebu',
+      regime: 'vat',
+      hasEmployees: true,
+      withholdsExpanded: false,
+      mixedIncome: false,
+      vatInclusive: false,
+    };
+    raw.taxFilings = [
+      {
+        id: 'fr-1',
+        form: '2550Q',
+        year: 2026,
+        period: 'Q1',
+        filedOn: '2026-04-27',
+        reference: 'EB-1',
+        amount: 1200,
+        note: '',
+      },
+      { id: 'fr-2', form: '2550Q', year: 2026, period: 'Q1', filedOn: '2026-04-28' },
+      { id: 'fr-3', form: '2550Q', year: 2026, period: 'Q2', filedOn: 'bad' },
+    ];
+
+    const preview = readBackup(backup(raw), FALLBACK);
+
+    expect(preview.state.taxProfile).toMatchObject({
+      registeredName: 'Cruz Auto',
+      tin: '123-456-789-00000',
+      rdo: '049',
+      regime: 'vat',
+      hasEmployees: true,
+      vatInclusive: false,
+    });
+    expect(preview.state.taxFilings).toHaveLength(1);
+    expect(preview.state.taxFilings?.[0]).toMatchObject({
+      form: '2550Q',
+      period: 'Q1',
+      reference: 'EB-1',
+    });
+  });
+
+  it('uses default BIR details for an older backup without them', () => {
+    const preview = readBackup(backup(fixture()), FALLBACK);
+
+    expect(preview.state.taxProfile).toMatchObject({
+      regime: 'non-vat-graduated',
+      hasEmployees: false,
+      withholdsExpanded: false,
+    });
+    expect(preview.state.taxFilings).toEqual([]);
+  });
 });

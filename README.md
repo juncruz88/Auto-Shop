@@ -75,6 +75,22 @@ The **Cash-up** tab counts the drawer and closes the trading day. Enter the cash
 
 A closed day is frozen: receipts and refunds dated that day cannot be added, edited or deleted, and a work order holding money from that day cannot be deleted until the day is reopened. Reopening asks for the word `REOPEN` and releases the lock, but keeps the count, variance and note on record. Locking the day again adds a fresh count beside the earlier ones, so the history still shows what was originally counted.
 
+## BIR tax filing
+
+The **Taxes** tab lists the BIR returns this shop files for a chosen year: 2551Q or 2550Q each
+quarter, 1701Q for the first three quarters, and the annual income tax return (1701A or 1701).
+When the shop has employees it also lists 1601-C each month and 1604-C each year; when it withholds
+expanded tax it lists 0619-E, 1601-EQ and 1604-E. **BIR details** stores the TIN, RDO, tax type
+and withholding flags, and the marks for returns already filed. Backups carry all of it.
+
+Each return opens a filing sheet. The sheet shows the TIN, RDO, registered name and address, the
+due date and the amounts. Percentage tax (3%) and VAT (12%, inclusive or exclusive) come from the
+payments and refunds recorded in the app; income tax is estimated with the 8% option or the
+graduated table and the 40% optional standard deduction. The app does not keep payroll, rent or
+supplier records, so those sheets have blank amounts to fill in by hand. A sheet prints or saves
+as a PDF through the same dialog as an invoice, and a return can be marked filed with its date,
+reference and amount paid. The sheets are a filing aid, not official BIR forms.
+
 ## Invoice and receipt
 
 Open a saved work order and tap **Invoice / receipt**. It shows the shop name, address and phone

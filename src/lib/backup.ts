@@ -17,6 +17,7 @@ import type {
 } from '../types';
 import { CURRENCIES, addDays, jobTotals, plural, today, uid } from './format';
 import { markOffDeviceSave } from './backupHealth';
+import { taxFilingsFrom, taxProfileFrom } from './tax';
 
 declare global {
   interface Window {
@@ -570,6 +571,8 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
         Array.isArray(candidate.moneyLog) ? (candidate.moneyLog as unknown[]) : [],
       ),
       settings: settingsFrom(candidate.settings, fallback),
+      taxProfile: taxProfileFrom(candidate.taxProfile),
+      taxFilings: taxFilingsFrom(candidate.taxFilings),
       taxRate,
       nextJobNumber: Math.max(
         wholeNumber(candidate.nextJobNumber, 1001, 1, 999_999_999),

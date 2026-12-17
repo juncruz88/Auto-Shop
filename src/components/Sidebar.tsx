@@ -28,6 +28,12 @@ const ICONS: Record<TabId, ReactElement> = {
       <path d="M9.5 14.5h5" />
     </>
   ),
+  taxes: (
+    <>
+      <path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z" />
+      <path d="M9.5 8.5h5M9.5 12.5h5" />
+    </>
+  ),
   customers: (
     <>
       <circle cx="9" cy="8" r="3.2" />
@@ -61,6 +67,7 @@ const NAV: { id: TabId; label: string; short: string }[] = [
   { id: 'jobs', label: 'Work orders', short: 'Jobs' },
   { id: 'payments', label: 'Collections', short: 'Payments' },
   { id: 'cashup', label: 'Cash-up', short: 'Cash-up' },
+  { id: 'taxes', label: 'Taxes', short: 'Taxes' },
   { id: 'customers', label: 'Customers', short: 'Clients' },
   { id: 'inventory', label: 'Inventory', short: 'Stock' },
   { id: 'schedule', label: 'Schedule', short: 'Schedule' },

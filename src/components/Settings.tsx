@@ -470,7 +470,7 @@ export default function Settings() {
         </div>
         <p className="muted settings-copy">
           A backup holds customers, vehicles, work orders, inventory, the schedule, closed cash-up
-          days and shop settings. You choose where it is saved — on Android the system dialog can write to
+          days, BIR details, filed BIR returns and shop settings. You choose where it is saved — on Android the system dialog can write to
           Downloads, an SD card or cloud storage — and the same file moves between the browser,
           the single-file app, iPhone and the Android app.
         </p>
@@ -652,7 +652,7 @@ export default function Settings() {
         </div>
         <p className="muted settings-copy">
           Reset replaces customers, vehicles, work orders, inventory and appointments with the demo
-          set. Your shop name, currency and tax rate are kept.
+          set. Your shop name, currency, tax rate and BIR details are kept.
         </p>
         <div className="settings-actions">
           <Button variant="danger" onClick={() => setPendingReset(true)}>
@@ -784,7 +784,8 @@ export default function Settings() {
         >
           <MoneyNote id="reset-money-note">{pastMoneyNote}</MoneyNote>
           <p className="muted">
-            The shop name, currency and tax rate are kept. A safety snapshot is saved first.
+            The shop name, currency, tax rate and BIR details are kept; filed return marks are
+            cleared. A safety snapshot is saved first.
           </p>
         </TypedConfirm>
       ) : null}

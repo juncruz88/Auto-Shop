@@ -8,6 +8,7 @@ export type TabId =
   | 'jobs'
   | 'payments'
   | 'cashup'
+  | 'taxes'
   | 'customers'
   | 'inventory'
   | 'schedule'
@@ -124,6 +125,48 @@ export interface Appointment {
   notes: string;
 }
 
+/** How the shop is registered with the BIR. */
+export type TaxRegime = 'non-vat-graduated' | 'non-vat-8' | 'vat';
+
+/** BIR registration details printed at the top of each filing sheet. */
+export interface TaxProfile {
+  /** Name on the BIR Certificate of Registration. Blank uses the shop name. */
+  registeredName: string;
+  /** Taxpayer identification number, e.g. `123-456-789-00000`. */
+  tin: string;
+  /** Revenue District Office code, e.g. `049`. */
+  rdo: string;
+  /** Registered business address. Blank uses the shop address. */
+  address: string;
+  regime: TaxRegime;
+  /** Has employees, so 1601-C and 1604-C are filed. */
+  hasEmployees: boolean;
+  /** Withholds expanded tax from rent or professional fees. */
+  withholdsExpanded: boolean;
+  /** Also earns a salary, so the 8% option gets no ₱250,000 deduction. */
+  mixedIncome: boolean;
+  /** VAT-registered shops: recorded prices include VAT. */
+  vatInclusive: boolean;
+}
+
+/** A BIR return the shop marked as filed. */
+export interface TaxFilingMark {
+  id: ID;
+  /** Return code, e.g. `2551Q`. */
+  form: string;
+  /** Tax year the return covers, e.g. 2026. */
+  year: number;
+  /** Period key: `Q1`–`Q4`, `01`–`12`, or `year`. */
+  period: string;
+  /** Day it was filed, `YYYY-MM-DD`. */
+  filedOn: string;
+  /** BIR confirmation, e-bank or payment reference. */
+  reference: string;
+  /** Amount paid. */
+  amount: number;
+  note: string;
+}
+
 /**
  * A trading day counted and locked. The expected totals are kept as they were at
  * closing time, so later corrections elsewhere cannot rewrite the cash-up.
@@ -191,4 +234,8 @@ export interface AppState {
   taxRate: number;
   /** Money changes, newest first. Older backups have no log. */
   moneyLog?: MoneyLogEntry[];
+  /** BIR registration details. Older shops and backups have none. */
+  taxProfile?: TaxProfile;
+  /** BIR returns marked as filed. */
+  taxFilings?: TaxFilingMark[];
 }

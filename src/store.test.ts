@@ -597,3 +597,64 @@ describe('closed days', () => {
     ).toBe(relocked);
   });
 });
+
+describe('BIR tax reducer', () => {
+  const profile = {
+    registeredName: '',
+    tin: ' 123-456-789-00000 ',
+    rdo: '049',
+    address: '',
+    regime: 'vat' as const,
+    hasEmployees: true,
+    withholdsExpanded: false,
+    mixedIncome: false,
+    vatInclusive: true,
+  };
+  const mark = {
+    id: 'f1',
+    form: '2550Q',
+    year: 2026,
+    period: 'Q1',
+    filedOn: '2026-04-27',
+    reference: 'EB-1',
+    amount: 1200,
+    note: '',
+  };
+
+  it('saves the BIR profile and replaces the mark for the same return', () => {
+    const base = shopState([], []);
+    const saved = reducer(base, { type: 'tax/profile/save', profile });
+    expect(saved.taxProfile).toMatchObject({
+      tin: '123-456-789-00000',
+      regime: 'vat',
+      hasEmployees: true,
+    });
+
+    const filed = reducer(saved, { type: 'tax/file', mark });
+    expect(filed.taxFilings).toHaveLength(1);
+
+    const replaced = reducer(filed, { type: 'tax/file', mark: { ...mark, reference: 'EB-2' } });
+    expect(replaced.taxFilings).toHaveLength(1);
+    expect(replaced.taxFilings?.[0].reference).toBe('EB-2');
+
+    expect(reducer(replaced, { type: 'tax/unfile', id: 'f1' }).taxFilings).toEqual([]);
+  });
+
+  it('keeps the BIR profile on a demo reset and drops the filed marks', () => {
+    const saved = reducer(shopState([], []), { type: 'tax/profile/save', profile });
+    const filed = reducer(saved, { type: 'tax/file', mark });
+    const reset = reducer(filed, { type: 'reset' });
+
+    expect(reset.taxProfile?.tin).toBe('123-456-789-00000');
+    expect(reset.taxFilings).toEqual([]);
+  });
+
+  it('refuses a filed mark with no valid date', () => {
+    const base = shopState([], []);
+    const next = reducer(base, {
+      type: 'tax/file',
+      mark: { ...mark, filedOn: 'not-a-date' },
+    });
+    expect(next).toBe(base);
+  });
+});

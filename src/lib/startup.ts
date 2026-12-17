@@ -2,6 +2,7 @@ import { seedState } from '../seed';
 import type { AppState, CreditMove, DayClose, Payment, ShopSettings } from '../types';
 import { today } from './format';
 import { migrateLegacyPayments } from './payments';
+import { taxFilingsFrom, taxProfileFrom } from './tax';
 
 export interface LoadedShopState {
   state: AppState;
@@ -95,7 +96,15 @@ export function loadStoredState(raw: string | null): LoadedShopState {
 
     return {
       corrupt: false,
-      state: { ...state, jobs, payments, creditMoves, dayCloses },
+      state: {
+        ...state,
+        jobs,
+        payments,
+        creditMoves,
+        dayCloses,
+        taxProfile: taxProfileFrom(parsed.taxProfile),
+        taxFilings: taxFilingsFrom(parsed.taxFilings),
+      },
       migratedMoneyDays,
     };
   } catch {

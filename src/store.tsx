@@ -24,6 +24,8 @@ import type {
   MoneyLogEntry,
   Payment,
   ShopSettings,
+  TaxFilingMark,
+  TaxProfile,
   Vehicle,
 } from './types';
 import { seedState } from './seed';
@@ -51,6 +53,7 @@ import {
   saveLocalBackup,
 } from './lib/localBackups';
 import { loadStoredState, type LoadedShopState } from './lib/startup';
+import { taxFilingsFrom, taxProfileFrom } from './lib/tax';
 
 const STORAGE_KEY = 'ridgeline-autoshop-v1';
 
@@ -73,6 +76,9 @@ export type Action =
   | { type: 'appt/delete'; id: ID }
   | { type: 'appt/setStatus'; id: ID; status: ApptStatus }
   | { type: 'settings/save'; settings: ShopSettings; taxRate: number }
+  | { type: 'tax/profile/save'; profile: TaxProfile }
+  | { type: 'tax/file'; mark: TaxFilingMark }
+  | { type: 'tax/unfile'; id: ID }
   | { type: 'data/import'; state: AppState }
   | { type: 'reset' };
 
@@ -471,12 +477,39 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, settings: action.settings, taxRate };
     }
 
+    case 'tax/profile/save':
+      return { ...state, taxProfile: taxProfileFrom(action.profile) };
+
+    case 'tax/file': {
+      const mark = taxFilingsFrom([action.mark])[0];
+      if (!mark) return state;
+      // One filed mark per return and period, so a re-mark replaces the old one.
+      const sameReturn = (entry: TaxFilingMark) =>
+        entry.form === mark.form && entry.year === mark.year && entry.period === mark.period;
+      return {
+        ...state,
+        taxFilings: [mark, ...(state.taxFilings ?? []).filter((entry) => !sameReturn(entry))],
+      };
+    }
+
+    case 'tax/unfile':
+      return {
+        ...state,
+        taxFilings: (state.taxFilings ?? []).filter((entry) => entry.id !== action.id),
+      };
+
     case 'data/import':
       return logReplacement(state, action.state);
 
     case 'reset': {
-      // The shop's own details and tax rate survive a demo reset.
-      const next = { ...seedState(), settings: state.settings, taxRate: state.taxRate };
+      // The shop's own details, tax rate and BIR profile survive a demo reset.
+      const next = {
+        ...seedState(),
+        settings: state.settings,
+        taxRate: state.taxRate,
+        ...(state.taxProfile ? { taxProfile: state.taxProfile } : {}),
+        taxFilings: [],
+      };
       return {
         ...next,
         moneyLog: withLog(next, {
