@@ -22,6 +22,7 @@ import { comebackJobs, comebackLagText } from '../lib/comeback';
 import { Badge, Button, Empty, PageHeader } from './ui';
 import JobModal from './JobModal';
 import PaymentModal from './PaymentModal';
+import QuickSaleModal from './QuickSaleModal';
 
 const PAY_FLAG: Record<PaymentStatus, string> = {
   paid: 'Paid',
@@ -43,6 +44,7 @@ export default function Jobs() {
   const [editing, setEditing] = useState<Job | null>(null);
   const [repeating, setRepeating] = useState<Job | null>(null);
   const [creating, setCreating] = useState(false);
+  const [quickSelling, setQuickSelling] = useState(false);
   const [paying, setPaying] = useState<Job | null>(null);
 
   /**
@@ -144,6 +146,9 @@ export default function Jobs() {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
+            <Button variant="secondary" onClick={() => setQuickSelling(true)}>
+              Quick sale
+            </Button>
             <Button onClick={() => setCreating(true)}>New work order</Button>
           </>
         }
@@ -477,6 +482,8 @@ export default function Jobs() {
           }}
         />
       ) : null}
+
+      {quickSelling ? <QuickSaleModal onClose={() => setQuickSelling(false)} /> : null}
 
       {paying ? <PaymentModal job={paying} onClose={() => setPaying(null)} /> : null}
     </div>

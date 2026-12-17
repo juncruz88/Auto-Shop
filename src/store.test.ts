@@ -756,6 +756,46 @@ describe('job/photos', () => {
   });
 });
 
+describe('quickSale/save', () => {
+  it('adds a paid completed work order under Walk-in and logs its receipt', () => {
+    const state = { ...shopState([], []), taxRate: 0.1 };
+
+    const next = reducer(state, {
+      type: 'quickSale/save',
+      sale: { service: 'Tire patch', amount: 100, method: 'gcash', reference: 'GC-1' },
+    });
+
+    expect(next.customers).toEqual([expect.objectContaining({ name: 'Walk-in' })]);
+    expect(next.vehicles).toEqual([expect.objectContaining({ model: 'Walk-in vehicle' })]);
+    expect(next.jobs[0]).toMatchObject({
+      number: 1045,
+      status: 'completed',
+      taxRate: 0.1,
+      items: [expect.objectContaining({ description: 'Tire patch', unitPrice: 100 })],
+    });
+    expect(
+      jobPaymentTotals(next.jobs[0], next.payments, next.taxRate, next.creditMoves),
+    ).toMatchObject({ total: 110, paid: 110, balance: 0, status: 'paid' });
+    expect(next.moneyLog?.[0]).toMatchObject({
+      kind: 'receipt',
+      amount: 110,
+      jobNumber: 1045,
+      detail: 'GCash receipt',
+    });
+  });
+
+  it('does not save when today is closed in Cash-up', () => {
+    const closed = { ...shopState([], [], [close(today())]), taxRate: 0.1 };
+
+    expect(
+      reducer(closed, {
+        type: 'quickSale/save',
+        sale: { service: 'Tire patch', amount: 100, method: 'cash' },
+      }),
+    ).toBe(closed);
+  });
+});
+
 describe('data/merge', () => {
   it('adds work from another phone and keeps local settings and tax rate', () => {
     const state = shopState([], []);

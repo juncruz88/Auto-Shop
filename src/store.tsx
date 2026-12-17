@@ -54,6 +54,7 @@ import {
 import { loadStoredState, type LoadedShopState } from './lib/startup';
 import { photoLimitReason, photoTotalChars } from './lib/photos';
 import { mergeBackup } from './lib/merge';
+import { addQuickSale, type QuickSaleInput } from './lib/quickSale';
 
 const STORAGE_KEY = 'ridgeline-autoshop-v1';
 
@@ -61,6 +62,7 @@ export type Action =
   | { type: 'customer/save'; customer: Customer; vehicles: Vehicle[] }
   | { type: 'customer/delete'; id: ID }
   | { type: 'job/save'; job: Job }
+  | { type: 'quickSale/save'; sale: QuickSaleInput }
   | { type: 'job/delete'; id: ID }
   | { type: 'job/setStatus'; id: ID; status: JobStatus }
   | { type: 'job/comeback'; id: ID; note: string | null }
@@ -280,6 +282,22 @@ export function reducer(state: AppState, action: Action): AppState {
         nextJobNumber: previous
           ? state.nextJobNumber
           : Math.max(state.nextJobNumber, saved.number + 1),
+      };
+    }
+
+    case 'quickSale/save': {
+      const result = addQuickSale(state, action.sale);
+      if (!result) return state;
+      return {
+        ...result.state,
+        moneyLog: withLog(state, {
+          kind: 'receipt',
+          date: result.payment.date,
+          amount: result.payment.amount,
+          jobId: result.job.id,
+          jobNumber: result.job.number,
+          detail: `${PAYMENT_METHOD_LABEL[result.payment.method]} receipt`,
+        }),
       };
     }
 

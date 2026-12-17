@@ -2653,6 +2653,11 @@ textarea {
   margin-top: 12px;
 }
 
+/* Quick sale fields sit under the total it will record. */
+.quick-sale-form {
+  margin-top: 16px;
+}
+
 /* Month picker for the sales and tax summary. */
 .month-pick {
   display: flex;

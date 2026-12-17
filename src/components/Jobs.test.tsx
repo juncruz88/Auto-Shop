@@ -401,6 +401,24 @@ describe('repeating a work order', () => {
   });
 });
 
+describe('quick sale', () => {
+  afterEach(() => {
+    cleanup();
+    mocks.state.dayCloses = [];
+  });
+
+  it('opens the quick sale screen from the Work orders header', () => {
+    render(<Jobs />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quick sale' }));
+
+    expect(screen.getByRole('dialog', { name: 'Quick sale' })).toBeTruthy();
+    expect(
+      screen.getByText('For a walk-in customer. Saves a paid work order under Walk-in.'),
+    ).toBeTruthy();
+  });
+});
+
 describe('photos on work orders', () => {
   afterEach(() => {
     cleanup();

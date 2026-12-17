@@ -111,6 +111,21 @@ The app reads the highest mileage on file for the car: the mileage on the custom
 mileage in on any work order for that car, whichever is higher. It shows nothing when the car has no
 mileage yet.
 
+## Quick sale
+
+For a walk-in customer, open **Work orders** and tap **Quick sale**. Type the service and its
+amount, choose Cash, GCash, Maya or Bank transfer, and add a reference if you have one. The shop
+tax rate is added to the amount unless you tick **Tax exempt**. The screen shows the tax and the
+total to collect.
+
+Tap **Save quick sale**. The app saves a completed work order under the customer name
+**Walk-in**, with one labor line for the service, and records a payment for the full total on that
+day. Every quick sale shares the same Walk-in customer and Walk-in vehicle, so the customer list
+stays short. Open the work order to print or share the receipt.
+
+A quick sale uses today's date. When today is closed in Cash-up, the screen asks you to reopen
+today first.
+
 ## Estimates to follow up
 
 The **Work orders** page opens with the quotes that still wait for the customer's yes. The longest
