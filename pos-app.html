@@ -238,6 +238,11 @@ main{padding:12px 14px 96px}
 .tax-year{height:34px;border:1px solid var(--line);border-radius:9px;background:#fff;padding:0 8px;font-size:12.5px;font-weight:600;color:var(--ink);outline:0}
 .tax-year:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
 #taxModeChips button[aria-pressed="true"],#taxQuarterChips button[aria-pressed="true"]{background:var(--brand);border-color:var(--brand);color:#fff}
+.ledger li.tax-form{flex-wrap:wrap;row-gap:5px}
+.tax-filed{flex:1 0 100%;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.tax-filed span{flex:1;min-width:0;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.tax-filed span.on{color:var(--brand);font-weight:600}
+.tax-filed .smallbtn{margin:0;flex:none;padding:4px 9px}
 .disc-line{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin:-4px 0 10px}
 .disc-line strong{color:var(--ink)}
 .disc-line[hidden]{display:none}
@@ -467,7 +472,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.76</p>
+        <p class="muted" id="appVersion">Version 1.77</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -548,6 +553,7 @@ main{padding:12px 14px 96px}
   var L_KEY = "tindahan-pos-utang-v1";
   var E_KEY = "tindahan-pos-expenses-v1";
   var D_KEY = "tindahan-pos-closes-v1";
+  var F_KEY = "tindahan-pos-filings-v1";
   var APP_ID = "tindahan-pos";
   var SCHEMA = 1;
   var LOW_STOCK = 5;
@@ -577,6 +583,7 @@ main{padding:12px 14px 96px}
   var credits = [];
   var expenses = [];
   var closes = [];
+  var filings = [];
   var meta = { lastBackup: null, lastRestore: null, autoBackupOn: null, autoBackupSaved: null, autoBackupSince: null, float: 0, phones: {}, limits: {}, seq: 0, taxMode: "percent" };
   var undoSnap = null;
   var currentTab = "sell";
@@ -795,6 +802,7 @@ main{padding:12px 14px 96px}
   function persistCredits() { return noteSave("credits", writeJSON(L_KEY, credits)); }
   function persistExpenses() { return noteSave("expenses", writeJSON(E_KEY, expenses)); }
   function persistCloses() { return noteSave("closes", writeJSON(D_KEY, closes)); }
+  function persistFilings() { return noteSave("filings", writeJSON(F_KEY, filings)); }
 
   function persistAll() {
     // Write all of them, then judge them together.
@@ -805,6 +813,7 @@ main{padding:12px 14px 96px}
     noteSave("credits", writeJSON(L_KEY, credits));
     noteSave("expenses", writeJSON(E_KEY, expenses));
     noteSave("closes", writeJSON(D_KEY, closes));
+    noteSave("filings", writeJSON(F_KEY, filings));
     return !anySaveFail();
   }
 
@@ -1043,6 +1052,29 @@ main{padding:12px 14px 96px}
       };
     });
     return Object.keys(byDate).sort().map(function (date) { return byDate[date]; });
+  }
+
+  // One filed mark for each return: year, quarter and form code.
+  function normalizeFilings(list) {
+    if (!Array.isArray(list)) return [];
+    var byKey = {};
+    list.forEach(function (r) {
+      if (!r || typeof r !== "object") return;
+      var year = Math.floor(Number(r.year));
+      var q = Math.floor(Number(r.q));
+      var code = String(r.code || "");
+      if (year < 2000 || year > 2100 || q < 1 || q > 4) return;
+      if (code !== "2551Q" && code !== "1701Q" && code !== "1701A") return;
+      var date = String(r.date || "").slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+      byKey[year + "|" + q + "|" + code] = {
+        year: year, q: q, code: code, date: date,
+        ts: Number(r.ts) || Date.now(),
+        amount: Math.max(0, Math.round(Number(r.amount) || 0)),
+        ref: String(r.ref || "").trim().slice(0, 30)
+      };
+    });
+    return Object.keys(byKey).map(function (k) { return byKey[k]; });
   }
 
   // One running balance for each customer, from the charges and the payments.
@@ -2468,6 +2500,82 @@ main{padding:12px 14px 96px}
     return f;
   }
 
+  function filingIndex(year, q, code) {
+    for (var i = 0; i < filings.length; i++) {
+      if (filings[i].year === year && filings[i].q === q && filings[i].code === code) return i;
+    }
+    return -1;
+  }
+
+  function filingFor(year, q, code) {
+    var i = filingIndex(year, q, code);
+    return i >= 0 ? filings[i] : null;
+  }
+
+  function filingDateText(date) {
+    var p = date.split("-");
+    return fmtDate(new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])).getTime());
+  }
+
+  function filingRow(year, q, x) {
+    var fl = filingFor(year, q, x.code);
+    var info = fl
+      ? '<span class="on">\u2713 Filed ' + filingDateText(fl.date) + " \u00B7 Paid " + money(fl.amount) +
+        (fl.ref ? " \u00B7 Ref " + esc(fl.ref) : "") + "</span>" +
+        '<button type="button" class="smallbtn" data-filing="' + x.code + '">Edit</button>'
+      : '<span>Not marked as filed</span>' +
+        '<button type="button" class="smallbtn" data-filing="' + x.code + '">Mark filed</button>';
+    return '<div class="tax-filed">' + info + "</div>";
+  }
+
+  function openFilingSheet(year, q, code) {
+    var facts = taxFacts(year, q);
+    var form = null;
+    facts.forms.forEach(function (x) { if (x.code === code) form = x; });
+    if (!form) return;
+    var old = filingFor(year, q, code);
+    var amt = old ? (old.amount / 100).toFixed(2)
+      : (form.amount != null ? (form.amount / 100).toFixed(2) : "");
+    openSheet("Form " + code + " \u00B7 " + quarterName(year, q),
+      '<p class="muted" style="margin:-4px 2px 10px">A note for you only. It does not file anything with BIR. Due ' +
+        dueText(form.due) + '.</p>' +
+      '<label class="field"><span>Date filed</span>' +
+        '<input id="filingDate" type="date" value="' + (old ? old.date : todayStr()) + '"></label>' +
+      '<label class="field" style="margin-top:10px"><span>Amount paid</span>' +
+        '<div class="cash-in"><span>\u20B1</span>' +
+          '<input id="filingAmt" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" value="' + amt + '" aria-label="Amount paid"></div></label>' +
+      '<label class="field" style="margin-top:10px"><span>Reference no. \u00B7 optional</span>' +
+        '<input id="filingRef" type="text" maxlength="30" autocomplete="off" placeholder="Confirmation or receipt no." value="' + esc(old ? old.ref : "") + '"></label>' +
+      '<button class="btn primary big" id="filingSave" style="width:100%;margin-top:12px">' +
+        (old ? "Update filing" : "Save filing") + "</button>" +
+      (old ? '<button class="btn ghost" id="filingRemove" style="width:100%;margin-top:8px">Remove filed mark</button>' : ""));
+
+    el("filingSave").addEventListener("click", function () {
+      var date = el("filingDate").value;
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast("Pick the date filed"); return; }
+      var rec = {
+        year: year, q: q, code: code, date: date, ts: Date.now(),
+        amount: toCents(el("filingAmt").value),
+        ref: el("filingRef").value.trim().slice(0, 30)
+      };
+      var i = filingIndex(year, q, code);
+      if (i >= 0) filings[i] = rec; else filings.push(rec);
+      persistFilings();
+      closeSheet();
+      renderTax();
+      saveToast((i >= 0 ? "Filing updated" : "Marked as filed") + " \u00B7 " + code + " " + quarterName(year, q));
+    });
+    if (old) el("filingRemove").addEventListener("click", function () {
+      if (!confirm("Remove the filed mark for Form " + code + " \u00B7 " + quarterName(year, q) + "?")) return;
+      var i = filingIndex(year, q, code);
+      if (i >= 0) filings.splice(i, 1);
+      persistFilings();
+      closeSheet();
+      renderTax();
+      saveToast("Filed mark removed");
+    });
+  }
+
   function renderTax() {
     var year = taxYear;
     var q = taxQuarter;
@@ -2513,9 +2621,10 @@ main{padding:12px 14px 96px}
       : "";
 
     el("taxForms").innerHTML = f.forms.map(function (x) {
-      return '<li><span class="lb">Form ' + x.code + " \u00B7 " + esc(x.name) +
+      return '<li class="tax-form"><span class="lb">Form ' + x.code + " \u00B7 " + esc(x.name) +
           "<small>" + quarterName(year, q) + " \u00B7 Due " + dueText(x.due) + "</small></span>" +
-        '<span class="am">' + (x.amount == null ? "\u2014<small>use deductions</small>" : money(x.amount)) + "</span></li>";
+        '<span class="am">' + (x.amount == null ? "\u2014<small>use deductions</small>" : money(x.amount)) + "</span>" +
+        filingRow(year, q, x) + "</li>";
     }).join("");
 
     el("taxNote").textContent = f.mode === "eight"
@@ -2936,7 +3045,8 @@ main{padding:12px 14px 96px}
       sales: sales,
       credits: credits,
       expenses: expenses,
-      closes: closes
+      closes: closes,
+      filings: filings
     }, null, 2);
   }
 
@@ -3174,6 +3284,7 @@ main{padding:12px 14px 96px}
     credits = normalizeCredits(data.credits);
     expenses = normalizeExpenses(data.expenses);
     closes = normalizeCloses(data.closes);
+    filings = normalizeFilings(data.filings);
     el("closeNote").value = "";
     delete el("closeNote").dataset.dirty;
     meta.float = Math.max(0, Math.round(Number(data.float) || 0));
@@ -3848,6 +3959,11 @@ main{padding:12px 14px 96px}
       shareText("BIR tax worksheet \u00B7 " + quarterName(taxYear, taxQuarter), birWorksheet(),
         "bir-tax-" + taxYear + "-q" + taxQuarter + ".txt");
     });
+    el("taxForms").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-filing]");
+      if (!b) return;
+      openFilingSheet(taxYear, taxQuarter, b.getAttribute("data-filing"));
+    });
 
     el("countIn").addEventListener("input", function () {
       renderClose();
@@ -3894,13 +4010,14 @@ main{padding:12px 14px 96px}
     el("undoImportBtn").addEventListener("click", undoImport);
     el("voidLastBtn").addEventListener("click", voidLastSale);
     el("clearDataBtn").addEventListener("click", function () {
-      if (!confirm("Erase all products, sales, utang, cash out, saved closes and the current bag on this device?")) return;
+      if (!confirm("Erase all products, sales, utang, cash out, saved closes, BIR filing marks and the current bag on this device?")) return;
       if (!confirm("This can't be undone unless you have a backup file. Continue?")) return;
       products = [];
       sales = [];
       credits = [];
       expenses = [];
       closes = [];
+      filings = [];
       meta.float = 0;
       meta.phones = {};
       meta.limits = {};
@@ -3954,6 +4071,7 @@ main{padding:12px 14px 96px}
     credits = normalizeCredits(readJSON(L_KEY, []));
     expenses = normalizeExpenses(readJSON(E_KEY, []));
     closes = normalizeCloses(readJSON(D_KEY, []));
+    filings = normalizeFilings(readJSON(F_KEY, []));
 
     var m = readJSON(M_KEY, null);
     if (m && typeof m === "object") {
@@ -3986,6 +4104,7 @@ main{padding:12px 14px 96px}
     persistCart();
     persistExpenses();
     persistCloses();
+    persistFilings();
 
     bind();
     setScanHint(defaultHint(), "");
