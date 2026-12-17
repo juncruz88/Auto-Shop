@@ -84,8 +84,13 @@ export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () =>
     notify(`Store name saved as “${name.trim()}”`)
   }
 
+  const changePin = (setter: (value: string) => void) => (event: ChangeEvent<HTMLInputElement>) => {
+    setter(pinDigits(event.target.value))
+    setPinError(null)
+  }
+
   const savePin = () => {
-    if (!new RegExp(`^\\d{${PIN_LENGTH}}$`).test(pin)) {
+    if (pin.length !== PIN_LENGTH) {
       setPinError(`Type ${PIN_LENGTH} numbers for the PIN.`)
       return
     }
@@ -110,8 +115,11 @@ export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () =>
       window.setTimeout(() => setConfirmRemovePin(false), 5000)
       return
     }
-    clearPin()
     setConfirmRemovePin(false)
+    if (!clearPin()) {
+      notify('Could not remove the PIN. Check the phone’s storage settings.', undefined, 'error')
+      return
+    }
     setPinError(null)
     setPinOn(false)
     notify('PIN lock is off')
@@ -353,10 +361,7 @@ export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () =>
                 id="pin-new"
                 type="password"
                 value={pin}
-                onChange={(event) => {
-                  setPinValue(pinDigits(event.target.value))
-                  setPinError(null)
-                }}
+                onChange={changePin(setPinValue)}
                 placeholder={`${PIN_LENGTH} digits`}
                 inputMode="numeric"
                 autoComplete="off"
@@ -369,10 +374,7 @@ export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () =>
                 id="pin-repeat"
                 type="password"
                 value={pinRepeat}
-                onChange={(event) => {
-                  setPinRepeat(pinDigits(event.target.value))
-                  setPinError(null)
-                }}
+                onChange={changePin(setPinRepeat)}
                 placeholder="Same PIN again"
                 inputMode="numeric"
                 autoComplete="off"
@@ -380,7 +382,7 @@ export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () =>
                 className="tabular-nums tracking-[0.3em]"
               />
             </Field>
-            <Button type="submit" variant="primary" className="h-11" disabled={!pin && !pinRepeat}>
+            <Button type="submit" variant="primary" className="h-11" disabled={!pin || !pinRepeat}>
               <Check size={16} />
               {pinOn ? 'Change PIN' : 'Set PIN'}
             </Button>

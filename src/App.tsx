@@ -53,6 +53,13 @@ export function App() {
   const [locked, setLocked] = useState(() => hasPin())
   const scroller = useRef<HTMLElement>(null)
 
+  // Closes any open sheet too, so nothing waits on the screen after unlocking.
+  const lockNow = useCallback(() => {
+    setChargeOpen(false)
+    setEditing(null)
+    setLocked(true)
+  }, [])
+
   const notify = useCallback((message: ToastData['message'], action?: ToastData['action'], tone?: ToastData['tone']) => {
     setToast({ key: Date.now(), message, action, tone })
   }, [])
@@ -75,12 +82,12 @@ export function App() {
         hiddenAt = Date.now()
         return
       }
-      if (hiddenAt !== null && Date.now() - hiddenAt >= LOCK_AFTER_MS && hasPin()) setLocked(true)
+      if (hiddenAt !== null && Date.now() - hiddenAt >= LOCK_AFTER_MS && hasPin()) lockNow()
       hiddenAt = null
     }
     document.addEventListener('visibilitychange', onVisibility)
     return () => document.removeEventListener('visibilitychange', onVisibility)
-  }, [])
+  }, [lockNow])
 
   const today = useMemo(() => summarize(state.sales, periodFor('day', new Date())), [state.sales])
   const todayFigure = money(today.revenue)
@@ -238,7 +245,6 @@ export function App() {
 
   const newItem = useCallback((barcode?: string) => setEditing({ barcode }), [])
   const editItem = useCallback((item: Item) => setEditing({ id: item.id }), [])
-  const lockNow = useCallback(() => setLocked(true), [])
 
   const editingItem = editing?.id ? (state.items.find((item) => item.id === editing.id) ?? null) : null
 

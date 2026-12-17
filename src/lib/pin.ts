@@ -56,8 +56,9 @@ export function setPin(pin: string) {
 export function clearPin() {
   try {
     localStorage.removeItem(KEY)
+    return true
   } catch {
-    // Nothing to remove when storage is blocked.
+    return false
   }
 }
 

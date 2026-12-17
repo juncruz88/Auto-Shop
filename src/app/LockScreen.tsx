@@ -3,6 +3,10 @@ import { useEffect, useState } from 'react'
 
 import { checkPin, PIN_LENGTH } from '../lib/pin'
 
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9']
+const KEY =
+  'h-14 rounded-[14px] bg-white/10 text-[22px] font-semibold tabular-nums select-none transition-[background-color,transform] duration-150 hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime active:scale-[0.97]'
+
 /** Full-screen gate shown before the shop when a PIN is set. */
 export function LockScreen({ onUnlock }: { onUnlock: () => void }) {
   const [entry, setEntry] = useState('')
@@ -39,8 +43,6 @@ export function LockScreen({ onUnlock }: { onUnlock: () => void }) {
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9']
-
   return (
     <div className="h-dvh overflow-y-auto bg-rail">
       <div className="mx-auto flex min-h-full w-full max-w-[300px] flex-col items-center justify-center px-1 py-6 text-center text-white">
@@ -63,29 +65,20 @@ export function LockScreen({ onUnlock }: { onUnlock: () => void }) {
         </p>
 
         <div className="mt-4 grid w-full grid-cols-3 gap-2.5">
-          {keys.map((digit) => (
-            <button
-              key={digit}
-              type="button"
-              onClick={() => press(digit)}
-              className="h-14 rounded-[14px] bg-white/10 text-[22px] font-semibold tabular-nums transition-[background-color,transform] duration-150 hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime active:scale-[0.97]"
-            >
+          {KEYS.map((digit) => (
+            <button key={digit} type="button" onClick={() => press(digit)} className={KEY}>
               {digit}
             </button>
           ))}
           <span aria-hidden="true" />
-          <button
-            type="button"
-            onClick={() => press('0')}
-            className="h-14 rounded-[14px] bg-white/10 text-[22px] font-semibold tabular-nums transition-[background-color,transform] duration-150 hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime active:scale-[0.97]"
-          >
+          <button type="button" onClick={() => press('0')} className={KEY}>
             0
           </button>
           <button
             type="button"
             aria-label="Delete last digit"
             onClick={back}
-            className="grid h-14 place-items-center rounded-[14px] text-white/70 transition-colors duration-150 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime active:scale-[0.97]"
+            className="grid h-14 select-none place-items-center rounded-[14px] text-white/70 transition-colors duration-150 hover:bg-white/10 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lime active:scale-[0.97]"
           >
             <Delete size={20} />
           </button>
