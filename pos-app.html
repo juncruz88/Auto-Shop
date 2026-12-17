@@ -467,7 +467,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.75</p>
+        <p class="muted" id="appVersion">Version 1.76</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -2372,7 +2372,7 @@ main{padding:12px 14px 96px}
   var TAX_CAP = 300000000;    // \u20B13,000,000: VAT threshold and 8% ceiling.
   var TAX_EXEMPT = 25000000;  // \u20B1250,000: 8% income tax exemption.
 
-  function taxMode() { return meta.taxMode === "eight" ? "eight" : "percent"; }
+  function normTaxMode(v) { return v === "eight" ? "eight" : "percent"; }
 
   function quarterRange(year, q) {
     return {
@@ -2409,12 +2409,6 @@ main{padding:12px 14px 96px}
     return Math.round(Math.max(0, cum - TAX_EXEMPT) * 0.08);
   }
 
-  // Income tax due for the quarter; Q4 has no 1701Q, so it is the 1701A balance.
-  function incomeTaxDue(year, q) {
-    if (q > 3) return eightTax(yearGross(year)) - eightTax(cumGross(year, 3));
-    return eightTax(cumGross(year, q)) - eightTax(cumGross(year, q - 1));
-  }
-
   function taxDueDate(year, q, kind) {
     if (kind === "annual") return new Date(year + 1, 3, 15).getTime(); // Apr 15 next year
     if (kind === "income") return new Date(year, q * 3 + 1, 15).getTime(); // May 15, Aug 15, Nov 15
@@ -2423,6 +2417,10 @@ main{padding:12px 14px 96px}
 
   function dueText(ts) {
     return new Date(ts).toLocaleDateString("en-PH", { month: "short", day: "numeric", year: "numeric" });
+  }
+
+  function dueLine(year, q, kind) {
+    return dueText(taxDueDate(year, q, kind)) + " (next working day if weekend or holiday)";
   }
 
   function quarterName(year, q) { return "Q" + q + " " + year; }
@@ -2436,41 +2434,36 @@ main{padding:12px 14px 96px}
 
   // Everything the card and the worksheet show for one year and quarter.
   function taxFacts(year, q) {
-    var mode = taxMode();
+    var mode = normTaxMode(meta.taxMode);
     var yr = yearRange(year);
+    var yGross = yearGross(year);
     var f = {
-      mode: mode, year: year, q: q, capHit: yearGross(year) > TAX_CAP,
-      qGross: quarterGross(year, q), yGross: yearGross(year),
+      mode: mode, capHit: yGross > TAX_CAP,
+      qGross: quarterGross(year, q), yGross: yGross,
       yCogs: cogsOf(sales.filter(function (s) { return s.ts >= yr.from && s.ts < yr.to; })),
       forms: []
     };
     if (mode === "eight") {
+      // Cumulative from Jan 1. For Q4 it equals the whole year, so taxDue is the 1701A balance.
       f.cum = cumGross(year, q);
       f.cumTax = eightTax(f.cum);
-      f.paidBefore = q > 3 ? eightTax(cumGross(year, 3)) : eightTax(cumGross(year, q - 1));
-      f.taxDue = incomeTaxDue(year, q);
-      f.annualTax = eightTax(f.yGross);
-      f.annualPaid = eightTax(cumGross(year, 3));
-      f.annualAfter = f.annualTax - f.annualPaid;
+      f.paidBefore = eightTax(cumGross(year, q > 3 ? 3 : q - 1));
+      f.taxDue = f.cumTax - f.paidBefore;
       f.taxable = Math.max(0, f.cum - TAX_EXEMPT);
-      if (q <= 3) {
-        f.forms.push({ code: "1701Q", name: "Quarterly income tax return (8%)",
-          due: taxDueDate(year, q, "income"), amount: f.taxDue });
-      } else {
-        f.forms.push({ code: "1701A", name: "Annual income tax return (8%)",
-          due: taxDueDate(year, q, "annual"), amount: f.annualAfter });
-      }
+      f.forms.push(q <= 3
+        ? { code: "1701Q", name: "Quarterly income tax return (8%)",
+            due: taxDueDate(year, q, "income"), amount: f.taxDue }
+        : { code: "1701A", name: "Annual income tax return (8%)",
+            due: taxDueDate(year, q, "annual"), amount: f.taxDue });
     } else {
       f.pct = Math.round(f.qGross * 0.03);
       f.forms.push({ code: "2551Q", name: "Quarterly percentage tax return",
         due: taxDueDate(year, q, "pct"), amount: f.pct });
-      if (q <= 3) {
-        f.forms.push({ code: "1701Q", name: "Quarterly income tax return",
-          due: taxDueDate(year, q, "income"), amount: null });
-      } else {
-        f.forms.push({ code: "1701A", name: "Annual income tax return",
-          due: taxDueDate(year, q, "annual"), amount: null });
-      }
+      f.forms.push(q <= 3
+        ? { code: "1701Q", name: "Quarterly income tax return",
+            due: taxDueDate(year, q, "income"), amount: null }
+        : { code: "1701A", name: "Annual income tax return",
+            due: taxDueDate(year, q, "annual"), amount: null });
     }
     return f;
   }
@@ -2502,7 +2495,7 @@ main{padding:12px 14px 96px}
         stat("Quarter sales", money(f.qGross)) +
         stat(q > 3 ? "1701A tax due" : "1701Q tax due", money(f.taxDue)) +
         stat("Year sales", money(f.yGross)) +
-        stat(q > 3 ? "Annual 8% tax" : "8% tax to date", q > 3 ? money(f.annualTax) : money(f.cumTax));
+        stat(q > 3 ? "Annual 8% tax" : "8% tax to date", money(f.cumTax));
     } else {
       el("taxStats").innerHTML =
         stat("Quarter sales", money(f.qGross)) +
@@ -2556,43 +2549,37 @@ main{padding:12px 14px 96px}
       if (q <= 3) {
         lines.push("FORM 1701Q \u00B7 QUARTERLY INCOME TAX RETURN (8% OPTION)",
           "Period: " + quarterSpan(year, q) + " (cumulative from Jan 1)",
-          "Due: " + dueText(taxDueDate(year, q, "income")) + " (next working day if weekend or holiday)",
+          "Due: " + dueLine(year, q, "income"),
           "Cumulative gross sales: " + money(f.cum),
           "Exemption: " + money(TAX_EXEMPT),
           "Taxable amount: " + money(f.taxable),
           "8% tax to date: " + money(f.cumTax),
           "Less tax paid in earlier quarters: " + money(f.paidBefore),
           "Tax due: " + money(f.taxDue),
-          "");
-      } else {
-        lines.push("No 1701Q for Q4. The annual 1701A covers Q4.", "");
-      }
-      if (q <= 3) {
-        lines.push("FORM 1701A \u00B7 ANNUAL INCOME TAX RETURN (8% OPTION)",
-          "Period: Jan 1 \u2013 Dec 31, " + year,
-          "Due: " + dueText(taxDueDate(year, q, "annual")) + " (next working day if weekend or holiday)",
-          "Covers Q4 and the full year. Pick Q4 after Dec 31 for the full amounts.",
           "",
-          "No 2551Q when you choose 8%. It replaces the 3% percentage tax.",
+          "FORM 1701A \u00B7 ANNUAL INCOME TAX RETURN (8% OPTION)",
+          "Period: Jan 1 \u2013 Dec 31, " + year,
+          "Due: " + dueLine(year, q, "annual"),
+          "Covers Q4 and the full year. Pick Q4 after Dec 31 for the full amounts.",
           "");
       } else {
-        lines.push("FORM 1701A \u00B7 ANNUAL INCOME TAX RETURN (8% OPTION)",
+        lines.push("No 1701Q for Q4. The annual 1701A covers Q4.", "",
+          "FORM 1701A \u00B7 ANNUAL INCOME TAX RETURN (8% OPTION)",
           "Period: Jan 1 \u2013 Dec 31, " + year,
-          "Due: " + dueText(taxDueDate(year, q, "annual")) + " (next working day if weekend or holiday)",
+          "Due: " + dueLine(year, q, "annual"),
           "Year gross sales: " + money(f.yGross),
           "Exemption: " + money(TAX_EXEMPT),
-          "Taxable amount: " + money(Math.max(0, f.yGross - TAX_EXEMPT)),
-          "8% tax for the year: " + money(f.annualTax),
-          "Less tax paid in Q1\u2013Q3: " + money(f.annualPaid),
-          "Balance due: " + money(f.annualAfter),
-          "",
-          "No 2551Q when you choose 8%. It replaces the 3% percentage tax.",
+          "Taxable amount: " + money(f.taxable),
+          "8% tax for the year: " + money(f.cumTax),
+          "Less tax paid in Q1\u2013Q3: " + money(f.paidBefore),
+          "Balance due: " + money(f.taxDue),
           "");
       }
+      lines.push("No 2551Q when you choose 8%. It replaces the 3% percentage tax.", "");
     } else {
       lines.push("FORM 2551Q \u00B7 QUARTERLY PERCENTAGE TAX RETURN",
         "Period: " + quarterSpan(year, q),
-        "Due: " + dueText(taxDueDate(year, q, "pct")) + " (next working day if weekend or holiday)",
+        "Due: " + dueLine(year, q, "pct"),
         "Gross sales: " + money(f.qGross),
         "Rate: 3%",
         "Percentage tax due: " + money(f.pct),
@@ -2600,14 +2587,14 @@ main{padding:12px 14px 96px}
       if (q <= 3) {
         lines.push("FORM 1701Q \u00B7 QUARTERLY INCOME TAX RETURN (GRADUATED RATES)",
           "Period: " + quarterSpan(year, q),
-          "Due: " + dueText(taxDueDate(year, q, "income")) + " (next working day if weekend or holiday)",
+          "Due: " + dueLine(year, q, "income"),
           "Gross sales: " + money(f.qGross),
           "Income tax due: use your deductions. Ask your bookkeeper.",
           "");
       } else {
         lines.push("FORM 1701A \u00B7 ANNUAL INCOME TAX RETURN (GRADUATED RATES)",
           "Period: Jan 1 \u2013 Dec 31, " + year,
-          "Due: " + dueText(taxDueDate(year, q, "annual")) + " (next working day if weekend or holiday)",
+          "Due: " + dueLine(year, q, "annual"),
           "Year gross sales: " + money(f.yGross),
           "Year cost of goods: " + money(f.yCogs),
           "Income tax due: use your deductions or 40% OSD. Ask your bookkeeper.",
@@ -3192,7 +3179,7 @@ main{padding:12px 14px 96px}
     meta.float = Math.max(0, Math.round(Number(data.float) || 0));
     meta.phones = normalizePhones(data.phones);
     meta.limits = normalizeLimits(data.limits);
-    meta.taxMode = data.taxMode === "eight" ? "eight" : "percent";
+          meta.taxMode = normTaxMode(data.taxMode);
     cart = cart.filter(function (l) { return !!findProduct(l.id); });
     clearUndoSnapshot();
     meta.lastRestore = new Date().toISOString();
@@ -3843,7 +3830,7 @@ main{padding:12px 14px 96px}
     el("taxModeChips").addEventListener("click", function (e) {
       var b = e.target.closest("[data-tax-mode]");
       if (!b) return;
-      meta.taxMode = b.getAttribute("data-tax-mode") === "eight" ? "eight" : "percent";
+      meta.taxMode = normTaxMode(b.getAttribute("data-tax-mode"));
       persistMeta();
       renderTax();
     });
@@ -3978,7 +3965,7 @@ main{padding:12px 14px 96px}
       meta.float = Math.max(0, Math.round(Number(m.float) || 0));
       meta.phones = normalizePhones(m.phones);
       meta.limits = normalizeLimits(m.limits);
-      meta.taxMode = m.taxMode === "eight" ? "eight" : "percent";
+      meta.taxMode = normTaxMode(m.taxMode);
       meta.seq = Math.max(0, Math.floor(Number(m.seq) || 0));
     }
     meta.seq = Math.max(meta.seq, sales.reduce(function (a, s) { return Math.max(a, s.no || 0); }, 0));
