@@ -1,4 +1,4 @@
-import { Banknote, Check, ChevronLeft, ChevronRight, ClipboardCheck, Clock, ReceiptText, RotateCcw, Share2, TrendingUp, Wallet } from 'lucide-react'
+import { Banknote, Check, ChevronLeft, ChevronRight, ClipboardCheck, Clock, Download, FileSpreadsheet, ReceiptText, RotateCcw, Share2, TrendingUp, Wallet } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { BarChart } from '../components/BarChart'
@@ -27,7 +27,9 @@ import {
   type Mode,
   type Period,
 } from '../lib/format'
+import { saveTextFile } from '../lib/save-file'
 import { useStore } from '../lib/store'
+import { taxCsv, taxYear } from '../lib/tax'
 import type { Notify } from '../lib/toast'
 import type { Expense, Sale } from '../lib/types'
 import { PageHeading } from './SellView'
@@ -278,6 +280,8 @@ export function ReportsView({ notify }: { notify: Notify }) {
           </section>
         </div>
       </div>
+
+      <TaxSummary year={new Date(period.start).getFullYear()} notify={notify} />
     </div>
   )
 }
@@ -566,6 +570,85 @@ function SavedCloses() {
         <p className="border-t border-line px-4 py-2 text-[11.5px] text-muted">Showing 12 of {closes.length} closes.</p>
       )}
     </section>
+  )
+}
+
+/** Year quarters for BIR filing, from the sales saved on this device. */
+function TaxSummary({ year, notify }: { year: number; notify: Notify }) {
+  const { state, money } = useStore()
+  const [saving, setSaving] = useState(false)
+  const tax = useMemo(() => taxYear(year, state.sales, state.expenses ?? []), [year, state.sales, state.expenses])
+
+  const exportCsv = async () => {
+    const name = `tally-tax-${year}.csv`
+    setSaving(true)
+    const saved = await saveTextFile(name, taxCsv(tax, state.settings.currency), 'text/csv')
+    setSaving(false)
+    if (!saved.ok) {
+      notify(`Not saved. ${saved.error}`, undefined, 'error')
+      return
+    }
+    notify(`Tax summary saved${saved.where ? ` in the ${saved.where}` : ''} — ${name}`)
+  }
+
+  return (
+    <section className="card mt-4 overflow-hidden">
+      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-2 text-[13px] font-semibold text-ink-2">
+            <FileSpreadsheet size={15} /> Tax summary — {year}
+          </h2>
+          <p className="mt-0.5 text-[11px] leading-snug text-muted">For BIR filing. From the sales saved on this device.</p>
+        </div>
+        <Button size="sm" variant="secondary" disabled={saving} onClick={exportCsv}>
+          <Download size={14} /> {saving ? 'Saving…' : 'Export CSV'}
+        </Button>
+      </header>
+
+      <div className="grid gap-px bg-line sm:grid-cols-2 xl:grid-cols-4">
+        {tax.quarters.map((q) => (
+          <div key={q.label} className="min-w-0 bg-paper px-4 py-3">
+            <div className="flex items-baseline justify-between gap-2">
+              <h3 className="text-[12px] font-semibold text-ink-2">
+                {q.label} · {q.months}
+              </h3>
+              <span className="shrink-0 text-[11px] text-muted tabular-nums">
+                {q.count} {q.count === 1 ? 'sale' : 'sales'}
+              </span>
+            </div>
+            <dl className="mt-1.5 space-y-1 text-[12.5px]">
+              <TaxRow label="Gross sales" value={money(q.sales)} />
+              <TaxRow label="Cost of goods" value={q.cost > 0 ? money(q.cost) : '—'} />
+              <TaxRow label="Gross profit" value={q.cost > 0 ? money(q.profit) : '—'} />
+              <TaxRow label="Money out" value={money(q.out)} />
+            </dl>
+          </div>
+        ))}
+      </div>
+
+      <div className="border-t border-line px-4 py-3">
+        <h3 className="text-[12px] font-semibold text-ink-2">Whole year</h3>
+        <dl className="mt-1.5 space-y-1 text-[12.5px]">
+          <TaxRow label="Gross sales" value={money(tax.sales)} />
+          <TaxRow label="Cost of goods" value={tax.cost > 0 ? money(tax.cost) : '—'} />
+          <TaxRow label="Gross profit" value={tax.cost > 0 ? money(tax.profit) : '—'} />
+          <TaxRow label="Money out" value={money(tax.out)} />
+        </dl>
+        <p className="mt-2.5 border-t border-line pt-2 text-[11px] leading-snug text-muted">
+          Gross sales count utang sales when they are recorded. Money out is cash paid from the drawer, e.g. for stock. Ask your
+          accountant which BIR forms you file and which figures go on them.
+        </p>
+      </div>
+    </section>
+  )
+}
+
+function TaxRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="shrink-0 text-muted">{label}</dt>
+      <dd className="min-w-0 text-right font-semibold break-all tabular-nums">{value}</dd>
+    </div>
   )
 }
 
