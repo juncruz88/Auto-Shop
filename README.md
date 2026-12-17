@@ -224,6 +224,20 @@ order's own rate, and a tax-exempt work order adds no tax. Work orders count by 
 completed, the same as the profit report. A work order with no completion date counts from the
 last day it took money, or from the day it opened.
 
+## Monthly sales file
+
+In the **Sales and tax** card, pick a month and tap **Download CSV**. The app saves a CSV file
+named for the shop and month, for example `ridgeline-auto-service-sales-2026-12.csv`. Open it
+in Excel, Google Sheets or another spreadsheet app, or send it to your accountant.
+
+The file has one row for each completed work order in the month: work order number, date,
+customer, sales before tax, discount, tax and total. Sales are labor and parts after any
+discount, without tax. The date is the day the work order was completed. An older work order
+with no completion date counts from the last day it took money, or from the day it opened.
+
+In the Android app, the file picker asks where to keep the file. The JSON backup stays the
+file for restoring the shop.
+
 ## Repeat a work order
 
 Open a saved work order and tap **Repeat work order**. The app opens a new work order for the same

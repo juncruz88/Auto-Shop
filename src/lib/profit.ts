@@ -121,6 +121,14 @@ export function completedInPeriod(
   });
 }
 
+/** The day a completed work order counts as done, using payments for older jobs. */
+export function jobCompletionDay(
+  job: Pick<Job, 'id' | 'completedAt' | 'createdAt'>,
+  payments: Payment[],
+): string {
+  return completionDay(job, lastMoneyDay(payments));
+}
+
 /**
  * Profit on the work orders completed between two days, both ends included.
  * Leave the range out for every completed work order.

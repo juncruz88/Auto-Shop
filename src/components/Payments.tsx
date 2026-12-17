@@ -19,6 +19,7 @@ import { balanceText, customerDebts, type CustomerDebt } from '../lib/aging';
 import { shareText } from '../lib/share';
 import { periodProfit } from '../lib/profit';
 import { periodSalesTax } from '../lib/salesTax';
+import { saveCsvFile, salesCsv, salesCsvFilename, salesRows } from '../lib/salesCsv';
 import {
   EXPENSE_CATEGORY_LABEL,
   expensesInPeriod,
@@ -108,6 +109,7 @@ export default function Payments() {
   const [openJobId, setOpenJobId] = useState<ID | null>(null);
   const [addingExpense, setAddingExpense] = useState(false);
   const [messageNote, setMessageNote] = useState('');
+  const [salesNote, setSalesNote] = useState('');
   const { offer, offerUndo, clearUndo } = useUndo();
 
   const closed = isDayClosed(state.dayCloses, date);
@@ -191,6 +193,23 @@ export default function Payments() {
     const title = `Balance due — ${state.settings.shopName}`;
     const note = await shareText(title, balanceText(debt, state.settings.shopName, money));
     setMessageNote(note);
+  }
+
+  function downloadSales() {
+    const rows = salesRows(
+      state.jobs,
+      state.customers,
+      state.payments,
+      state.taxRate,
+      taxDays.from,
+      taxDays.to,
+    );
+    const result = saveCsvFile(salesCsvFilename(state.settings.shopName, month), salesCsv(rows));
+    setSalesNote(
+      result === 'android'
+        ? 'Choose a location — Downloads, Drive or an SD card.'
+        : 'Sales file downloaded. Check your Downloads folder.',
+    );
   }
 
   return (
@@ -612,12 +631,31 @@ export default function Payments() {
             type="month"
             value={month}
             aria-label="Sales and tax month"
-            onChange={(event) => setMonth(event.target.value || thisMonth)}
+            onChange={(event) => {
+              setMonth(event.target.value || thisMonth);
+              setSalesNote('');
+            }}
           />
-          <Button variant="secondary" onClick={() => setMonth(thisMonth)}>
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setMonth(thisMonth);
+              setSalesNote('');
+            }}
+          >
             This month
           </Button>
+          {salesTax.jobCount > 0 ? (
+            <Button variant="secondary" onClick={downloadSales}>
+              Download CSV
+            </Button>
+          ) : null}
         </div>
+        {salesNote ? (
+          <p className="field-hint invoice-notice" role="status">
+            {salesNote}
+          </p>
+        ) : null}
         {salesTax.jobCount === 0 ? (
           <Empty
             title="No completed work orders"

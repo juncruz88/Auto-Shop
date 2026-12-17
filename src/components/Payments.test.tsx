@@ -297,6 +297,9 @@ describe('collections page money safety', () => {
 describe('sales and tax by month', () => {
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
+    delete (URL as { createObjectURL?: unknown }).createObjectURL;
+    delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
     mocks.state.jobs = [mocks.job];
   });
 
@@ -382,6 +385,38 @@ describe('sales and tax by month', () => {
     expect(card.textContent).toContain('₱25.00');
     expect(card.textContent).toContain('₱275.00');
     expect(card.textContent).toContain('1 work order');
+  });
+
+  it('downloads the month sales as a CSV file', async () => {
+    const month = today().slice(0, 7);
+    mocks.state.jobs = [
+      {
+        ...mocks.job,
+        completedAt: `${month}-10T10:00:00.000Z`,
+        taxRate: 0.12,
+        items: [{ ...mocks.job.items[0], kind: 'labor', unitPrice: 100 }],
+      },
+    ];
+    mocks.state.payments = [];
+    mocks.state.creditMoves = [];
+    const create = vi.fn((_blob: Blob) => 'blob:sales');
+    Object.defineProperty(URL, 'createObjectURL', { value: create, configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
+    let filename = '';
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      filename = this.download;
+    });
+
+    render(<Payments />);
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+
+    expect(filename).toBe(`ridgeline-auto-service-sales-${month}.csv`);
+    const text = await create.mock.calls[0][0].text();
+    expect(text).toContain('Work order,Date,Customer,Sales before tax,Discount,Tax,Total');
+    expect(text).toContain(`1043,${month}-10,Ana Cruz,100.00,0.00,12.00,112.00`);
+    expect(screen.getByRole('status').textContent).toContain('Sales file downloaded');
   });
 });
 
