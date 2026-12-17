@@ -1,10 +1,10 @@
 import type { Sale } from './types'
 
 /** Days of recent sales that set each item's rate of sale. */
-export const DAYS_WINDOW = 14
+const DAYS_WINDOW = 14
 
 /** Days left at or below this number stand out as a warning. */
-export const DAYS_LOW = 3
+const DAYS_LOW = 3
 
 const DAY_MS = 86_400_000
 
@@ -34,19 +34,19 @@ export function dailyUse(sales: Sale[], now = Date.now()): Map<string, number> {
   return perDay
 }
 
-export type StockLeft = {
-  /** Days the stock lasts at the recent rate, not rounded. */
-  days: number
+type StockLeft = {
   /** The figure in words, e.g. "4 days left". */
   label: string
+  /** True when the figure shown is DAYS_LOW days or less. */
+  low: boolean
 }
 
 /** How long a stock level lasts at a rate of use, in words. Null when it has not sold. */
 export function daysLeft(stock: number, perDay: number | undefined): StockLeft | null {
   if (stock <= 0 || !perDay) return null
   const days = stock / perDay
-  if (days < 1) return { days, label: 'Under 1 day left' }
-  if (days > 99) return { days, label: 'Over 99 days left' }
+  if (days < 1) return { label: 'Under 1 day left', low: true }
+  if (days > 99) return { label: 'Over 99 days left', low: false }
   const whole = Math.floor(days)
-  return { days, label: `${whole} ${whole === 1 ? 'day' : 'days'} left` }
+  return { label: `${whole} ${whole === 1 ? 'day' : 'days'} left`, low: whole <= DAYS_LOW }
 }

@@ -6,7 +6,7 @@ import { IconButton } from '../components/IconButton'
 import { SearchField } from '../components/SearchField'
 import { SegmentedControl } from '../components/SegmentedControl'
 import { copyText } from '../lib/clipboard'
-import { DAYS_LOW, dailyUse, daysLeft } from '../lib/days'
+import { dailyUse, daysLeft } from '../lib/days'
 import { MAX_ITEMS, dateLabel, figureFit, round2, stockLevel } from '../lib/format'
 import { useStore } from '../lib/store'
 import type { Notify } from '../lib/toast'
@@ -265,11 +265,7 @@ function ItemRow({
           {item.stock <= 0 ? 'Out' : `${item.stock} in stock`}
         </span>
         {left && (
-          <span
-            className={`text-[10.5px] leading-none font-medium whitespace-nowrap tabular-nums ${
-              left.days <= DAYS_LOW ? 'text-amber-ink' : 'text-muted'
-            }`}
-          >
+          <span className={`text-[10.5px] leading-none font-medium whitespace-nowrap ${left.low ? 'text-amber-ink' : 'text-muted'}`}>
             {left.label}
           </span>
         )}

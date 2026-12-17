@@ -12,7 +12,7 @@ day, month and year back in reports.
   selling price, cost price, stock and a low-stock threshold. Each item also
   shows how many days its stock will last at the rate it sold over the last
   two weeks; 3 days or less stands out in amber. An item with no sale in that
-  time shows no figure. Search, filter by low/out of stock, nudge stock with
+  time, or none in stock, shows no figure. Search, filter by low/out of stock, nudge stock with
   ±, edit or delete in a sheet, or load a whole catalogue from a CSV file (see
   below).
 - **Reports** — daily, monthly and yearly views with revenue, sales, units,
