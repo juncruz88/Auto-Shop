@@ -160,6 +160,20 @@ export interface Expense {
   createdAt: string;
 }
 
+/** A date-based note to call or follow up with a customer. */
+export interface Reminder {
+  id: ID;
+  customerId: ID;
+  /** The vehicle to talk about, or absent for the whole customer. */
+  vehicleId?: ID;
+  /** Calendar day to act on, `YYYY-MM-DD`. */
+  dueDate: string;
+  note: string;
+  createdAt: string;
+  /** Set when the shop finished the reminder. */
+  doneAt?: string;
+}
+
 export interface Appointment {
   id: ID;
   customerId: ID;
@@ -236,6 +250,8 @@ export interface AppState {
   expenses?: Expense[];
   dayCloses: DayClose[];
   appointments: Appointment[];
+  /** Reminders, open and done. Older backups have none. */
+  reminders?: Reminder[];
   settings: ShopSettings;
   nextJobNumber: number;
   taxRate: number;

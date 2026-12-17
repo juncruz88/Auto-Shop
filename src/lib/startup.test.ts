@@ -53,6 +53,27 @@ describe('loadStoredState', () => {
     expect(loadStoredState(savedState()).state.expenses).toEqual([]);
   });
 
+  it('keeps saved reminders and gives older saves an empty list', () => {
+    const saved = loadStoredState(
+      savedState({
+        reminders: [
+          {
+            id: 'rem-1',
+            customerId: 'c1',
+            dueDate: '2026-12-24',
+            note: 'Call about oil',
+            createdAt: '2026-12-17T09:00:00.000Z',
+          },
+        ],
+      }),
+    );
+
+    expect(saved.state.reminders).toEqual([
+      expect.objectContaining({ id: 'rem-1', note: 'Call about oil' }),
+    ]);
+    expect(loadStoredState(savedState()).state.reminders).toEqual([]);
+  });
+
   it('migrates a saved paid flag into a recorded payment', () => {
     const loaded = loadStoredState(
       savedState({

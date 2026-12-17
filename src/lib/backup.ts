@@ -15,6 +15,7 @@ import type {
   MoneyLogEntry,
   Payment,
   PaymentMethod,
+  Reminder,
   ShopSettings,
   Vehicle,
 } from '../types';
@@ -527,6 +528,44 @@ function expensesFrom(input: unknown[]): { items: Expense[]; skipped: number } {
   return { items, skipped };
 }
 
+function remindersFrom(
+  input: unknown[],
+  customerIds: Set<string>,
+  vehicles: Map<string, Vehicle>,
+): { items: Reminder[]; skipped: number } {
+  const seen = new Set<string>();
+  const items: Reminder[] = [];
+  let skipped = 0;
+  for (const entry of input) {
+    if (!isObject(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const id = cleanText(entry.id, 64) || uid();
+    const customerId = cleanText(entry.customerId, 64);
+    const note = cleanText(entry.note, 200);
+    const dueDate = dateOr(entry.dueDate, '');
+    if (seen.has(id) || !customerIds.has(customerId) || !note || !dueDate) {
+      skipped += 1;
+      continue;
+    }
+    seen.add(id);
+    const vehicle = vehicles.get(cleanText(entry.vehicleId, 64));
+    const vehicleId = vehicle && vehicle.customerId === customerId ? vehicle.id : undefined;
+    const doneAt = isoOrNull(entry.doneAt);
+    items.push({
+      id,
+      customerId,
+      ...(vehicleId ? { vehicleId } : {}),
+      dueDate,
+      note,
+      createdAt: isoOr(entry.createdAt),
+      ...(doneAt ? { doneAt } : {}),
+    });
+  }
+  return { items, skipped };
+}
+
 function dayClosesFrom(input: unknown[]): { items: DayClose[]; skipped: number } {
   const seen = new Set<string>();
   const items: DayClose[] = [];
@@ -656,6 +695,11 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
   const expenses = expensesFrom(
     Array.isArray(candidate.expenses) ? (candidate.expenses as unknown[]) : [],
   );
+  const reminders = remindersFrom(
+    Array.isArray(candidate.reminders) ? (candidate.reminders as unknown[]) : [],
+    customerIds,
+    vehicleMap,
+  );
   const dayCloses = dayClosesFrom(
     Array.isArray(candidate.dayCloses) ? (candidate.dayCloses as unknown[]) : [],
   );
@@ -669,6 +713,7 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
   if (moves.skipped) notes.push(`${plural(moves.skipped, 'credit movement')} skipped`);
   if (appointments.skipped) notes.push(`${plural(appointments.skipped, 'appointment')} skipped`);
   if (expenses.skipped) notes.push(`${plural(expenses.skipped, 'expense')} skipped`);
+  if (reminders.skipped) notes.push(`${plural(reminders.skipped, 'reminder')} skipped`);
   if (dayCloses.skipped) notes.push(`${plural(dayCloses.skipped, 'closed day')} skipped`);
 
   const jobsList = jobs.items;
@@ -686,6 +731,7 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
       expenses: expenses.items,
       dayCloses: dayCloses.items,
       appointments: appointments.items,
+      reminders: reminders.items,
       moneyLog: moneyLogFrom(
         Array.isArray(candidate.moneyLog) ? (candidate.moneyLog as unknown[]) : [],
       ),

@@ -25,6 +25,7 @@ import type {
   JobStatus,
   MoneyLogEntry,
   Payment,
+  Reminder,
   ShopSettings,
   Vehicle,
 } from './types';
@@ -84,6 +85,9 @@ export type Action =
   | { type: 'appt/save'; appointment: Appointment }
   | { type: 'appt/delete'; id: ID }
   | { type: 'appt/setStatus'; id: ID; status: ApptStatus }
+  | { type: 'reminder/add'; reminder: Reminder }
+  | { type: 'reminder/done'; id: ID }
+  | { type: 'reminder/delete'; id: ID }
   | { type: 'settings/save'; settings: ShopSettings; taxRate: number }
   | { type: 'data/import'; state: AppState }
   | { type: 'data/merge'; incoming: AppState }
@@ -608,6 +612,49 @@ export function reducer(state: AppState, action: Action): AppState {
           a.id === action.id ? { ...a, status: action.status } : a,
         ),
       };
+
+    case 'reminder/add': {
+      const reminder = action.reminder;
+      const note = reminder.note.trim().slice(0, 200);
+      if (!reminder.id || !note || !/^\d{4}-\d{2}-\d{2}$/.test(reminder.dueDate)) return state;
+      if (!state.customers.some((customer) => customer.id === reminder.customerId)) return state;
+      const vehicle = reminder.vehicleId
+        ? state.vehicles.find(
+            (entry) => entry.id === reminder.vehicleId && entry.customerId === reminder.customerId,
+          )
+        : undefined;
+      if (reminder.vehicleId && !vehicle) return state;
+      const clean: Reminder = {
+        id: reminder.id,
+        customerId: reminder.customerId,
+        ...(vehicle ? { vehicleId: vehicle.id } : {}),
+        dueDate: reminder.dueDate,
+        note,
+        createdAt: reminder.createdAt,
+      };
+      return { ...state, reminders: [clean, ...(state.reminders ?? [])] };
+    }
+
+    case 'reminder/done': {
+      const reminders = state.reminders ?? [];
+      if (!reminders.some((reminder) => reminder.id === action.id && !reminder.doneAt)) return state;
+      const doneAt = new Date().toISOString();
+      return {
+        ...state,
+        reminders: reminders.map((reminder) =>
+          reminder.id === action.id ? { ...reminder, doneAt } : reminder,
+        ),
+      };
+    }
+
+    case 'reminder/delete': {
+      const reminders = state.reminders ?? [];
+      if (!reminders.some((reminder) => reminder.id === action.id)) return state;
+      return {
+        ...state,
+        reminders: reminders.filter((reminder) => reminder.id !== action.id),
+      };
+    }
 
     case 'settings/save': {
       const taxRate = clampTaxRate(action.taxRate, state.taxRate);

@@ -525,4 +525,50 @@ describe('readBackup', () => {
       amount: 50,
     });
   });
+
+  it('restores reminders and repairs bad ones', () => {
+    const raw = fixture();
+    (raw as Record<string, unknown>).reminders = [
+      {
+        id: 'rem-1',
+        customerId: 'c1',
+        vehicleId: 'v1',
+        dueDate: '2026-03-01',
+        note: ' Call about oil ',
+        createdAt: CREATED,
+      },
+      { id: 'rem-2', customerId: 'c1', dueDate: 'bad', note: 'No date' },
+      { id: 'rem-3', customerId: 'missing', dueDate: '2026-03-02', note: 'No customer' },
+      { id: 'rem-4', customerId: 'c1', dueDate: '2026-03-03', note: '   ' },
+      {
+        id: 'rem-5',
+        customerId: 'c1',
+        vehicleId: 'missing',
+        dueDate: '2026-03-04',
+        note: 'Whole customer',
+        doneAt: '2026-03-04T10:00:00.000Z',
+        createdAt: CREATED,
+      },
+    ];
+
+    const preview = readBackup(backup(raw), FALLBACK);
+
+    expect(preview.notes).toEqual(['3 reminders skipped']);
+    expect(preview.state.reminders).toHaveLength(2);
+    expect(preview.state.reminders?.[0]).toMatchObject({
+      id: 'rem-1',
+      customerId: 'c1',
+      vehicleId: 'v1',
+      dueDate: '2026-03-01',
+      note: 'Call about oil',
+    });
+    expect(preview.state.reminders?.[1]).toMatchObject({
+      id: 'rem-5',
+      customerId: 'c1',
+      dueDate: '2026-03-04',
+      note: 'Whole customer',
+      doneAt: '2026-03-04T10:00:00.000Z',
+    });
+    expect(preview.state.reminders?.[1].vehicleId).toBeUndefined();
+  });
 });

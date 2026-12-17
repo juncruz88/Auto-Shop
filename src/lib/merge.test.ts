@@ -288,6 +288,65 @@ describe('mergeBackup', () => {
     ]);
   });
 
+  it('adds reminders for customers on this phone and keeps local copies', () => {
+    const local = state({
+      reminders: [
+        {
+          id: 'rem-1',
+          customerId: 'cust-1',
+          vehicleId: 'veh-1',
+          dueDate: '2026-01-02',
+          note: 'Local reminder',
+          createdAt: CREATED,
+        },
+      ],
+    });
+    const incoming = state({
+      reminders: [
+        {
+          id: 'rem-1',
+          customerId: 'cust-1',
+          dueDate: '2026-01-02',
+          note: 'Other reminder',
+          createdAt: CREATED,
+        },
+        {
+          id: 'rem-2',
+          customerId: 'cust-1',
+          vehicleId: 'veh-1',
+          dueDate: '2026-01-03',
+          note: 'Call about oil',
+          createdAt: CREATED,
+        },
+        {
+          id: 'rem-3',
+          customerId: 'missing',
+          dueDate: '2026-01-04',
+          note: 'No customer',
+          createdAt: CREATED,
+        },
+        {
+          id: 'rem-4',
+          customerId: 'cust-1',
+          vehicleId: 'missing',
+          dueDate: '2026-01-05',
+          note: 'No vehicle',
+          createdAt: CREATED,
+        },
+      ],
+    });
+
+    const { state: next, counts } = mergeBackup(local, incoming);
+
+    expect(counts.reminders).toBe(1);
+    expect(counts.kept).toBe(5);
+    expect(mergeAdded(counts)).toBe(true);
+    expect(next.reminders?.map((reminder) => reminder.note)).toEqual([
+      'Local reminder',
+      'Call about oil',
+    ]);
+  });
+
   it('reports when a backup adds nothing new', () => {
     const local = state();
     const { counts } = mergeBackup(local, local);

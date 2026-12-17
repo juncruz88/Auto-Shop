@@ -168,7 +168,7 @@ Use the shop on two phones by moving a backup file between them. On the other ph
 **Shop settings** → **Backup & restore** and tap **Add work from another phone**.
 
 The app adds the customers, vehicles, work orders, payments, credit moves, shop expenses,
-catalog items, appointments and photos that this phone does not have. Records this phone already has stay as
+reminders, catalog items, appointments and photos that this phone does not have. Records this phone already has stay as
 they are. A new work order whose number is already in use takes the next free number. Shop
 settings, closed days and the stock of parts already here stay as they are on this phone.
 Payments dated on a closed day are left out. So are credit moves from a work order this phone
@@ -250,6 +250,17 @@ A work order can carry a **Senior citizen** or **PWD** discount. Choose the kind
 row, then type the percent. It starts at 20%. The discount comes off labor and parts, and tax is
 added after it. The invoice and the receipt show the discount by name and amount. Tick **Tax
 exempt** as well for a VAT-exempt sale. The profit report counts the money after the discount.
+
+## Reminders
+
+The **Overview** page shows a **Reminders** card. Tap **Add reminder**, choose the customer and
+the vehicle (or **All vehicles**), pick the day and type what to do, for example **Call about
+next oil change**. Tap **Save reminder**.
+
+Open reminders show on **Overview**, with the most overdue first. Each row shows the customer,
+the vehicle, the due day and a badge such as **Overdue by 2 days**, **Today** or **In 5 days**.
+Tap **Done** to clear a reminder, or **Delete** to remove it. Reminders travel with a backup file
+and with **Add work from another phone**.
 
 ## Customer and vehicle history
 

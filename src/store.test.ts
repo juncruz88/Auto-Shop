@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { reducer } from './store';
-import type { AppState, CreditMove, DayClose, Expense, Job, JobPhoto, Payment } from './types';
+import type {
+  AppState,
+  CreditMove,
+  DayClose,
+  Expense,
+  Job,
+  JobPhoto,
+  Payment,
+  Reminder,
+} from './types';
 import { jobHeldMoney, jobPaymentTotals } from './lib/payments';
 import { dayCloseOn, isDayClosed } from './lib/cashUp';
 import { formatMoney, today } from './lib/format';
@@ -848,6 +857,104 @@ describe('expense/add and expense/delete', () => {
 
     expect(next.expenses).toEqual([]);
     expect(reducer(next, { type: 'expense/delete', id: 'missing' })).toBe(next);
+  });
+});
+
+describe('reminder actions', () => {
+  const reminder = (overrides: Partial<Reminder> = {}): Reminder => ({
+    id: 'rem-1',
+    customerId: 'cust-1',
+    vehicleId: 'veh-1',
+    dueDate: '2026-12-24',
+    note: 'Call about oil change',
+    createdAt: '2026-12-17T09:00:00.000Z',
+    ...overrides,
+  });
+
+  const withCustomer = (): AppState => ({
+    ...shopState([], []),
+    customers: [
+      {
+        id: 'cust-1',
+        name: 'Ana Cruz',
+        phone: '',
+        email: '',
+        address: '',
+        notes: '',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'cust-2',
+        name: 'Ben Lim',
+        phone: '',
+        email: '',
+        address: '',
+        notes: '',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+    vehicles: [
+      {
+        id: 'veh-1',
+        customerId: 'cust-1',
+        year: 2020,
+        make: 'Toyota',
+        model: 'Hilux',
+        vin: '',
+        plate: '',
+        mileage: 0,
+      },
+    ],
+  });
+
+  it('adds a reminder at the front with its note trimmed', () => {
+    const state = withCustomer();
+    const next = reducer(state, {
+      type: 'reminder/add',
+      reminder: reminder({ note: '  Call about oil  ' }),
+    });
+
+    expect(next.reminders).toEqual([reminder({ note: 'Call about oil' })]);
+
+    const customerWide = reducer(next, {
+      type: 'reminder/add',
+      reminder: reminder({ id: 'rem-2', vehicleId: undefined, note: 'Fleet invoice' }),
+    });
+    expect(customerWide.reminders?.map((entry) => entry.id)).toEqual(['rem-2', 'rem-1']);
+    expect(customerWide.reminders?.[0].vehicleId).toBeUndefined();
+  });
+
+  it('refuses a blank note, bad date, missing customer or wrong vehicle', () => {
+    const state = withCustomer();
+
+    expect(
+      reducer(state, { type: 'reminder/add', reminder: reminder({ note: '   ' }) }),
+    ).toBe(state);
+    expect(
+      reducer(state, { type: 'reminder/add', reminder: reminder({ dueDate: '24/12/2026' }) }),
+    ).toBe(state);
+    expect(
+      reducer(state, { type: 'reminder/add', reminder: reminder({ customerId: 'missing' }) }),
+    ).toBe(state);
+    expect(
+      reducer(state, {
+        type: 'reminder/add',
+        reminder: reminder({ customerId: 'cust-2', vehicleId: 'veh-1' }),
+      }),
+    ).toBe(state);
+  });
+
+  it('marks a reminder done once, deletes it, and ignores missing ones', () => {
+    const added = reducer(withCustomer(), { type: 'reminder/add', reminder: reminder() });
+    const done = reducer(added, { type: 'reminder/done', id: 'rem-1' });
+
+    expect(done.reminders?.[0].doneAt).toEqual(expect.any(String));
+    expect(reducer(done, { type: 'reminder/done', id: 'rem-1' })).toBe(done);
+    expect(reducer(done, { type: 'reminder/done', id: 'missing' })).toBe(done);
+
+    const deleted = reducer(done, { type: 'reminder/delete', id: 'rem-1' });
+    expect(deleted.reminders).toEqual([]);
+    expect(reducer(deleted, { type: 'reminder/delete', id: 'missing' })).toBe(deleted);
   });
 });
 
