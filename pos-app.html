@@ -436,7 +436,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.72</p>
+        <p class="muted" id="appVersion">Version 1.73</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -882,7 +882,7 @@ main{padding:12px 14px 96px}
 
   // What a sale line was charged; old sales have no saved line total.
   function itemLine(it) {
-    return it.line != null ? it.line : it.price * it.qty;
+    return it.line != null ? it.line : linePrice(it.price, it.qty, it.bundleQty, it.bundlePrice);
   }
 
   function cartTotal() {
@@ -1684,11 +1684,11 @@ main{padding:12px 14px 96px}
 
     var items = cart.map(function (l) {
       var p = findProduct(l.id);
-      var uses = p.bundleQty && l.qty >= p.bundleQty;
+      var hasBundle = p.bundleQty && l.qty >= p.bundleQty;
       return { id: p.id, name: p.name, price: p.price, cost: p.cost || 0, qty: l.qty, barcode: p.barcode,
         line: productLine(p, l.qty),
-        bundleQty: uses ? p.bundleQty : null,
-        bundlePrice: uses ? p.bundlePrice : null };
+        bundleQty: hasBundle ? p.bundleQty : null,
+        bundlePrice: hasBundle ? p.bundlePrice : null };
     });
 
     var sale = {
@@ -2087,7 +2087,9 @@ main{padding:12px 14px 96px}
       }
       if (price <= 0) { toast("Enter a price greater than zero"); el("pfPrice").focus(); return; }
       if ((bqRaw || bpRaw) && !bundle) {
-        toast("Bundle needs a qty of 2 or more and a price"); el("pfBQty").focus(); return;
+        toast("Bundle needs a qty of 2 or more and a price");
+        el(Math.floor(Number(bqRaw) || 0) < 2 ? "pfBQty" : "pfBPrice").focus();
+        return;
       }
 
       if (p) {
@@ -2105,8 +2107,8 @@ main{padding:12px 14px 96px}
         if (products.some(function (x) { return x.id === newId; })) {
           newId = newId + "-" + Math.random().toString(36).slice(2, 5);
         }
-        products.push({ id: newId, barcode: barcode, name: name, cat: cat, price: price, cost: cost, stock: stock, low: low,
-          bundleQty: bundle ? bundle.qty : null, bundlePrice: bundle ? bundle.price : null });
+        products.push(makeProduct({ id: newId, barcode: barcode, name: name, cat: cat, price: price, cost: cost, stock: stock, low: low,
+          bundleQty: bundle ? bundle.qty : null, bundlePrice: bundle ? bundle.price : null }, products.length));
       }
 
       persistProducts();
