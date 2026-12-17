@@ -574,7 +574,7 @@ function SavedCloses() {
 }
 
 /** A month kept as a file is named `tally-sales-2026-10.json`; the name holds the month key. */
-const SALES_FILE = /^tally-sales-(\d{4}-\d{2})\.json$/
+const SALES_FILE = /^tally-sales-(\d{4}-(?:0[1-9]|1[0-2]))\.json$/
 
 /** Short month name for a month key, e.g. "2026-10" → "Oct". */
 function shortMonth(key: string) {
@@ -632,18 +632,18 @@ function TaxSummary({ year, notify }: { year: number; notify: Notify }) {
       </header>
 
       {missing.length > 0 && (
-        <div className="border-b border-line bg-amber-tint px-4 py-3 text-amber-ink">
-          <p className="flex items-start gap-1.5 text-[12px] font-semibold">
-            <TriangleAlert size={14} className="mt-0.5 shrink-0" />
-            <span className="min-w-0 break-words">
+        <div className="flex items-start gap-2 border-b border-line bg-amber-tint px-4 py-3 text-amber-ink">
+          <TriangleAlert size={14} className="mt-0.5 shrink-0" />
+          <div className="min-w-0">
+            <p className="text-[12px] font-semibold break-words">
               Not in these figures: {missing.map(shortMonth).join(', ')} {year}
-            </span>
-          </p>
-          <p className="mt-1 pl-[21.5px] text-[11.5px] leading-snug">
-            {missing.length === 1
-              ? 'This month is kept as a file and is not on this phone. Load it in Settings, under Sales by month, to count it.'
-              : 'These months are kept as files and are not on this phone. Load them in Settings, under Sales by month, to count them.'}
-          </p>
+            </p>
+            <p className="mt-1 text-[11.5px] leading-snug">
+              {missing.length === 1
+                ? 'This month is kept as a file and is not on this phone. Load it in Settings, under Sales by month, to count it.'
+                : 'These months are kept as files and are not on this phone. Load them in Settings, under Sales by month, to count them.'}
+            </p>
+          </div>
         </div>
       )}
 
