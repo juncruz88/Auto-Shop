@@ -27,20 +27,20 @@ export interface QuickSaleTotals {
   subtotal: number;
   tax: number;
   total: number;
-  taxExempt: boolean;
-  /** Rate charged on the sale. Zero when it is tax exempt. */
-  taxRate: number;
+}
+
+/** A money amount rounded to cents. Null when it is not a finite number above zero. */
+function positiveAmount(value: number): number | null {
+  if (!Number.isFinite(value)) return null;
+  const cents = Math.round(value * 100);
+  if (!Number.isSafeInteger(cents) || cents <= 0) return null;
+  return cents / 100;
 }
 
 /** A money amount from a typed field, rounded to cents. Null when it is not above zero. */
 export function parseQuickSaleAmount(text: string): number | null {
   const trimmed = text.trim();
-  if (!trimmed) return null;
-  const value = Number(trimmed);
-  if (!Number.isFinite(value)) return null;
-  const cents = Math.round(value * 100);
-  if (!Number.isSafeInteger(cents) || cents <= 0) return null;
-  return cents / 100;
+  return trimmed ? positiveAmount(Number(trimmed)) : null;
 }
 
 /** The amount and tax a quick sale will carry. */
@@ -49,30 +49,28 @@ export function quickSaleTotals(
   taxExempt: boolean,
   shopTaxRate: number,
 ): QuickSaleTotals {
-  const safe = Number.isFinite(amount) && amount > 0 ? Math.round(amount * 100) / 100 : 0;
   const totals = jobTotals(
     {
-      items: [{ id: 'quick-sale', kind: 'labor', description: '', qty: 1, unitPrice: safe }],
+      items: [
+        {
+          id: 'quick-sale',
+          kind: 'labor',
+          description: '',
+          qty: 1,
+          unitPrice: positiveAmount(amount) ?? 0,
+        },
+      ],
       ...(taxExempt ? { taxExempt: true } : {}),
     },
     shopTaxRate,
   );
-  return {
-    subtotal: totals.subtotal,
-    tax: totals.tax,
-    total: totals.total,
-    taxExempt,
-    taxRate: taxExempt ? 0 : shopTaxRate,
-  };
+  return { subtotal: totals.subtotal, tax: totals.tax, total: totals.total };
 }
 
 export interface QuickSaleResult {
   state: AppState;
   job: Job;
   payment: Payment;
-  customer: Customer;
-  vehicle: Vehicle;
-  totals: QuickSaleTotals;
 }
 
 /**
@@ -86,7 +84,7 @@ export function addQuickSale(
   now: Date = new Date(),
 ): QuickSaleResult | null {
   const service = input.service.trim().slice(0, 120);
-  const amount = parseQuickSaleAmount(String(input.amount));
+  const amount = positiveAmount(input.amount);
   if (!service || amount === null) return null;
   if (!PAYMENT_METHODS.some((option) => option.id === input.method)) return null;
 
@@ -169,12 +167,9 @@ export function addQuickSale(
       vehicles,
       jobs: [job, ...state.jobs],
       payments: [payment, ...state.payments],
-      nextJobNumber: Math.max(state.nextJobNumber, job.number + 1),
+      nextJobNumber: job.number + 1,
     },
     job,
     payment,
-    customer,
-    vehicle,
-    totals,
   };
 }

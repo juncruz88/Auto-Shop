@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppState, DayClose } from '../types';
 import {
   WALK_IN_NAME,
+  WALK_IN_VEHICLE,
   addQuickSale,
   parseQuickSaleAmount,
   quickSaleTotals,
@@ -48,20 +49,8 @@ describe('quick sale amounts', () => {
   });
 
   it('adds the shop tax rate unless the sale is tax exempt', () => {
-    expect(quickSaleTotals(100, false, 0.1)).toMatchObject({
-      subtotal: 100,
-      tax: 10,
-      total: 110,
-      taxExempt: false,
-      taxRate: 0.1,
-    });
-    expect(quickSaleTotals(100, true, 0.1)).toMatchObject({
-      subtotal: 100,
-      tax: 0,
-      total: 100,
-      taxExempt: true,
-      taxRate: 0,
-    });
+    expect(quickSaleTotals(100, false, 0.1)).toEqual({ subtotal: 100, tax: 10, total: 110 });
+    expect(quickSaleTotals(100, true, 0.1)).toEqual({ subtotal: 100, tax: 0, total: 100 });
   });
 });
 
@@ -74,15 +63,17 @@ describe('addQuickSale', () => {
     );
 
     expect(result).not.toBeNull();
-    expect(result!.customer.name).toBe(WALK_IN_NAME);
-    expect(result!.vehicle).toMatchObject({
-      customerId: result!.customer.id,
-      model: 'Walk-in vehicle',
+    const [customer] = result!.state.customers;
+    const [vehicle] = result!.state.vehicles;
+    expect(customer.name).toBe(WALK_IN_NAME);
+    expect(vehicle).toMatchObject({
+      customerId: customer.id,
+      model: WALK_IN_VEHICLE,
     });
     expect(result!.job).toMatchObject({
       number: 1045,
-      customerId: result!.customer.id,
-      vehicleId: result!.vehicle.id,
+      customerId: customer.id,
+      vehicleId: vehicle.id,
       status: 'completed',
       completedAt: now.toISOString(),
       promisedAt: '2026-12-17',
@@ -122,8 +113,8 @@ describe('addQuickSale', () => {
       now,
     )!;
 
-    expect(second.customer.id).toBe(first.customer.id);
-    expect(second.vehicle.id).toBe(first.vehicle.id);
+    expect(second.state.customers[0].id).toBe(first.state.customers[0].id);
+    expect(second.state.vehicles[0].id).toBe(first.state.vehicles[0].id);
     expect(second.state.customers).toHaveLength(1);
     expect(second.state.vehicles).toHaveLength(1);
     expect(second.state.jobs.map((job) => job.number)).toEqual([1046, 1045]);
@@ -154,10 +145,10 @@ describe('addQuickSale', () => {
       now,
     )!;
 
-    expect(result.customer.id).toBe('cust-walkin');
-    expect(result.vehicle.customerId).toBe('cust-walkin');
     expect(result.state.customers).toHaveLength(1);
-    expect(result.state.vehicles).toHaveLength(1);
+    expect(result.state.vehicles).toEqual([
+      expect.objectContaining({ customerId: 'cust-walkin' }),
+    ]);
   });
 
   it('saves a tax-exempt sale for its full amount', () => {
@@ -168,8 +159,8 @@ describe('addQuickSale', () => {
     )!;
 
     expect(result.job.taxExempt).toBe(true);
+    expect(result.job.taxRate).toBe(0.1);
     expect(result.payment.amount).toBe(100);
-    expect(result.totals).toMatchObject({ subtotal: 100, tax: 0, total: 100 });
   });
 
   it('refuses a blank service, a zero amount or a closed day', () => {

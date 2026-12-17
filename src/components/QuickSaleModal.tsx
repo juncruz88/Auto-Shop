@@ -20,9 +20,14 @@ export default function QuickSaleModal({ onClose }: { onClose: () => void }) {
   const amount = parseQuickSaleAmount(amountText);
   const totals = quickSaleTotals(amount ?? 0, taxExempt, state.taxRate);
   const valid = service.trim() !== '' && amount !== null && !closed;
+  const note = closed
+    ? 'Today is closed in Cash-up.'
+    : !valid
+      ? 'Enter a service and an amount.'
+      : `Paid in full by ${PAYMENT_METHOD_LABEL[method]}`;
 
   function save() {
-    if (!valid || amount === null) return;
+    if (amount === null || !service.trim() || closed) return;
     dispatch({
       type: 'quickSale/save',
       sale: {
@@ -44,13 +49,7 @@ export default function QuickSaleModal({ onClose }: { onClose: () => void }) {
       size="sm"
       footer={
         <>
-          <span className="muted">
-            {closed
-              ? 'Today is closed in Cash-up.'
-              : !valid
-                ? 'Enter a service and an amount.'
-                : `Paid in full by ${PAYMENT_METHOD_LABEL[method]}`}
-          </span>
+          <span className="muted">{note}</span>
           <div className="foot-actions">
             <Button variant="ghost" onClick={onClose}>
               Cancel
@@ -85,7 +84,7 @@ export default function QuickSaleModal({ onClose }: { onClose: () => void }) {
         </div>
       </div>
 
-      <div className="form-grid cols-2 quick-sale-form">
+      <div className="form-grid cols-2">
         <Field label="Service" hint="What you did for the customer." className="span-2">
           <input
             value={service}
