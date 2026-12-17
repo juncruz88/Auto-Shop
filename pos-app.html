@@ -435,7 +435,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.68</p>
+        <p class="muted" id="appVersion">Version 1.69</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -916,7 +916,7 @@ main{padding:12px 14px 96px}
     var limit = meta.limits[key] || 0;
     if (!key || !limit) return null;
     var c = creditBalances()[key];
-    var after = (c && c.balance > 0 ? c.balance : 0) + Math.max(0, extra || 0);
+    var after = (c && c.balance > 0 ? c.balance : 0) + (extra || 0);
     return { limit: limit, after: after, over: after > limit };
   }
 
