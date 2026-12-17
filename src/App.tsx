@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChargeSheet } from './app/ChargeSheet'
 import { InventoryView } from './app/InventoryView'
 import { ItemSheet } from './app/ItemSheet'
+import { LockScreen } from './app/LockScreen'
 import { ReportsView } from './app/ReportsView'
 import { SellView } from './app/SellView'
 import { SettingsView } from './app/SettingsView'
@@ -12,6 +13,7 @@ import { SaveBanner } from './components/SaveBanner'
 import { Toast, type ToastData } from './components/Toast'
 import { useAutoBackup } from './lib/auto-backup'
 import { MAX_ITEMS, figureFit, hasPack, periodFor, piecesPer, round2, stockLevel, summarize, unitPrice } from './lib/format'
+import { hasPin, LOCK_AFTER_MS } from './lib/pin'
 import { useStore } from './lib/store'
 import type { CartLine, Item } from './lib/types'
 import { stillOwing, utangAccounts } from './lib/utang'
@@ -48,6 +50,7 @@ export function App() {
   const [toast, setToast] = useState<ToastData | null>(null)
   const [editing, setEditing] = useState<Editing>(null)
   const [chargeOpen, setChargeOpen] = useState(false)
+  const [locked, setLocked] = useState(() => hasPin())
   const scroller = useRef<HTMLElement>(null)
 
   const notify = useCallback((message: ToastData['message'], action?: ToastData['action'], tone?: ToastData['tone']) => {
@@ -63,6 +66,21 @@ export function App() {
   useEffect(() => {
     scroller.current?.scrollTo({ top: 0 })
   }, [tab])
+
+  // Coming back after a minute in the background asks for the PIN again.
+  useEffect(() => {
+    let hiddenAt: number | null = null
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now()
+        return
+      }
+      if (hiddenAt !== null && Date.now() - hiddenAt >= LOCK_AFTER_MS && hasPin()) setLocked(true)
+      hiddenAt = null
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
 
   const today = useMemo(() => summarize(state.sales, periodFor('day', new Date())), [state.sales])
   const todayFigure = money(today.revenue)
@@ -220,8 +238,11 @@ export function App() {
 
   const newItem = useCallback((barcode?: string) => setEditing({ barcode }), [])
   const editItem = useCallback((item: Item) => setEditing({ id: item.id }), [])
+  const lockNow = useCallback(() => setLocked(true), [])
 
   const editingItem = editing?.id ? (state.items.find((item) => item.id === editing.id) ?? null) : null
+
+  if (locked) return <LockScreen onUnlock={() => setLocked(false)} />
 
   return (
     <div className="flex h-dvh overflow-hidden bg-shell text-ink">
@@ -316,7 +337,7 @@ export function App() {
             {tab === 'inventory' && <InventoryView onEdit={editItem} onNew={() => newItem()} notify={notify} />}
             {tab === 'reports' && <ReportsView notify={notify} />}
             {tab === 'utang' && <UtangView notify={notify} />}
-            {tab === 'settings' && <SettingsView notify={notify} />}
+            {tab === 'settings' && <SettingsView notify={notify} onLock={lockNow} />}
           </div>
         </main>
 

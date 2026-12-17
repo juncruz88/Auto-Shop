@@ -27,9 +27,11 @@ day, month and year back in reports.
   days their oldest unpaid sale has been open; 30 days or more stands out in
   amber, and the top card names the oldest utang.
 - **Settings** — rename the store, pick the currency, set the default
-  low-stock alert, keep a month of sales as a file, take it off the phone once
-  the file is there or load one back, download a full backup, restore one on
-  another phone, remove the sample data or reset items and sales.
+  low-stock alert, set a 4-digit PIN lock that Tally asks for when it opens and
+  after it sits in the background for a minute, keep a month of sales as a
+  file, take it off the phone once the file is there or load one back, download
+  a full backup, restore one on another phone, remove the sample data or reset
+  items and sales. The PIN stays on this phone and is not in backups.
 
 ## Backup & restore
 
@@ -191,6 +193,9 @@ them into the Android project without invoking Gradle.
 - `src/lib/utang.ts` — the utang book: one balance per name, taken from the
   utang sales minus the payments, so a half payment needs no new record and a
   payment never rewrites an old sale.
+- `src/lib/pin.ts` — the PIN lock: a salted hash kept in its own key, apart
+  from the shop data, so a backup never carries it. It is a simple lock for a
+  shop phone, not strong security.
 - `src/lib/storage.ts` — the files on the phone: one shop file, one file per
   month of sales, the spare copy behind each, the JSON backup pair and the
   month-file archive.

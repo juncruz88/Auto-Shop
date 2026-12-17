@@ -1,10 +1,11 @@
-import { Check, Database, Download, FileDown, FileUp, ReceiptText, RotateCcw, Store, Trash2, Upload } from 'lucide-react'
+import { Check, Database, Download, FileDown, FileUp, Lock, ReceiptText, RotateCcw, Store, Trash2, Upload } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 
 import { Button } from '../components/Button'
 import { Field, TextInput } from '../components/Field'
 import { AUTO_BACKUP_NAME, AUTO_DAYS, autoDayName, daysOnPhone, lastAutoSave, manualSaveLanded } from '../lib/auto-backup'
 import { parseMoney } from '../lib/csv'
+import { clearPin, hasPin, PIN_LENGTH, setPin } from '../lib/pin'
 import { isNativeApp, readQuietFile, saveTextFile, testFolderSave } from '../lib/save-file'
 import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, round2, salesByMonth, timeLabel, type SalesMonth } from '../lib/format'
 import { mergeCloses, mergeExpenses, mergePayments, mergeSaleLists, readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
@@ -23,7 +24,10 @@ const cashValue = (raw: string) => {
   return Number.isFinite(typed) ? round2(Math.max(0, typed)) : 0
 }
 
-export function SettingsView({ notify }: { notify: Notify }) {
+/** Keeps only digits, up to the PIN length. */
+const pinDigits = (value: string) => value.replace(/\D/g, '').slice(0, PIN_LENGTH)
+
+export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () => void }) {
   const { state, actions, money } = useStore()
   const [name, setName] = useState(state.settings.storeName)
   const [startingCash, setStartingCash] = useState(cashText(state.settings.startingCash))
@@ -33,6 +37,11 @@ export function SettingsView({ notify }: { notify: Notify }) {
   const [saving, setSaving] = useState<string | null>(null)
   const [savingBackup, setSavingBackup] = useState(false)
   const [readingAuto, setReadingAuto] = useState(false)
+  const [pinOn, setPinOn] = useState(hasPin)
+  const [pin, setPinValue] = useState('')
+  const [pinRepeat, setPinRepeat] = useState('')
+  const [pinError, setPinError] = useState<string | null>(null)
+  const [confirmRemovePin, setConfirmRemovePin] = useState(false)
   // One copy per day, newest first: read from the folder each time this page opens.
   const [days, setDays] = useState<string[]>([])
   const restoreInput = useRef<HTMLInputElement>(null)
@@ -73,6 +82,39 @@ export function SettingsView({ notify }: { notify: Notify }) {
     if (!name.trim()) return
     actions.setSettings({ storeName: name })
     notify(`Store name saved as “${name.trim()}”`)
+  }
+
+  const savePin = () => {
+    if (!new RegExp(`^\\d{${PIN_LENGTH}}$`).test(pin)) {
+      setPinError(`Type ${PIN_LENGTH} numbers for the PIN.`)
+      return
+    }
+    if (pin !== pinRepeat) {
+      setPinError('The two PINs do not match.')
+      return
+    }
+    if (!setPin(pin)) {
+      setPinError('Could not save the PIN. Check the phone’s storage settings.')
+      return
+    }
+    setPinValue('')
+    setPinRepeat('')
+    setPinError(null)
+    setPinOn(true)
+    notify('PIN lock is on')
+  }
+
+  const removePin = () => {
+    if (!confirmRemovePin) {
+      setConfirmRemovePin(true)
+      window.setTimeout(() => setConfirmRemovePin(false), 5000)
+      return
+    }
+    clearPin()
+    setConfirmRemovePin(false)
+    setPinError(null)
+    setPinOn(false)
+    notify('PIN lock is off')
   }
 
   const downloadBackup = async () => {
@@ -287,6 +329,73 @@ export function SettingsView({ notify }: { notify: Notify }) {
               />
             </Field>
           </div>
+        </section>
+
+        <section className="card p-4 sm:p-5">
+          <h2 className="flex items-center gap-2 text-[14px] font-semibold">
+            <Lock size={16} /> PIN lock
+          </h2>
+          <p className="mt-1 text-[12.5px] leading-snug text-muted">
+            {pinOn
+              ? 'PIN lock is on. Tally asks for the PIN when it opens, and after it sits in the background for a minute.'
+              : 'PIN lock is off. Set a 4-digit PIN to stop others from seeing sales or changing your shop.'}{' '}
+            The PIN stays on this phone and does not go into backups.
+          </p>
+          <form
+            className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end"
+            onSubmit={(event) => {
+              event.preventDefault()
+              savePin()
+            }}
+          >
+            <Field label={pinOn ? 'New PIN' : 'PIN'} htmlFor="pin-new" className="flex-1">
+              <TextInput
+                id="pin-new"
+                type="password"
+                value={pin}
+                onChange={(event) => {
+                  setPinValue(pinDigits(event.target.value))
+                  setPinError(null)
+                }}
+                placeholder={`${PIN_LENGTH} digits`}
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={PIN_LENGTH}
+                className="tabular-nums tracking-[0.3em]"
+              />
+            </Field>
+            <Field label="Repeat PIN" htmlFor="pin-repeat" className="flex-1">
+              <TextInput
+                id="pin-repeat"
+                type="password"
+                value={pinRepeat}
+                onChange={(event) => {
+                  setPinRepeat(pinDigits(event.target.value))
+                  setPinError(null)
+                }}
+                placeholder="Same PIN again"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={PIN_LENGTH}
+                className="tabular-nums tracking-[0.3em]"
+              />
+            </Field>
+            <Button type="submit" variant="primary" className="h-11" disabled={!pin && !pinRepeat}>
+              <Check size={16} />
+              {pinOn ? 'Change PIN' : 'Set PIN'}
+            </Button>
+          </form>
+          {pinError && <p className="mt-1.5 text-[12px] text-danger">{pinError}</p>}
+          {pinOn && (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="secondary" onClick={onLock}>
+                <Lock size={14} /> Lock now
+              </Button>
+              <Button size="sm" variant={confirmRemovePin ? 'danger' : 'ghost'} onClick={removePin}>
+                {confirmRemovePin ? 'Tap again to remove PIN' : 'Remove PIN'}
+              </Button>
+            </div>
+          )}
         </section>
 
         <section className="card p-4 sm:p-5">
