@@ -466,7 +466,9 @@ main{padding:12px 14px 96px}
         <div class="stat-row" id="taxStats"></div>
         <p class="limitline over" id="taxWarn" hidden></p>
         <ul class="ledger" id="taxForms"></ul>
-        <button class="btn ghost" id="taxShareBtn" style="width:100%;margin-top:8px">Share BIR worksheet</button>
+        <p class="muted" id="bizSummary" style="margin-top:8px"></p>
+        <button class="btn ghost" id="bizBtn" style="width:100%;margin-top:8px">Business details</button>
+        <button class="btn ghost" id="taxShareBtn" style="width:100%;margin-top:6px">Share BIR worksheet</button>
         <p class="muted" id="taxNote" style="margin-top:8px"></p>
         <p class="muted" style="margin-top:6px">Registration: Form 1901 for a new business, or Form 1905 to update your details. Keep Form 2303, your invoices and books.</p>
       </div>
@@ -484,7 +486,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.80</p>
+        <p class="muted" id="appVersion">Version 1.81</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -596,7 +598,7 @@ main{padding:12px 14px 96px}
   var expenses = [];
   var closes = [];
   var filings = [];
-  var meta = { lastBackup: null, lastRestore: null, autoBackupOn: null, autoBackupSaved: null, autoBackupSince: null, float: 0, phones: {}, limits: {}, seq: 0, taxMode: "percent" };
+  var meta = { lastBackup: null, lastRestore: null, autoBackupOn: null, autoBackupSaved: null, autoBackupSince: null, float: 0, phones: {}, limits: {}, seq: 0, taxMode: "percent", biz: normBiz(null) };
   var undoSnap = null;
   var currentTab = "sell";
   var reportRange = "today";
@@ -992,6 +994,23 @@ main{padding:12px 14px 96px}
       if (k && v > 0) out[k] = v;
     });
     return out;
+  }
+
+  // Business details kept on the phone and printed at the top of the BIR worksheet.
+  function normBiz(v) {
+    var b = (v && typeof v === "object") ? v : {};
+    return {
+      name: String(b.name || "").trim().slice(0, 60),
+      tin: String(b.tin || "").trim().slice(0, 24),
+      address: String(b.address || "").trim().slice(0, 120),
+      rdo: String(b.rdo || "").trim().slice(0, 40),
+      reg: String(b.reg || "").trim().slice(0, 40)
+    };
+  }
+
+  function hasBiz() {
+    var b = meta.biz;
+    return !!(b.name || b.tin || b.address || b.rdo || b.reg);
   }
 
   // The customer's limit and utang after a new charge; null when there is no limit.
@@ -2578,6 +2597,43 @@ main{padding:12px 14px 96px}
     });
   }
 
+  function openBizSheet() {
+    var b = meta.biz;
+    openSheet("Business details",
+      '<p class="muted" style="margin:-4px 2px 10px">Saved on this phone only. These lines go at the top of the shared BIR worksheet and in your backup.</p>' +
+      '<label class="field"><span>Business name</span>' +
+        '<input id="bizName" type="text" maxlength="60" autocomplete="off" placeholder="e.g. Cruz Sari-Sari Store" value="' + esc(b.name) + '"></label>' +
+      '<label class="field" style="margin-top:10px"><span>TIN</span>' +
+        '<input id="bizTin" type="text" maxlength="24" autocomplete="off" placeholder="e.g. 123-456-789-000" value="' + esc(b.tin) + '"></label>' +
+      '<label class="field" style="margin-top:10px"><span>Business address</span>' +
+        '<input id="bizAddress" type="text" maxlength="120" autocomplete="off" placeholder="e.g. 12 Mabini St., Masbate City" value="' + esc(b.address) + '"></label>' +
+      '<label class="field" style="margin-top:10px"><span>RDO</span>' +
+        '<input id="bizRdo" type="text" maxlength="40" autocomplete="off" placeholder="e.g. RDO 045" value="' + esc(b.rdo) + '"></label>' +
+      '<label class="field" style="margin-top:10px"><span>Registration type</span>' +
+        '<input id="bizReg" type="text" maxlength="40" autocomplete="off" placeholder="e.g. Sole proprietor, non-VAT" value="' + esc(b.reg) + '"></label>' +
+      '<button class="btn primary big" id="bizSave" style="width:100%;margin-top:12px">Save details</button>' +
+      (hasBiz() ? '<button class="btn ghost" id="bizClear" style="width:100%;margin-top:8px">Clear details</button>' : ""));
+
+    el("bizSave").addEventListener("click", function () {
+      meta.biz = normBiz({
+        name: el("bizName").value, tin: el("bizTin").value, address: el("bizAddress").value,
+        rdo: el("bizRdo").value, reg: el("bizReg").value
+      });
+      persistMeta();
+      closeSheet();
+      renderTax();
+      saveToast("Business details saved");
+    });
+    if (hasBiz()) el("bizClear").addEventListener("click", function () {
+      if (!confirm("Clear the saved business details?")) return;
+      meta.biz = normBiz(null);
+      persistMeta();
+      closeSheet();
+      renderTax();
+      saveToast("Business details cleared");
+    });
+  }
+
   // Unfiled forms due today or later, soonest first, for last, this and next year.
   function upcomingTaxDue() {
     var now = startOfToday();
@@ -2726,6 +2782,11 @@ main{padding:12px 14px 96px}
     el("taxNote").textContent = f.mode === "eight"
       ? "Based on sales recorded in this app. The \u20B1250,000 exemption is for business income only. Check with BIR or your bookkeeper before you file."
       : "Based on sales recorded in this app. 1701Q and 1701A amounts depend on your deductions. Check with BIR or your bookkeeper before you file.";
+    var b = meta.biz;
+    var head = [b.name, b.tin ? "TIN " + b.tin : "", b.rdo ? "RDO " + b.rdo : ""].filter(Boolean).join(" \u00B7 ");
+    el("bizSummary").textContent = hasBiz()
+      ? (head ? "Business details: " + head : "Business details saved.")
+      : "No business details yet. Add them for the shared worksheet.";
     paintDue();
     fitMoney(el("taxCard"));
   }
@@ -2735,8 +2796,18 @@ main{padding:12px 14px 96px}
     var year = taxYear;
     var q = taxQuarter;
     var f = taxFacts(year, q);
-    var lines = [
-      "Tindahan POS \u00B7 BIR tax worksheet",
+    var b = meta.biz;
+    var lines = ["Tindahan POS \u00B7 BIR tax worksheet"];
+    if (hasBiz()) {
+      lines.push("");
+      if (b.name) lines.push(b.name);
+      if (b.tin) lines.push("TIN: " + b.tin);
+      if (b.address) lines.push("Address: " + b.address);
+      if (b.rdo) lines.push("RDO: " + b.rdo);
+      if (b.reg) lines.push("Registration: " + b.reg);
+      lines.push("");
+    }
+    lines.push(
       quarterName(year, q) + " \u00B7 " + (f.mode === "eight" ? "8% income tax" : "3% percentage tax"),
       "Prepared: " + fmtDate(Date.now()),
       "",
@@ -2744,7 +2815,7 @@ main{padding:12px 14px 96px}
       "Quarter gross sales (" + quarterSpan(year, q) + "): " + money(f.qGross),
       "Year gross sales (Jan 1 \u2013 Dec 31, " + year + "): " + money(f.yGross),
       "Year cost of goods (reference): " + money(f.yCogs)
-    ];
+    );
     if (f.capHit) {
       lines.push("", "WARNING: Year sales passed \u20B13,000,000. " +
         (f.mode === "eight" ? "The 8% option may not apply. " : "You may need to register for VAT. ") +
@@ -3138,6 +3209,7 @@ main{padding:12px 14px 96px}
       phones: meta.phones,
       limits: meta.limits,
       taxMode: meta.taxMode,
+      biz: meta.biz,
       products: products,
       sales: sales,
       credits: credits,
@@ -3386,8 +3458,9 @@ main{padding:12px 14px 96px}
     delete el("closeNote").dataset.dirty;
     meta.float = Math.max(0, Math.round(Number(data.float) || 0));
     meta.phones = normalizePhones(data.phones);
-        meta.limits = normalizeLimits(data.limits);
+    meta.limits = normalizeLimits(data.limits);
     meta.taxMode = normTaxMode(data.taxMode);
+    meta.biz = normBiz(data.biz);
     cart = cart.filter(function (l) { return !!findProduct(l.id); });
     clearUndoSnapshot();
     meta.lastRestore = new Date().toISOString();
@@ -4057,6 +4130,7 @@ main{padding:12px 14px 96px}
         "bir-tax-" + taxYear + "-q" + taxQuarter + ".txt");
     });
     el("taxCalBtn").addEventListener("click", saveTaxCalendar);
+    el("bizBtn").addEventListener("click", openBizSheet);
     el("taxForms").addEventListener("click", function (e) {
       var b = e.target.closest("[data-filing]");
       if (!b) return;
@@ -4108,7 +4182,7 @@ main{padding:12px 14px 96px}
     el("undoImportBtn").addEventListener("click", undoImport);
     el("voidLastBtn").addEventListener("click", voidLastSale);
     el("clearDataBtn").addEventListener("click", function () {
-      if (!confirm("Erase all products, sales, utang, cash out, saved closes, BIR filing marks and the current bag on this device?")) return;
+      if (!confirm("Erase all products, sales, utang, cash out, saved closes, BIR filing marks, business details and the current bag on this device?")) return;
       if (!confirm("This can't be undone unless you have a backup file. Continue?")) return;
       products = [];
       sales = [];
@@ -4120,6 +4194,7 @@ main{padding:12px 14px 96px}
       meta.phones = {};
       meta.limits = {};
       meta.taxMode = "percent";
+      meta.biz = normBiz(null);
       cart = [];
       el("closeNote").value = "";
       delete el("closeNote").dataset.dirty;
@@ -4182,6 +4257,7 @@ main{padding:12px 14px 96px}
       meta.phones = normalizePhones(m.phones);
       meta.limits = normalizeLimits(m.limits);
       meta.taxMode = normTaxMode(m.taxMode);
+      meta.biz = normBiz(m.biz);
       meta.seq = Math.max(0, Math.floor(Number(m.seq) || 0));
     }
     meta.seq = Math.max(meta.seq, sales.reduce(function (a, s) { return Math.max(a, s.no || 0); }, 0));
