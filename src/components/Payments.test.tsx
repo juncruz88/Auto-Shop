@@ -98,6 +98,7 @@ describe('collections page money safety', () => {
     cleanup();
     vi.restoreAllMocks();
     delete (navigator as { share?: unknown }).share;
+    delete (navigator as { clipboard?: unknown }).clipboard;
   });
 
   it('messages a customer every unpaid work order and the total due', async () => {

@@ -1052,10 +1052,7 @@ textarea {
 }
 
 .debt-actions {
-  display: flex;
   flex: 1 0 100%;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 /* The discount kind sits beside its own rate on one line. */
