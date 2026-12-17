@@ -418,7 +418,7 @@ main{padding:12px 14px 96px}
           <button class="smallbtn" id="floatBtn">Opening float</button>
           <button class="smallbtn" id="expenseBtn">Cash out</button>
         </div>
-        <button class="btn ghost" id="daySummaryBtn" style="width:100%;margin-top:8px">Share day summary</button>
+        <button class="btn ghost" id="summaryBtn" style="width:100%;margin-top:8px">Share day summary</button>
         <p class="muted">Cash in is cash sales plus utang payments. Utang sales and GCash sales are not cash. The drawer also adds the opening float and takes off cash out.</p>
       </div>
 
@@ -435,7 +435,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.69</p>
+        <p class="muted" id="appVersion">Version 1.70</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -2190,6 +2190,16 @@ main{padding:12px 14px 96px}
     return r === "7" ? "Last 7 days" : r === "30" ? "Last 30 days" : r === "all" ? "All time" : "Today";
   }
 
+  // Word for the summary share of each report range.
+  function summaryKind(r) {
+    return r === "7" ? "week" : r === "30" ? "month" : r === "all" ? "all-time" : "day";
+  }
+
+  function summaryLabel() {
+    var kind = summaryKind(reportRange);
+    return kind.charAt(0).toUpperCase() + kind.slice(1) + " summary";
+  }
+
   // Cash the drawer should hold from a start time to now.
   function drawerExpect(from) {
     return floatCents() + cashInBetween(from, Infinity) - cashOutBetween(from, Infinity);
@@ -2264,10 +2274,10 @@ main{padding:12px 14px 96px}
     }).join("") : '<li class="muted">No saved close yet.</li>';
   }
 
-  // Today's numbers as plain text, for a partner or a notes app.
-  function daySummary() {
-    var from = startOfToday();
-    var to = from + DAY;
+  // Numbers for the picked report range as plain text, for a partner or a notes app.
+  function rangeSummary() {
+    var from = rangeStart(reportRange);
+    var to = reportRange === "today" ? startOfToday() + DAY : Infinity;
     var list = sales.filter(function (s) { return s.ts >= from && s.ts < to; });
     var total = list.reduce(function (a, s) { return a + s.total; }, 0);
     var cogs = cogsOf(list);
@@ -2281,8 +2291,11 @@ main{padding:12px 14px 96px}
     var floatAmt = floatCents();
     var bal = creditBalances();
     var still = Object.keys(bal).reduce(function (a, k) { return a + Math.max(0, bal[k].balance); }, 0);
+    var period = reportRange === "today" ? fmtDate(Date.now())
+      : reportRange === "all" ? "All time \u00B7 " + fmtDate(Date.now())
+      : rangeName(reportRange) + " \u00B7 " + fmtDate(from) + " \u2013 " + fmtDate(Date.now());
 
-    return "Tindahan POS \u00B7 Day summary\n" + fmtDate(Date.now()) + "\n\n" +
+    var text = "Tindahan POS \u00B7 " + summaryLabel() + "\n" + period + "\n\n" +
       "Sales: " + money(total) + " (" + count(list.length, "sale") + ")\n" +
       "Cost of goods: " + money(cogs) + "\n" +
       "Profit: " + money(total - cogs) + "\n" +
@@ -2290,10 +2303,15 @@ main{padding:12px 14px 96px}
       "Utang paid: " + money(paid) + "\n" +
       "GCash: " + money(gcash) + "\n" +
       "Cash in: " + money(cashIn) + "\n" +
-      "Cash out: " + money(cashOut) + "\n" +
-      "Opening float: " + money(floatAmt) + "\n\n" +
-      "Drawer should hold: " + money(floatAmt + cashIn - cashOut) + "\n\n" +
-      "Utang still owed: " + money(still);
+      "Cash out: " + money(cashOut) + "\n";
+    // The drawer and the float belong to today only.
+    if (reportRange === "today") {
+      text += "Opening float: " + money(floatAmt) + "\n\n" +
+        "Drawer should hold: " + money(floatAmt + cashIn - cashOut) + "\n\n";
+    } else {
+      text += "\n";
+    }
+    return text + "Utang still owed: " + money(still);
   }
 
   /* ---------------------------------------------------------------- cash out & float */
@@ -2423,6 +2441,7 @@ main{padding:12px 14px 96px}
       stat("Items sold", String(items)) +
       stat("Avg. sale", money(avg));
 
+    el("summaryBtn").textContent = "Share " + summaryKind(reportRange) + " summary";
     renderChart();
     renderClose();
     renderCloseList();
@@ -3445,8 +3464,9 @@ main{padding:12px 14px 96px}
 
     el("floatBtn").addEventListener("click", openFloatSheet);
     el("expenseBtn").addEventListener("click", openExpenseSheet);
-    el("daySummaryBtn").addEventListener("click", function () {
-      shareText("Day summary \u00B7 " + fmtDate(Date.now()), daySummary(), "day-summary-" + todayStr() + ".txt");
+    el("summaryBtn").addEventListener("click", function () {
+      shareText(summaryLabel() + " \u00B7 " + fmtDate(Date.now()), rangeSummary(),
+        summaryKind(reportRange) + "-summary-" + todayStr() + ".txt");
     });
     el("saveCloseBtn").addEventListener("click", saveClose);
 
