@@ -13,6 +13,7 @@ import type {
   JobStatus,
   LineItem,
   MoneyLogEntry,
+  JobFollowUp,
   Payment,
   PaymentMethod,
   Reminder,
@@ -261,6 +262,15 @@ function comebackFrom(entry: Record<string, unknown>, status: JobStatus): Comeba
   return note && loggedAt ? { note, loggedAt } : undefined;
 }
 
+/** A follow-up needs a known answer and a real day, or it is dropped. */
+function followUpFrom(entry: Record<string, unknown>): JobFollowUp | undefined {
+  if (!isObject(entry.followUp)) return undefined;
+  const { outcome, date } = entry.followUp;
+  if (outcome !== 'yes' && outcome !== 'no' && outcome !== 'no-answer') return undefined;
+  const day = dateOr(date, '');
+  return day ? { outcome, date: day } : undefined;
+}
+
 /**
  * Keeps only readable photos, up to the limit one work order can hold and the
  * photo storage left for the whole backup.
@@ -316,6 +326,7 @@ function jobsFrom(
     const status = oneOf(entry.status, JOB_STATUSES, 'estimate');
     const completedAt = isoOrNull(entry.completedAt);
     const comeback = comebackFrom(entry, status);
+    const followUp = followUpFrom(entry);
     const photos = photosFrom(entry.photos, photoBudget);
     items.push({
       id,
@@ -330,6 +341,7 @@ function jobsFrom(
       createdAt: isoOr(entry.createdAt),
       ...(completedAt ? { completedAt } : {}),
       ...(comeback ? { comeback } : {}),
+      ...(followUp ? { followUp } : {}),
       ...(photos.length ? { photos } : {}),
       items: linesFrom(entry.items, itemIds),
       ...(entry.taxExempt === true ? { taxExempt: true } : {}),

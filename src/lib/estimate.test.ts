@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Job } from '../types';
-import { estimatesToFollowUp, waitingText } from './estimate';
+import { estimatesToFollowUp, followUpCounts, lastFollowUpText, waitingText } from './estimate';
 
-const job = (id: string, number: number, status: Job['status'], createdAt: string): Job => ({
+const job = (
+  id: string,
+  number: number,
+  status: Job['status'],
+  createdAt: string,
+  extra: Partial<Job> = {},
+): Job => ({
   id,
   number,
   customerId: 'c1',
@@ -14,6 +20,7 @@ const job = (id: string, number: number, status: Job['status'], createdAt: strin
   notes: '',
   createdAt,
   items: [],
+  ...extra,
 });
 
 describe('estimatesToFollowUp', () => {
@@ -50,5 +57,44 @@ describe('waitingText', () => {
 
   it('says nothing when the quote has no date', () => {
     expect(waitingText('', on(10))).toBe('');
+  });
+});
+
+describe('follow-up notes', () => {
+  const now = new Date(2026, 2, 10, 12);
+
+  it('names the last ask and its day', () => {
+    const quote = job('j1', 1044, 'estimate', '2026-03-01T09:00:00.000Z', {
+      followUp: { outcome: 'no-answer', date: '2026-03-09' },
+    });
+
+    expect(lastFollowUpText(quote, now)).toBe('Asked Mon, Mar 9: No answer');
+    expect(
+      lastFollowUpText(
+        { ...quote, followUp: { outcome: 'yes', date: '2026-03-10' } },
+        now,
+      ),
+    ).toBe('Asked today: Yes');
+    expect(lastFollowUpText(job('j2', 1045, 'estimate', '2026-03-01T09:00:00.000Z'))).toBe('');
+  });
+
+  it('counts the last answers on waiting quotes only', () => {
+    const jobs = [
+      job('j1', 1044, 'estimate', '2026-03-01T09:00:00.000Z', {
+        followUp: { outcome: 'yes', date: '2026-03-09' },
+      }),
+      job('j2', 1045, 'estimate', '2026-03-02T09:00:00.000Z', {
+        followUp: { outcome: 'no', date: '2026-03-09' },
+      }),
+      job('j3', 1046, 'estimate', '2026-03-03T09:00:00.000Z', {
+        followUp: { outcome: 'no-answer', date: '2026-03-09' },
+      }),
+      job('j4', 1047, 'estimate', '2026-03-04T09:00:00.000Z'),
+      job('j5', 1048, 'approved', '2026-03-05T09:00:00.000Z', {
+        followUp: { outcome: 'yes', date: '2026-03-09' },
+      }),
+    ];
+
+    expect(followUpCounts(jobs)).toEqual({ yes: 1, no: 1, noAnswer: 1, total: 3 });
   });
 });

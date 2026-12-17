@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Jobs from './Jobs';
-import { addDays, prettyDate } from '../lib/format';
+import { addDays, prettyDate, today } from '../lib/format';
 import type { CreditMove, DayClose, Job, Payment } from '../types';
 
 const mocks = vi.hoisted(() => ({
@@ -47,7 +47,7 @@ const mocks = vi.hoisted(() => ({
           { id: 'line-1', kind: 'labor', description: 'Brake job', qty: 1, unitPrice: 120 },
         ],
       },
-    ],
+    ] as Job[],
     payments: [] as Payment[],
     creditMoves: [] as CreditMove[],
     dayCloses: [] as DayClose[],
@@ -137,7 +137,7 @@ describe('estimates to follow up', () => {
     render(<Jobs />);
 
     expect(screen.getByRole('heading', { name: 'Estimates to follow up' })).toBeTruthy();
-    expect(screen.getByText('2 quotes waiting on a yes')).toBeTruthy();
+    expect(screen.getByText('2 quotes still open')).toBeTruthy();
     const rows = screen.getAllByRole('button', { name: /Open estimate #/ });
     expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
       'Open estimate #1042 for Ana Cruz',
@@ -170,6 +170,50 @@ describe('estimates to follow up', () => {
     expect(screen.getAllByRole('button', { name: /Open estimate #/ })).toHaveLength(5);
     fireEvent.click(screen.getByRole('button', { name: 'See all estimates' }));
     expect(screen.getByRole('button', { name: 'Estimate 6' }).className).toContain('active');
+  });
+
+  it('logs the customer answer with one tap', () => {
+    mocks.dispatch.mockClear();
+    mocks.state.jobs = [{ ...savedJob, id: 'job-quote', number: 1042, status: 'estimate' }];
+
+    render(<Jobs />);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Mark estimate #1042 as asked: No answer' }),
+    );
+
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'job/followUp',
+      id: 'job-quote',
+      outcome: 'no-answer',
+      date: today(),
+    });
+  });
+
+  it('shows the last ask and why quotes are lost', () => {
+    mocks.state.jobs = [
+      {
+        ...savedJob,
+        id: 'job-no',
+        number: 1042,
+        status: 'estimate',
+        followUp: { outcome: 'no', date: today() },
+      },
+      {
+        ...savedJob,
+        id: 'job-missed',
+        number: 1045,
+        status: 'estimate',
+        followUp: { outcome: 'no-answer', date: '2026-01-03' },
+      },
+    ];
+
+    render(<Jobs />);
+
+    expect(screen.getByText('Asked today: No')).toBeTruthy();
+    expect(screen.getByText('Asked Sat, Jan 3: No answer')).toBeTruthy();
+    const summary = screen.getByText(/Last answers:/);
+    expect(summary.textContent).toContain('1 no · 1 no answer');
+    expect(summary.textContent).toContain('Lost: 2 quotes (no or no answer).');
   });
 });
 

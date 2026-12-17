@@ -15,6 +15,7 @@ import {
 import { jobProfit } from '../lib/profit';
 import { customerText, invoiceData } from '../lib/invoice';
 import { comebackLagText } from '../lib/comeback';
+import { lastFollowUpText } from '../lib/estimate';
 import { shareText } from '../lib/share';
 import { odometerOf, serviceDueText } from '../lib/serviceDue';
 import {
@@ -38,6 +39,7 @@ import PaymentModal from './PaymentModal';
 import InvoiceModal from './InvoiceModal';
 import JobCardModal from './JobCardModal';
 import ComebackModal from './ComebackModal';
+import FollowUpButtons from './FollowUpButtons';
 
 /** A tax rate as a percentage typed into the field: 0.0825 → "8.25". */
 function rateText(rate: number): string {
@@ -439,6 +441,14 @@ export default function JobModal({
     >
       {savedJob ? (
         <>
+          {savedJob.status === 'estimate' ? (
+            <div className="invoice-open-row">
+              <span className="muted">
+                {lastFollowUpText(savedJob) || 'Follow up with the customer.'}
+              </span>
+              <FollowUpButtons job={savedJob} />
+            </div>
+          ) : null}
           <div className="invoice-open-row">
             <span className="muted">Send the customer a copy, or a short message.</span>
             <div className="invoice-open-actions">

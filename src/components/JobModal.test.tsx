@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import JobModal from './JobModal';
-import { addDays, prettyDate } from '../lib/format';
+import { addDays, prettyDate, today } from '../lib/format';
 import type { CreditMove, Job, Payment } from '../types';
 
 const mocks = vi.hoisted(() => {
@@ -769,5 +769,33 @@ describe('JobModal photos', () => {
 
     expect(screen.getByText('Save this work order to add photos.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Add photo' })).toBeNull();
+  });
+});
+
+describe('estimate follow-up', () => {
+  afterEach(() => {
+    cleanup();
+    mocks.state.jobs = [mocks.job];
+  });
+
+  it('shows the last ask and logs a new answer', () => {
+    const estimate = {
+      ...mocks.job,
+      status: 'estimate',
+      followUp: { outcome: 'no-answer', date: '2026-01-03' },
+    };
+    mocks.state.jobs = [estimate];
+
+    render(<JobModal job={estimate as unknown as Job} onClose={mocks.onClose} />);
+
+    expect(screen.getByText('Asked Sat, Jan 3: No answer')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Mark estimate #1043 as asked: Yes' }));
+
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'job/followUp',
+      id: 'job-1',
+      outcome: 'yes',
+      date: today(),
+    });
   });
 });

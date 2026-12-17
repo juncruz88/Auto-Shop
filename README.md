@@ -132,7 +132,12 @@ The **Work orders** page opens with the quotes that still wait for the customer'
 wait comes first. Each row shows the customer, the vehicle, the quoted amount and the days waited, for
 example **9 days**. Tap a row to open the work order, then tap **Message customer** to ask for the yes.
 
-The card shows five quotes at most. When more are waiting, tap **See all estimates** to list them.
+After you ask the customer, tap **Yes**, **No** or **No answer** under the quote. One tap saves the
+answer and today's date. The same buttons are in the work order. The quote shows its last ask, for
+example **Asked today: No answer**, so the shop does not chase it twice.
+
+The card shows last answers and how many quotes said no or did not answer. The card shows five
+quotes at most. When more are waiting, tap **See all estimates** to list them.
 
 ## Comebacks
 
@@ -249,6 +254,28 @@ with no completion date counts from the last day it took money, or from the day 
 
 In the Android app, the file picker asks where to keep the file. The JSON backup stays the
 file for restoring the shop.
+
+## BIR tax filing
+
+**Collections** shows a **BIR tax filing** card. Pick any month in the quarter, then choose the
+shop's BIR tax type: **VAT-registered**, **Non-VAT, 3% percentage tax** or **Non-VAT, 8% income
+tax**. The card shows the figures for that quarter and the forms to file.
+
+For a VAT-registered shop, the card shows **VATable sales**, **Exempt sales** and **Output tax**,
+and lists **2550Q**. Output tax is before input tax and credits. For a 3% percentage tax shop, it
+shows sales after discounts and a 3% estimate, and lists **2551Q**. For the 8% income tax option,
+it shows sales and lists **1701Q**, or the annual return for Q4. The card also lists the income tax
+return and the withholding forms that may apply. Check each form and due date with your accountant.
+
+Tap **Download BIR sales journal** to save a CSV file for the quarter. The file has one row for each
+completed work order, with the BIR Sales Journal columns: Date, Customer's TIN, Customer's Name,
+Address, Description, Reference/Document No., Amount, Discount, VAT Amount (Output Tax) and Net
+Sales. Amount is before discount and VAT. Net Sales is after discount and before VAT. The app does
+not keep customer TINs, so that column is blank. Add a TIN for business buyers before you file.
+
+The BIR card helps you prepare figures for your accountant. It is not an official BIR e-filing,
+DAT file or invoice format. For VAT, set the shop tax rate to 12%. For a non-VAT shop, set it to
+0% if you do not add tax to invoices. Check the figures with your accountant before you file.
 
 ## Repeat a work order
 

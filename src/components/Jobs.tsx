@@ -17,12 +17,18 @@ import {
   type PaymentStatus,
 } from '../lib/payments';
 import { jobClosedDay, jobIncomingCredit } from '../lib/cashUp';
-import { estimatesToFollowUp, waitingText } from '../lib/estimate';
+import {
+  estimatesToFollowUp,
+  followUpCounts,
+  lastFollowUpText,
+  waitingText,
+} from '../lib/estimate';
 import { comebackJobs, comebackLagText } from '../lib/comeback';
 import { Badge, Button, Empty, PageHeader } from './ui';
 import JobModal from './JobModal';
 import PaymentModal from './PaymentModal';
 import QuickSaleModal from './QuickSaleModal';
+import FollowUpButtons from './FollowUpButtons';
 
 const PAY_FLAG: Record<PaymentStatus, string> = {
   paid: 'Paid',
@@ -122,6 +128,13 @@ export default function Jobs() {
   // A quote the customer has not answered goes to the top of the page, so no
   // estimate is forgotten.
   const followUps = estimatesToFollowUp(state.jobs);
+  const answers = followUpCounts(followUps);
+  const lostQuotes = answers.no + answers.noAnswer;
+  const answerParts = [
+    answers.yes > 0 ? `${answers.yes} yes` : '',
+    answers.no > 0 ? `${answers.no} no` : '',
+    answers.noAnswer > 0 ? `${answers.noAnswer} no answer` : '',
+  ].filter(Boolean);
   const comebacks = comebackJobs(state.jobs);
 
   const openJobs = state.jobs.filter((job) => job.status !== 'completed');
@@ -199,15 +212,16 @@ export default function Jobs() {
         <section className="card">
           <div className="card-head head-stack">
             <h2>Estimates to follow up</h2>
-            <span className="muted">{plural(followUps.length, 'quote')} waiting on a yes</span>
+            <span className="muted">{plural(followUps.length, 'quote')} still open</span>
           </div>
           <ul className="rows wrap-lines stack-rows">
             {followUps.slice(0, FOLLOW_UPS_SHOWN).map((job) => {
               const customer = state.customers.find((c) => c.id === job.customerId);
               const vehicle = state.vehicles.find((v) => v.id === job.vehicleId);
               const waiting = waitingText(job.createdAt);
+              const lastAsked = lastFollowUpText(job);
               return (
-                <li key={job.id}>
+                <li key={job.id} className="follow-up-row">
                   <button
                     className="row row-button"
                     onClick={() => setEditing(job)}
@@ -222,16 +236,26 @@ export default function Jobs() {
                         {vehicleName(vehicle)}
                         {vehicle?.plate ? ` · ${vehicle.plate}` : ''}
                       </span>
+                      {lastAsked ? <span className="row-sub">{lastAsked}</span> : null}
                     </span>
                     <span className="row-side">
                       <span className="amount">{money(jobTotals(job, state.taxRate).total)}</span>
                       {waiting ? <Badge tone="slate">{waiting}</Badge> : null}
                     </span>
                   </button>
+                  <FollowUpButtons job={job} />
                 </li>
               );
             })}
           </ul>
+          {answers.total > 0 ? (
+            <p className="muted follow-up-summary">
+              Last answers: {answerParts.join(' · ')}.{' '}
+              {lostQuotes > 0
+                ? `Lost: ${plural(lostQuotes, 'quote')} (no or no answer).`
+                : 'Every answer was yes.'}
+            </p>
+          ) : null}
           {followUps.length > FOLLOW_UPS_SHOWN ? (
             <button className="link" onClick={() => setFilter('estimate')}>
               See all estimates

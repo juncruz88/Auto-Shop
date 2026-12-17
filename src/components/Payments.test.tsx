@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Payments from './Payments';
 import { addDays, today } from '../lib/format';
+import { birQuarter } from '../lib/bir';
 import type { CreditMove, Expense, Job, Payment } from '../types';
 
 const mocks = vi.hoisted(() => {
@@ -417,6 +418,123 @@ describe('sales and tax by month', () => {
     expect(text).toContain('Work order,Date,Customer,Sales before tax,Discount,Tax,Total');
     expect(text).toContain(`1043,${month}-10,Ana Cruz,100.00,0.00,12.00,112.00`);
     expect(screen.getByRole('status').textContent).toContain('Sales file downloaded');
+  });
+});
+
+describe('BIR tax filing', () => {
+  const thisQuarterJobs = () => {
+    const month = today().slice(0, 7);
+    return [
+      {
+        ...mocks.job,
+        id: 'job-a',
+        completedAt: `${month}-10T10:00:00.000Z`,
+        taxRate: 0.12,
+        items: [{ ...mocks.job.items[0], kind: 'labor' as const, unitPrice: 1000 }],
+      },
+      {
+        ...mocks.job,
+        id: 'job-b',
+        number: 1044,
+        completedAt: `${month}-11T10:00:00.000Z`,
+        taxRate: 0.12,
+        discountKind: 'senior' as const,
+        discountRate: 0.2,
+        items: [{ ...mocks.job.items[0], kind: 'part' as const, unitPrice: 500 }],
+      },
+      {
+        ...mocks.job,
+        id: 'job-c',
+        number: 1045,
+        completedAt: `${month}-12T10:00:00.000Z`,
+        taxRate: 0.12,
+        taxExempt: true,
+        items: [{ ...mocks.job.items[0], kind: 'part' as const, unitPrice: 200 }],
+      },
+    ];
+  };
+
+  beforeEach(() => {
+    mocks.state.payments = [];
+    mocks.state.creditMoves = [];
+    mocks.state.expenses = [];
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    delete (URL as { createObjectURL?: unknown }).createObjectURL;
+    delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
+    mocks.state.jobs = [mocks.job];
+  });
+
+  it('shows the quarter figures and forms for the chosen tax type', () => {
+    mocks.state.jobs = thisQuarterJobs();
+
+    render(<Payments />);
+
+    const card = screen
+      .getByRole('heading', { name: 'BIR tax filing' })
+      .closest('.card') as HTMLElement;
+    // 1000 at 12% is 120. 500 less 20% is 400, at 12% is 48. 200 is exempt.
+    expect(card.textContent).toContain('VATable sales');
+    expect(card.textContent).toContain('₱1400.00');
+    expect(card.textContent).toContain('₱200.00');
+    expect(card.textContent).toContain('₱168.00');
+    expect(card.textContent).toContain('2550Q');
+    const quarter = birQuarter(today().slice(0, 7));
+    expect(card.textContent).toContain(quarter.quarter === 4 ? 'Annual ITR' : '1701Q / 1702Q');
+
+    fireEvent.change(within(card).getByLabelText('BIR tax type'), {
+      target: { value: 'percentage' },
+    });
+
+    expect(card.textContent).toContain('2551Q');
+    expect(card.textContent).not.toContain('2550Q');
+    expect(card.textContent).toContain('₱1600.00');
+    expect(card.textContent).toContain('₱48.00');
+
+    fireEvent.change(within(card).getByLabelText('BIR tax type'), {
+      target: { value: 'income8' },
+    });
+
+    expect(card.textContent).toContain('8% income tax uses yearly sales');
+    expect(card.textContent).not.toContain('2551Q');
+  });
+
+  it('downloads the BIR sales journal for the quarter', async () => {
+    const month = today().slice(0, 7);
+    const quarter = birQuarter(month);
+    mocks.state.jobs = [
+      {
+        ...mocks.job,
+        completedAt: `${month}-10T10:00:00.000Z`,
+        taxRate: 0.12,
+        items: [{ ...mocks.job.items[0], kind: 'labor', unitPrice: 100 }],
+      },
+    ];
+    const create = vi.fn((_blob: Blob) => 'blob:bir-sales');
+    Object.defineProperty(URL, 'createObjectURL', { value: create, configurable: true });
+    Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true });
+    let filename = '';
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      filename = this.download;
+    });
+
+    render(<Payments />);
+    fireEvent.click(screen.getByRole('button', { name: 'Download BIR sales journal' }));
+
+    expect(filename).toBe(
+      `ridgeline-auto-service-bir-sales-journal-${quarter.year}-Q${quarter.quarter}.csv`,
+    );
+    const text = await create.mock.calls[0][0].text();
+    expect(text).toContain(
+      "Date,Customer's TIN,Customer's Name,Address,Description,Reference/Document No.,Amount,Discount,VAT Amount (Output Tax),Net Sales",
+    );
+    expect(text).toContain(`${month}-10,,Ana Cruz,,Brake job,1043,100.00,0.00,12.00,100.00`);
+    expect(screen.getByRole('status').textContent).toContain('BIR sales journal downloaded');
   });
 });
 

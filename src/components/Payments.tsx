@@ -21,6 +21,15 @@ import { periodProfit } from '../lib/profit';
 import { periodSalesTax } from '../lib/salesTax';
 import { saveCsvFile, salesCsv, salesCsvFilename, salesRows } from '../lib/salesCsv';
 import {
+  BIR_TAX_TYPES,
+  birFilings,
+  birQuarter,
+  birSalesJournalCsv,
+  birSalesJournalFilename,
+  birSalesJournalRows,
+  type BirTaxType,
+} from '../lib/bir';
+import {
   EXPENSE_CATEGORY_LABEL,
   expensesInPeriod,
   expensesNewestFirst,
@@ -110,6 +119,9 @@ export default function Payments() {
   const [addingExpense, setAddingExpense] = useState(false);
   const [messageNote, setMessageNote] = useState('');
   const [salesNote, setSalesNote] = useState('');
+  const [birMonth, setBirMonth] = useState(thisMonth);
+  const [birTaxType, setBirTaxType] = useState<BirTaxType>('vat');
+  const [birNote, setBirNote] = useState('');
   const { offer, offerUndo, clearUndo } = useUndo();
 
   const closed = isDayClosed(state.dayCloses, date);
@@ -145,6 +157,17 @@ export default function Payments() {
     taxDays.from,
     taxDays.to,
   );
+  const birQ = birQuarter(birMonth);
+  const birSalesTax = periodSalesTax(
+    state.jobs,
+    state.payments,
+    state.taxRate,
+    birQ.from,
+    birQ.to,
+  );
+  const birForms = birFilings(birQ, birTaxType);
+  const vatableSales = Math.round((birSalesTax.sales - birSalesTax.exemptSales) * 100) / 100;
+  const percentageTax = Math.round(birSalesTax.sales * 0.03 * 100) / 100;
   // Older completed work orders have no completion day, so the report says how
   // their profit was dated.
   const undatedNote =
@@ -209,6 +232,27 @@ export default function Payments() {
       result === 'android'
         ? 'Choose a location — Downloads, Drive or an SD card.'
         : 'Sales file downloaded. Check your Downloads folder.',
+    );
+  }
+
+  function downloadBirJournal() {
+    const rows = birSalesJournalRows(
+      state.jobs,
+      state.customers,
+      state.payments,
+      state.taxRate,
+      birQ.from,
+      birQ.to,
+      birTaxType,
+    );
+    const result = saveCsvFile(
+      birSalesJournalFilename(state.settings.shopName, birQ),
+      birSalesJournalCsv(rows),
+    );
+    setBirNote(
+      result === 'android'
+        ? 'Choose a location — Downloads, Drive or an SD card.'
+        : 'BIR sales journal downloaded. Check your Downloads folder.',
     );
   }
 
@@ -697,6 +741,152 @@ export default function Payments() {
             </p>
           </>
         )}
+      </section>
+
+      <section className="card">
+        <div className="card-head head-stack">
+          <h2>BIR tax filing</h2>
+          <span className="muted">Quarterly figures, forms and sales journal</span>
+        </div>
+        <div className="month-pick">
+          <input
+            className="search"
+            type="month"
+            value={birMonth}
+            aria-label="BIR quarter month"
+            onChange={(event) => {
+              setBirMonth(event.target.value || thisMonth);
+              setBirNote('');
+            }}
+          />
+          <Button
+            variant="secondary"
+            onClick={() => {
+              setBirMonth(thisMonth);
+              setBirNote('');
+            }}
+          >
+            This quarter
+          </Button>
+          <select
+            className="search bir-tax-type"
+            aria-label="BIR tax type"
+            value={birTaxType}
+            onChange={(event) => {
+              setBirTaxType(event.target.value as BirTaxType);
+              setBirNote('');
+            }}
+          >
+            {BIR_TAX_TYPES.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+        </div>
+        {birNote ? (
+          <p className="field-hint invoice-notice" role="status">
+            {birNote}
+          </p>
+        ) : null}
+        {birSalesTax.jobCount === 0 ? (
+          <p className="muted">
+            No completed work orders in {birQ.label}. A quarter with no sales still needs a return.
+          </p>
+        ) : (
+          <div className="cash-figures">
+            {birTaxType === 'vat' ? (
+              <>
+                <div className="cash-figure">
+                  <span className="cell-sub">VATable sales</span>
+                  <strong>{money(vatableSales)}</strong>
+                  <span className="muted">After discounts, without VAT</span>
+                </div>
+                <div className="cash-figure">
+                  <span className="cell-sub">Exempt sales</span>
+                  <strong>{money(birSalesTax.exemptSales)}</strong>
+                  <span className="muted">Work orders marked tax exempt</span>
+                </div>
+                <div className="cash-figure">
+                  <span className="cell-sub">Output tax</span>
+                  <strong>{money(birSalesTax.tax)}</strong>
+                  <span className="muted">Before input tax and credits</span>
+                </div>
+              </>
+            ) : birTaxType === 'percentage' ? (
+              <>
+                <div className="cash-figure">
+                  <span className="cell-sub">Sales after discounts</span>
+                  <strong>{money(birSalesTax.sales)}</strong>
+                  <span className="muted">{money(birSalesTax.discounts)} discount given</span>
+                </div>
+                <div className="cash-figure">
+                  <span className="cell-sub">Discounts</span>
+                  <strong>{money(birSalesTax.discounts)}</strong>
+                  <span className="muted">Senior and PWD discounts</span>
+                </div>
+                <div className="cash-figure">
+                  <span className="cell-sub">3% percentage tax</span>
+                  <strong>{money(percentageTax)}</strong>
+                  <span className="muted">Estimate before credits</span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="cash-figure">
+                  <span className="cell-sub">Gross sales</span>
+                  <strong>{money(birSalesTax.sales + birSalesTax.discounts)}</strong>
+                  <span className="muted">Before discounts</span>
+                </div>
+                <div className="cash-figure">
+                  <span className="cell-sub">Discounts</span>
+                  <strong>{money(birSalesTax.discounts)}</strong>
+                  <span className="muted">Senior and PWD discounts</span>
+                </div>
+                <div className="cash-figure">
+                  <span className="cell-sub">Sales after discounts</span>
+                  <strong>{money(birSalesTax.sales)}</strong>
+                  <span className="muted">8% income tax uses yearly sales</span>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+        {birSalesTax.jobCount > 0 ? (
+          <div className="settings-actions">
+            <Button variant="secondary" onClick={downloadBirJournal}>
+              Download BIR sales journal
+            </Button>
+          </div>
+        ) : null}
+        <p className="muted profit-note">
+          Sales are labor and parts after any discount, without tax. Work orders count by the day
+          they were completed, the same as the Sales and tax card. The sales journal uses the BIR
+          columns: Date, Customer's TIN, Customer's Name, Address, Description,
+          Reference/Document No., Amount, Discount, VAT Amount (Output Tax) and Net Sales.
+        </p>
+        <div className="section-head">
+          <h3>Forms to file for {birQ.label}</h3>
+        </div>
+        <ul className="rows wrap-lines">
+          {birForms.map((item) => (
+            <li key={`${item.form}-${item.title}`} className="row">
+              <div className="row-main">
+                <span className="row-title">
+                  {item.form} · {item.title}
+                </span>
+                <span className="row-sub">{item.due}</span>
+                <span className="row-sub">{item.detail}</span>
+              </div>
+            </li>
+          ))}
+        </ul>
+        <p className="muted profit-note">
+          These figures help you and your accountant prepare BIR filings. They are not an official
+          BIR e-filing or DAT file. Customer TIN is blank in the sales journal; add it for business
+          buyers. For VAT, set the shop tax rate to 12%. For non-VAT, set it to 0% if invoices add
+          no tax. Check the figures with your accountant before you file.
+        </p>
       </section>
 
       <section className="card">

@@ -76,6 +76,16 @@ export interface Comeback {
   loggedAt: string;
 }
 
+/** What the customer said the last time the shop asked about an estimate. */
+export type FollowUpOutcome = 'yes' | 'no' | 'no-answer';
+
+/** The last follow-up ask on an estimate. */
+export interface JobFollowUp {
+  outcome: FollowUpOutcome;
+  /** Calendar day of the ask, `YYYY-MM-DD`. */
+  date: string;
+}
+
 /** One photo attached to a work order, kept as a small JPEG data URL. */
 export interface JobPhoto {
   id: ID;
@@ -100,6 +110,8 @@ export interface Job {
   completedAt?: string;
   /** Set while a finished work order is marked as a comeback. */
   comeback?: Comeback;
+  /** The last time the shop asked an estimate customer for a yes or no. */
+  followUp?: JobFollowUp;
   /** Photos of the car, the damage or the repair. */
   photos?: JobPhoto[];
   items: LineItem[];

@@ -608,6 +608,76 @@ describe('closed days', () => {
   });
 });
 
+describe('job/followUp', () => {
+  const quote = (extra: Partial<Job> = {}): Job => ({
+    ...job('a', 1044, 100),
+    status: 'estimate',
+    ...extra,
+  });
+
+  it('logs the last answer and its day on an estimate', () => {
+    const state = { ...shopState([], []), jobs: [quote()] };
+
+    const next = reducer(state, {
+      type: 'job/followUp',
+      id: 'a',
+      outcome: 'no-answer',
+      date: '2026-01-05',
+    });
+
+    expect(next.jobs[0].followUp).toEqual({ outcome: 'no-answer', date: '2026-01-05' });
+
+    const later = reducer(next, {
+      type: 'job/followUp',
+      id: 'a',
+      outcome: 'yes',
+      date: '2026-01-06',
+    });
+    expect(later.jobs[0].followUp).toEqual({ outcome: 'yes', date: '2026-01-06' });
+    expect(
+      reducer(later, { type: 'job/followUp', id: 'a', outcome: 'yes', date: '2026-01-06' }),
+    ).toBe(later);
+  });
+
+  it('refuses a follow-up on other work and ignores bad input', () => {
+    const state = shopState([], []);
+    const estimate = { ...shopState([], []), jobs: [quote()] };
+
+    expect(
+      reducer(state, {
+        type: 'job/followUp',
+        id: 'a',
+        outcome: 'no',
+        date: '2026-01-05',
+      }),
+    ).toBe(state);
+    expect(
+      reducer(estimate, {
+        type: 'job/followUp',
+        id: 'a',
+        outcome: 'maybe' as 'yes',
+        date: '2026-01-05',
+      }),
+    ).toBe(estimate);
+    expect(
+      reducer(estimate, {
+        type: 'job/followUp',
+        id: 'a',
+        outcome: 'no',
+        date: '01/05/2026',
+      }),
+    ).toBe(estimate);
+    expect(
+      reducer(estimate, {
+        type: 'job/followUp',
+        id: 'missing',
+        outcome: 'no',
+        date: '2026-01-05',
+      }),
+    ).toBe(estimate);
+  });
+});
+
 describe('job/comeback', () => {
   const done = (extra: Partial<Job> = {}): Job => ({
     ...job('a', 1044, 100),

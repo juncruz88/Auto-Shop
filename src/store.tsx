@@ -19,6 +19,7 @@ import type {
   Customer,
   DayClose,
   Expense,
+  FollowUpOutcome,
   ID,
   Job,
   JobPhoto,
@@ -70,6 +71,7 @@ export type Action =
   | { type: 'job/delete'; id: ID }
   | { type: 'job/setStatus'; id: ID; status: JobStatus }
   | { type: 'job/comeback'; id: ID; note: string | null }
+  | { type: 'job/followUp'; id: ID; outcome: FollowUpOutcome; date: string }
   | { type: 'job/photoAdd'; id: ID; photo: JobPhoto }
   | { type: 'job/photoRemove'; id: ID; photoId: ID }
   | { type: 'payment/add'; payment: Payment }
@@ -367,6 +369,30 @@ export function reducer(state: AppState, action: Action): AppState {
       return {
         ...state,
         jobs: state.jobs.map((entry) => (entry.id === job.id ? { ...entry, comeback } : entry)),
+      };
+    }
+
+    case 'job/followUp': {
+      const job = state.jobs.find((entry) => entry.id === action.id);
+      if (!job || job.status !== 'estimate') return state;
+      if (
+        action.outcome !== 'yes' &&
+        action.outcome !== 'no' &&
+        action.outcome !== 'no-answer'
+      ) {
+        return state;
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(action.date)) return state;
+      if (job.followUp?.outcome === action.outcome && job.followUp.date === action.date) {
+        return state;
+      }
+      return {
+        ...state,
+        jobs: state.jobs.map((entry) =>
+          entry.id === job.id
+            ? { ...entry, followUp: { outcome: action.outcome, date: action.date } }
+            : entry,
+        ),
       };
     }
 

@@ -2674,6 +2674,35 @@ textarea {
   margin-top: 12px;
 }
 
+/* Follow-up answers under an estimate. */
+.follow-up-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 10px;
+}
+
+.follow-up-ask > .muted {
+  font-size: 12px;
+}
+
+.follow-up-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.follow-up-buttons .btn[aria-pressed='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+.follow-up-summary {
+  margin: 4px 0 10px;
+}
+
 /* Month picker for the sales and tax summary. */
 .month-pick {
   display: flex;
@@ -2687,6 +2716,10 @@ textarea {
   width: 170px;
   max-width: 100%;
   min-width: 0;
+}
+
+.month-pick .bir-tax-type {
+  width: 210px;
 }
 
 /* Photos kept on a saved work order. */

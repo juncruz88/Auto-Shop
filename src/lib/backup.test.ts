@@ -162,6 +162,31 @@ describe('readBackup', () => {
     expect(readBackup(backup(broken), FALLBACK).state.jobs[0].comeback).toBeUndefined();
   });
 
+  it('keeps a complete follow-up answer and drops a broken one', () => {
+    const raw = fixture();
+    raw.jobs[0].status = 'estimate';
+    Object.assign(raw.jobs[0] as object, {
+      followUp: { outcome: 'no-answer', date: '2026-01-05' },
+    });
+
+    expect(readBackup(backup(raw), FALLBACK).state.jobs[0].followUp).toEqual({
+      outcome: 'no-answer',
+      date: '2026-01-05',
+    });
+
+    const badOutcome = fixture();
+    Object.assign(badOutcome.jobs[0] as object, {
+      followUp: { outcome: 'maybe', date: '2026-01-05' },
+    });
+    expect(readBackup(backup(badOutcome), FALLBACK).state.jobs[0].followUp).toBeUndefined();
+
+    const badDate = fixture();
+    Object.assign(badDate.jobs[0] as object, {
+      followUp: { outcome: 'yes', date: '01/05/2026' },
+    });
+    expect(readBackup(backup(badDate), FALLBACK).state.jobs[0].followUp).toBeUndefined();
+  });
+
   it('keeps a supplier on a part and drops it from a service', () => {
     const raw = fixture();
     Object.assign(raw.items[0] as object, { supplier: ' ABC Parts ' });
