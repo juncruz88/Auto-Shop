@@ -38,8 +38,11 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put('/index.html', copy));
+          // Save only the app shell at /index.html; other pages must not replace it.
+          if (url.pathname === '/' || url.pathname === '/index.html') {
+            const copy = response.clone();
+            caches.open(CACHE).then((cache) => cache.put('/index.html', copy));
+          }
           return response;
         })
         .catch(async () => (await caches.match('/index.html')) || (await caches.match('/')) || Response.error()),

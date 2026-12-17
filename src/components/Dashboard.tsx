@@ -7,6 +7,8 @@ import { JOB_STATUS, jobTotals, prettyTime, today, vehicleName } from '../lib/fo
 import { collectionsOn, creditHeld, jobPaymentTotals } from '../lib/payments';
 import { Badge, Button, Empty, PageHeader, Stat } from './ui';
 
+const SINGLE_FILE = typeof __SINGLE_FILE__ !== 'undefined' && __SINGLE_FILE__;
+
 export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void }) {
   const { state, money } = useShop();
   const offDevice = useBackupHealth();
@@ -66,7 +68,16 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
           month: 'long',
           day: 'numeric',
         })}
-        actions={<Button onClick={() => navigate('jobs')}>Open work orders</Button>}
+        actions={
+          <>
+            {SINGLE_FILE ? null : (
+              <a className="btn btn-secondary" href="/sheet-cleaner.html">
+                Sheet cleaner
+              </a>
+            )}
+            <Button onClick={() => navigate('jobs')}>Open work orders</Button>
+          </>
+        }
       />
 
       {offDevice.state === 'ok' ? null : (
