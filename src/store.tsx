@@ -54,6 +54,7 @@ import {
   saveLocalBackup,
 } from './lib/localBackups';
 import { loadStoredState, type LoadedShopState } from './lib/startup';
+import { saveStoredState, type StorageIssue } from './lib/storage';
 import { photoLimitReason, photoTotalChars } from './lib/photos';
 import { mergeBackup } from './lib/merge';
 import { addQuickSale, type QuickSaleInput } from './lib/quickSale';
@@ -698,6 +699,7 @@ interface ShopContextValue {
   money: (value: number) => string;
   startupNotice: StartupNotice | null;
   dismissStartupNotice: () => void;
+  storageIssue: StorageIssue | null;
 }
 
 const ShopContext = createContext<ShopContextValue | null>(null);
@@ -712,6 +714,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
     const message = migratedMoneyNotice(initialLoad.migratedMoneyDays);
     return message ? { tone: 'warning', message } : null;
   });
+  const [storageIssue, setStorageIssue] = useState<StorageIssue | null>(null);
   const firstRender = useRef(true);
   const lastAutoBackup = useRef(0);
 
@@ -756,11 +759,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (booting) return;
 
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Storage can be unavailable (private mode) — the app still works in memory.
-    }
+    setStorageIssue(saveStoredState(STORAGE_KEY, JSON.stringify(state)));
 
     if (firstRender.current) {
       firstRender.current = false;
@@ -785,8 +784,8 @@ export function ShopProvider({ children }: { children: ReactNode }) {
   );
   const dismissStartupNotice = useCallback(() => setStartupNotice(null), []);
   const value = useMemo(
-    () => ({ state, dispatch, money, startupNotice, dismissStartupNotice }),
-    [state, money, startupNotice, dismissStartupNotice],
+    () => ({ state, dispatch, money, startupNotice, dismissStartupNotice, storageIssue }),
+    [state, money, startupNotice, dismissStartupNotice, storageIssue],
   );
 
   if (booting) {
