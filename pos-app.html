@@ -217,6 +217,7 @@ main{padding:12px 14px 96px}
 .ledger .lb{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ledger .lb small,.ledger .am small{display:block;color:var(--muted);font-size:11px;white-space:nowrap}
 .ledger .am{text-align:right;white-space:nowrap;font-weight:700}
+.ledger .lb .note{color:#374151;font-weight:600;white-space:normal;overflow-wrap:anywhere;margin-top:2px}
 .ledger .rm{display:block;margin:1px 0 0 auto;padding:0;font-size:11px;font-weight:700;color:var(--danger)}
 .close-acts{display:flex;gap:8px;margin-top:8px}
 .close-acts .smallbtn{flex:1;margin:0;text-align:center}
@@ -413,6 +414,8 @@ main{padding:12px 14px 96px}
           <span id="closeBoxLabel">Result</span>
           <strong id="closeBoxValue"></strong>
         </div>
+        <label class="field" style="margin-top:8px"><span>Close note &middot; optional</span>
+          <input id="closeNote" type="text" maxlength="60" autocomplete="off" placeholder="e.g. Short &#8369;50 for ice"></label>
         <button class="btn primary" id="saveCloseBtn" style="width:100%;margin-top:8px" disabled>Save today's close</button>
         <ul class="ledger" id="closeList" style="margin-top:10px"></ul>
         <div class="close-acts">
@@ -436,7 +439,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.73</p>
+        <p class="muted" id="appVersion">Version 1.74</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -1005,7 +1008,8 @@ main{padding:12px 14px 96px}
         date: date,
         ts: ts,
         expect: Math.round(Number(c.expect) || 0),
-        counted: Math.max(0, Math.round(Number(c.counted) || 0))
+        counted: Math.max(0, Math.round(Number(c.counted) || 0)),
+        note: String(c.note || "").trim().slice(0, 60)
       };
     });
     return Object.keys(byDate).sort().map(function (date) { return byDate[date]; });
@@ -2279,7 +2283,9 @@ main{padding:12px 14px 96px}
     box.hidden = !raw;
     var saveBtn = el("saveCloseBtn");
     var today = reportRange === "today";
-    var saved = today && closeIndex(todayStr()) >= 0;
+    var saved = today ? closes[closeIndex(todayStr())] : null;
+    var noteIn = el("closeNote");
+    if (saved && !noteIn.value && !noteIn.dataset.dirty) noteIn.value = saved.note || "";
     saveBtn.disabled = !raw || !today;
     saveBtn.textContent = today
       ? (saved ? "Update today's close" : "Save today's close")
@@ -2308,10 +2314,13 @@ main{padding:12px 14px 96px}
     if (!raw) return;
     var expect = drawerExpect(startOfToday());
     var counted = toCents(raw);
-    var rec = { date: todayStr(), ts: Date.now(), expect: expect, counted: counted };
+    var note = el("closeNote").value.trim().slice(0, 60);
+    var rec = { date: todayStr(), ts: Date.now(), expect: expect, counted: counted, note: note };
     var i = closeIndex(rec.date);
     if (i >= 0) closes[i] = rec; else closes.push(rec);
     persistCloses();
+    el("closeNote").value = note;
+    delete el("closeNote").dataset.dirty;
     renderClose();
     renderCloseList();
     saveToast((i >= 0 ? "Today's close updated" : "Today's close saved") + " \u00B7 " + closeResult(counted - expect));
@@ -2322,7 +2331,8 @@ main{padding:12px 14px 96px}
     var rows = closes.slice(-14).reverse();
     el("closeList").innerHTML = rows.length ? rows.map(function (c) {
       return '<li><span class="lb">' + (c.date === todayStr() ? "Today" : fmtDate(c.ts)) +
-          "<small>Counted " + money(c.counted) + "</small></span>" +
+          "<small>Counted " + money(c.counted) + "</small>" +
+          (c.note ? '<small class="note">' + esc(c.note) + "</small>" : "") + "</span>" +
         '<span class="am">' + closeResult(c.counted - c.expect) +
           "<small>Should hold " + money(c.expect) + "</small></span></li>";
     }).join("") : '<li class="muted">No saved close yet.</li>';
@@ -2888,6 +2898,8 @@ main{padding:12px 14px 96px}
     credits = normalizeCredits(data.credits);
     expenses = normalizeExpenses(data.expenses);
     closes = normalizeCloses(data.closes);
+    el("closeNote").value = "";
+    delete el("closeNote").dataset.dirty;
     meta.float = Math.max(0, Math.round(Number(data.float) || 0));
     meta.phones = normalizePhones(data.phones);
     meta.limits = normalizeLimits(data.limits);
@@ -3536,6 +3548,7 @@ main{padding:12px 14px 96px}
         summaryKind(reportRange) + "-summary-" + todayStr() + ".txt");
     });
     el("saveCloseBtn").addEventListener("click", saveClose);
+    el("closeNote").addEventListener("input", function () { el("closeNote").dataset.dirty = "1"; });
 
     el("countIn").addEventListener("input", function () {
       renderClose();
@@ -3593,6 +3606,8 @@ main{padding:12px 14px 96px}
       meta.phones = {};
       meta.limits = {};
       cart = [];
+      el("closeNote").value = "";
+      delete el("closeNote").dataset.dirty;
       clearUndoSnapshot();
       persistAll();
       renderAll();
