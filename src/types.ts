@@ -28,7 +28,7 @@ export interface Customer {
   phone: string;
   email: string;
   address: string;
-  /** Taxpayer Identification Number, used in the BIR sales journal. Optional. */
+  /** Taxpayer Identification Number for the BIR sales journal. */
   tin?: string;
   notes: string;
   createdAt: string;

@@ -881,10 +881,9 @@ export default function Payments() {
         </ul>
         <p className="muted profit-note">
           These figures help you and your accountant prepare BIR filings. They are not an official
-          BIR e-filing or DAT file. Customer TIN in the sales journal comes from each customer
-          record; add it for business buyers. For VAT, set the shop tax rate to 12%. For non-VAT,
-          set it to 0% if invoices add no tax. Check the figures with your accountant before you
-          file.
+          BIR e-filing or DAT file. Customer TIN comes from the customer record; add it for
+          business buyers. For VAT, set the shop tax rate to 12%. For non-VAT, set it to 0% if
+          invoices add no tax. Check the figures with your accountant before you file.
         </p>
       </section>
 
