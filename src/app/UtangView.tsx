@@ -17,7 +17,6 @@ import { PageHeading } from './SellView'
 const OLD_UTANG_DAYS = 30
 
 const ageText = (days: number) => (days === 0 ? 'today' : days === 1 ? '1 day' : `${days} days`)
-const ageTone = (days: number) => (days >= OLD_UTANG_DAYS ? 'bg-amber-tint text-amber-ink' : 'bg-shell-2 text-muted')
 
 /** Who owes money, and the place to record a payment. */
 export function UtangView({ notify }: { notify: Notify }) {
@@ -28,8 +27,8 @@ export function UtangView({ notify }: { notify: Notify }) {
   )
   const totalOwed = round2(owing.reduce((sum, account) => sum + account.owed, 0))
   const oldest = owing.reduce<Account | null>((best, account) => {
-    if (account.oldestAt === null) return best
-    return !best || account.oldestAt < (best.oldestAt ?? Infinity) ? account : best
+    const at = account.oldestAt ?? Infinity
+    return at < (best?.oldestAt ?? Infinity) ? account : best
   }, null)
   const [openKey, setOpenKey] = useState<string | null>(null)
   const active = openKey ? (owing.find((account) => account.key === openKey) ?? null) : null
@@ -49,7 +48,7 @@ export function UtangView({ notify }: { notify: Notify }) {
           {owing.length} {owing.length === 1 ? 'person owes' : 'people owe'}
         </p>
         {oldest && (
-          <p className="mt-1 text-[11.5px] break-words text-muted">
+          <p className="mt-1 text-[11.5px] break-words text-muted tabular-nums">
             Oldest utang: <b className="font-semibold text-ink-2">{oldest.name}</b> · {ageText(utangAge(oldest))}
           </p>
         )}
@@ -81,7 +80,13 @@ export function UtangView({ notify }: { notify: Notify }) {
                       <span className="block truncate text-[14px] font-medium">{account.name}</span>
                       <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11.5px] text-muted tabular-nums">
                         {account.sales.length} {account.sales.length === 1 ? 'sale' : 'sales'}
-                        <span className={`rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold ${ageTone(age)}`}>{ageText(age)}</span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold ${
+                            age >= OLD_UTANG_DAYS ? 'bg-amber-tint text-amber-ink' : 'bg-shell-2 text-muted'
+                          }`}
+                        >
+                          {ageText(age)}
+                        </span>
                       </span>
                     </span>
                     <span className="shrink-0 text-[14px] font-semibold tabular-nums sm:text-[15px]">{money(account.owed)}</span>
@@ -204,7 +209,7 @@ function PaySheet({
               {money(account.charged)} taken · {money(account.paid)} paid
             </p>
             {account.oldestAt !== null && (
-              <p className="mt-1 text-[11px] text-white/70">
+              <p className="mt-1 text-[11px] text-white/70 tabular-nums">
                 Oldest unpaid: {dateLabel(account.oldestAt)} · {ageText(utangAge(account))}
               </p>
             )}
