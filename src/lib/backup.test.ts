@@ -162,6 +162,17 @@ describe('readBackup', () => {
     expect(readBackup(backup(broken), FALLBACK).state.jobs[0].comeback).toBeUndefined();
   });
 
+  it('keeps a supplier on a part and drops it from a service', () => {
+    const raw = fixture();
+    Object.assign(raw.items[0] as object, { supplier: ' ABC Parts ' });
+    Object.assign(raw.items[1] as object, { supplier: 'Ignored' });
+
+    const preview = readBackup(backup(raw), FALLBACK);
+
+    expect(preview.state.items[0].supplier).toBe('ABC Parts');
+    expect(preview.state.items[1].supplier).toBeUndefined();
+  });
+
   it('keeps valid work order photos, up to the limit, and drops broken ones', () => {
     const raw = fixture();
     const valid = Array.from({ length: 8 }, (_, index) => ({

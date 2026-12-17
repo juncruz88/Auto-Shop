@@ -50,6 +50,8 @@ export interface CatalogItem {
   price: number;
   /** What the shop paid for one unit. The profit report uses it. */
   cost?: number;
+  /** Who sold the last stock received for this part. */
+  supplier?: string;
   sku?: string;
   stock?: number;
   reorderAt?: number;

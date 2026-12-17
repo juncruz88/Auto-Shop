@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { reducer } from './store';
 import type {
   AppState,
+  CatalogItem,
   CreditMove,
   DayClose,
   Expense,
@@ -1063,5 +1064,63 @@ describe('data/merge', () => {
     expect(next.settings).toEqual(state.settings);
     expect(next.taxRate).toBe(0);
     expect(next.nextJobNumber).toBe(1051);
+  });
+});
+
+describe('item/receiveStock', () => {
+  const part: CatalogItem = {
+    id: 'part-1',
+    kind: 'part',
+    name: 'Oil filter',
+    price: 250,
+    cost: 80,
+    supplier: 'Old Supplier',
+    stock: 18,
+    reorderAt: 6,
+  };
+  const withPart = () => ({ ...shopState([], []), items: [part] });
+
+  it('adds the quantity and updates the cost and supplier', () => {
+    const next = reducer(withPart(), {
+      type: 'item/receiveStock',
+      id: 'part-1',
+      qty: 6,
+      unitCost: 92.5,
+      supplier: ' ABC Parts ',
+    });
+
+    expect(next.items[0]).toMatchObject({ stock: 24, cost: 92.5, supplier: 'ABC Parts' });
+  });
+
+  it('keeps the cost and supplier when they are not given', () => {
+    const next = reducer(withPart(), { type: 'item/receiveStock', id: 'part-1', qty: 2 });
+
+    expect(next.items[0]).toMatchObject({ stock: 20, cost: 80, supplier: 'Old Supplier' });
+  });
+
+  it('clears the supplier when blank is saved', () => {
+    const next = reducer(withPart(), {
+      type: 'item/receiveStock',
+      id: 'part-1',
+      qty: 2,
+      supplier: '  ',
+    });
+
+    expect(next.items[0].supplier).toBeUndefined();
+  });
+
+  it('ignores a bad quantity, a bad cost, a missing part and a service', () => {
+    const state = {
+      ...withPart(),
+      items: [part, { id: 'svc-1', kind: 'labor' as const, name: 'Oil change', price: 500 }],
+    };
+
+    expect(reducer(state, { type: 'item/receiveStock', id: 'part-1', qty: 0 })).toBe(state);
+    expect(reducer(state, { type: 'item/receiveStock', id: 'part-1', qty: 1.5 })).toBe(state);
+    expect(
+      reducer(state, { type: 'item/receiveStock', id: 'part-1', qty: 2, unitCost: -1 }),
+    ).toBe(state);
+    expect(reducer(state, { type: 'item/receiveStock', id: 'svc-1', qty: 2 })).toBe(state);
+    expect(reducer(state, { type: 'item/receiveStock', id: 'missing', qty: 2 })).toBe(state);
   });
 });

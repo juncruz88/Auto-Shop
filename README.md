@@ -214,6 +214,18 @@ is the margin as a whole-number share of the price. A part with no cost shows **
 
 Open a part to edit it, and the margin changes as you type the price and cost.
 
+## Receive stock
+
+Open **Inventory** and tap **Receive stock** on a part. Type how many units arrived, the unit
+cost you paid and the supplier, then tap **Save stock**.
+
+The app adds the quantity to the stock and sets the part's **Cost** to the unit cost. The part's
+margin changes with the new cost. A work order already written up keeps the cost on its own lines.
+Leave the unit cost blank to keep the cost on the part.
+
+The app keeps the supplier on the part, so the next delivery starts with it filled in. The stock,
+cost and supplier stay with the part in a backup file.
+
 ## Sales and tax by month
 
 **Collections** shows a **Sales and tax** card for one month at a time. Pick a month, or tap

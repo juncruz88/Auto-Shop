@@ -190,6 +190,7 @@ function itemsFrom(input: unknown[]): { items: CatalogItem[]; skipped: number } 
     seen.add(id);
     const kind = entry.kind === 'part' ? 'part' : 'labor';
     const cost = optionalMoney(entry.cost);
+    const supplier = kind === 'part' ? cleanText(entry.supplier, 80) : '';
     items.push({
       id,
       kind,
@@ -201,6 +202,7 @@ function itemsFrom(input: unknown[]): { items: CatalogItem[]; skipped: number } 
             sku: cleanText(entry.sku, 40),
             stock: wholeNumber(entry.stock, 0, 0, 1_000_000),
             reorderAt: wholeNumber(entry.reorderAt, 0, 0, 1_000_000),
+            ...(supplier ? { supplier } : {}),
           }
         : {}),
     });

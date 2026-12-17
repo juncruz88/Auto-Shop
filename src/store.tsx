@@ -83,6 +83,7 @@ export type Action =
   | { type: 'item/save'; item: CatalogItem }
   | { type: 'item/delete'; id: ID }
   | { type: 'item/adjustStock'; id: ID; delta: number }
+  | { type: 'item/receiveStock'; id: ID; qty: number; unitCost?: number; supplier?: string }
   | { type: 'appt/save'; appointment: Appointment }
   | { type: 'appt/delete'; id: ID }
   | { type: 'appt/setStatus'; id: ID; status: ApptStatus }
@@ -590,6 +591,34 @@ export function reducer(state: AppState, action: Action): AppState {
             : i,
         ),
       };
+
+    case 'item/receiveStock': {
+      if (!Number.isInteger(action.qty) || action.qty <= 0) return state;
+      if (
+        action.unitCost !== undefined &&
+        (!Number.isFinite(action.unitCost) || action.unitCost < 0)
+      ) {
+        return state;
+      }
+      const item = state.items.find((i) => i.id === action.id);
+      if (!item || item.kind !== 'part') return state;
+      const cost =
+        action.unitCost === undefined ? item.cost : Math.round(action.unitCost * 100) / 100;
+      const next: CatalogItem = {
+        ...item,
+        stock: (item.stock ?? 0) + action.qty,
+        ...(cost === undefined ? {} : { cost }),
+      };
+      if (action.supplier !== undefined) {
+        const supplier = action.supplier.trim().slice(0, 80);
+        if (supplier) next.supplier = supplier;
+        else delete next.supplier;
+      }
+      return {
+        ...state,
+        items: state.items.map((i) => (i.id === item.id ? next : i)),
+      };
+    }
 
     case 'appt/save': {
       const exists = state.appointments.some((a) => a.id === action.appointment.id);

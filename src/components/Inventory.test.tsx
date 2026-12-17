@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => {
       sku: 'OF-114',
       price: 250,
       cost: 80,
+      supplier: 'ABC Parts',
       stock: 18,
       reorderAt: 6,
     },
@@ -97,5 +98,18 @@ describe('parts cost and margin', () => {
 
     fireEvent.change(within(dialog).getByLabelText(/^Cost/), { target: { value: '25' } });
     expect(dialog.textContent).toContain('Margin ₱15.00 (38%)');
+  });
+
+  it('opens Receive stock for a part with its supplier filled in', () => {
+    render(<Inventory />);
+
+    const card = screen.getByRole('heading', { name: 'Parts' }).closest('.card') as HTMLElement;
+    const table = card.querySelector('.desktop-only') as HTMLElement;
+    const row = within(table).getByText('Oil filter').closest('tr') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Receive stock' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Receive stock' });
+    expect(dialog.textContent).toContain('Oil filter');
+    expect((within(dialog).getByLabelText(/^Supplier/) as HTMLInputElement).value).toBe('ABC Parts');
   });
 });

@@ -5,6 +5,7 @@ import { uid } from '../lib/format';
 import { itemMargin, type ItemMargin } from '../lib/profit';
 import { Badge, Button, Empty, Field, Modal, PageHeader } from './ui';
 import ScanModal from './ScanModal';
+import ReceiveStockModal from './ReceiveStockModal';
 
 const blankItem = (kind: 'labor' | 'part'): CatalogItem => ({
   id: '',
@@ -19,6 +20,7 @@ const blankItem = (kind: 'labor' | 'part'): CatalogItem => ({
 export default function Inventory() {
   const { state, dispatch, money } = useShop();
   const [draft, setDraft] = useState<CatalogItem | null>(null);
+  const [receiving, setReceiving] = useState<CatalogItem | null>(null);
   const [scanning, setScanning] = useState(false);
 
   const labor = state.items.filter((item) => item.kind === 'labor');
@@ -67,8 +69,12 @@ export default function Inventory() {
       price: Math.max(0, Number(draft.price) || 0),
       ...(cost === undefined ? { cost: undefined } : { cost }),
       ...(draft.kind === 'part'
-        ? { stock: Math.max(0, Number(draft.stock) || 0), reorderAt: Math.max(0, Number(draft.reorderAt) || 0) }
-        : { stock: undefined, reorderAt: undefined, sku: undefined }),
+        ? {
+            stock: Math.max(0, Number(draft.stock) || 0),
+            reorderAt: Math.max(0, Number(draft.reorderAt) || 0),
+            supplier: draft.supplier?.trim().slice(0, 80) || undefined,
+          }
+        : { stock: undefined, reorderAt: undefined, sku: undefined, supplier: undefined }),
     };
     dispatch({ type: 'item/save', item });
     setDraft(null);
@@ -190,6 +196,9 @@ export default function Inventory() {
                         <td>
                           <span className="cell-title">{part.name}</span>
                           <span className="cell-sub">{part.sku || 'No SKU'}</span>
+                          {part.supplier ? (
+                            <span className="cell-sub">Supplier: {part.supplier}</span>
+                          ) : null}
                         </td>
                         <td className="right">
                           <span className="amount">{money(part.price)}</span>
@@ -224,6 +233,13 @@ export default function Inventory() {
                         </td>
                         <td className="right">
                           <div className="actions">
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              onClick={() => setReceiving(part)}
+                            >
+                              Receive stock
+                            </Button>
                             <Button variant="ghost" size="sm" onClick={() => setDraft({ ...part })}>
                               Edit
                             </Button>
@@ -250,6 +266,9 @@ export default function Inventory() {
                     <span className="row-main">
                       <span className="row-title">{part.name}</span>
                       <span className="row-sub">{part.sku || 'No SKU'}</span>
+                      {part.supplier ? (
+                        <span className="row-sub">Supplier: {part.supplier}</span>
+                      ) : null}
                       {margin ? (
                         <>
                           <span className="row-sub">Cost {money(margin.cost)}</span>
@@ -281,6 +300,13 @@ export default function Inventory() {
                     </div>
                     {low ? <Badge tone="red">Reorder</Badge> : null}
                     <div className="part-card-actions">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setReceiving(part)}
+                      >
+                        Receive stock
+                      </Button>
                       <Button variant="ghost" size="sm" onClick={() => setDraft({ ...part })}>
                         Edit
                       </Button>
@@ -399,6 +425,10 @@ export default function Inventory() {
             ) : null}
           </div>
         </Modal>
+      ) : null}
+
+      {receiving ? (
+        <ReceiveStockModal part={receiving} onClose={() => setReceiving(null)} />
       ) : null}
 
       {scanning ? (
