@@ -69,6 +69,61 @@ const job: Job = {
 
 afterEach(cleanup);
 
+describe('customer TIN', () => {
+  it('saves a trimmed TIN with the customer', () => {
+    mocks.dispatch.mockClear();
+    mocks.state.customers = [];
+    mocks.state.vehicles = [];
+
+    render(<Customers />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add customer' }));
+    fireEvent.change(screen.getByLabelText('Full name'), { target: { value: ' Ana Cruz ' } });
+    fireEvent.change(screen.getByLabelText(/^TIN \(optional\)/), {
+      target: { value: ' 123-456-789-00000 ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save customer' }));
+
+    expect(mocks.dispatch).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'customer/save',
+        customer: expect.objectContaining({ name: 'Ana Cruz', tin: '123-456-789-00000' }),
+      }),
+    );
+  });
+
+  it('leaves the TIN out when it is blank', () => {
+    mocks.dispatch.mockClear();
+    mocks.state.customers = [];
+    mocks.state.vehicles = [];
+
+    render(<Customers />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add customer' }));
+    fireEvent.change(screen.getByLabelText('Full name'), { target: { value: 'Ben Lim' } });
+    fireEvent.change(screen.getByLabelText(/^TIN \(optional\)/), { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save customer' }));
+
+    const saved = mocks.dispatch.mock.calls[0][0];
+    expect(saved.type).toBe('customer/save');
+    expect(saved.customer.tin).toBeUndefined();
+  });
+});
+
+describe('customer TIN on the list', () => {
+  it('shows the TIN only when it is set', () => {
+    mocks.state.customers = [
+      customer,
+      { ...customer, id: 'cust-2', name: 'Ben Lim', tin: '123-456-789-00000' },
+    ];
+    mocks.state.vehicles = [];
+    mocks.state.jobs = [];
+
+    render(<Customers />);
+
+    expect(screen.getAllByText('TIN 123-456-789-00000')).toHaveLength(2);
+    expect(screen.getAllByText(/^TIN /)).toHaveLength(2);
+  });
+});
+
 describe('customer history', () => {
   it('opens the history from a customer and then opens its work order', () => {
     mocks.state.customers = [customer];

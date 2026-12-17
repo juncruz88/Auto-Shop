@@ -28,6 +28,8 @@ export interface Customer {
   phone: string;
   email: string;
   address: string;
+  /** Taxpayer Identification Number for the BIR sales journal. */
+  tin?: string;
   notes: string;
   createdAt: string;
 }

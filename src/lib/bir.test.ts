@@ -33,12 +33,13 @@ const job = (overrides: Partial<Job> = {}): Job => ({
   ...overrides,
 });
 
-const customer = (id: string, name: string, address = ''): Customer => ({
+const customer = (id: string, name: string, address = '', tin?: string): Customer => ({
   id,
   name,
   phone: '',
   email: '',
   address,
+  ...(tin ? { tin } : {}),
   notes: '',
   createdAt: '',
 });
@@ -127,7 +128,7 @@ describe('birSalesJournalRows', () => {
     ];
     const customers = [
       customer('cust-1', 'Ben Reyes', '12 Main St'),
-      customer('cust-2', 'Ana Cruz', '44 Willow Rd'),
+      customer('cust-2', 'Ana Cruz', '44 Willow Rd', '123-456-789-00000'),
     ];
 
     const rows = birSalesJournalRows(
@@ -143,6 +144,7 @@ describe('birSalesJournalRows', () => {
     expect(rows).toEqual([
       {
         date: '2026-12-01',
+        customerTin: '',
         customerName: 'Ben Reyes',
         address: '12 Main St',
         description: 'Cabin filter',
@@ -154,6 +156,7 @@ describe('birSalesJournalRows', () => {
       },
       {
         date: '2026-12-08',
+        customerTin: '123-456-789-00000',
         customerName: 'Ana Cruz',
         address: '44 Willow Rd',
         description: 'Brake job; Oil filter x2',
@@ -186,6 +189,7 @@ describe('birSalesJournalCsv', () => {
     const csv = birSalesJournalCsv([
       {
         date: '2026-12-08',
+        customerTin: '123-456-789-00000',
         customerName: 'Ana "AC" Cruz, Jr.',
         address: '12 Main St',
         description: 'Brake job; Oil filter x2',
@@ -200,7 +204,7 @@ describe('birSalesJournalCsv', () => {
     expect(csv).toBe(
       [
         "Date,Customer's TIN,Customer's Name,Address,Description,Reference/Document No.,Amount,Discount,VAT Amount (Output Tax),Net Sales",
-        '2026-12-08,,"Ana ""AC"" Cruz, Jr.",12 Main St,Brake job; Oil filter x2,1044,1200.00,240.00,115.20,960.00',
+        '2026-12-08,123-456-789-00000,"Ana ""AC"" Cruz, Jr.",12 Main St,Brake job; Oil filter x2,1044,1200.00,240.00,115.20,960.00',
       ].join('\n'),
     );
   });
