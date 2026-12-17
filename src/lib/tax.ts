@@ -77,13 +77,23 @@ export function taxYear(year: number, sales: Sale[], expenses: Expense[]): TaxYe
   }
 }
 
-/** Months of `year` with sales kept as files and no sale on this phone. */
-export function monthsOffPhone(year: number, sales: Sale[], keptMonths: string[]): string[] {
+/**
+ * Months of `year` whose sales are not all on this phone. `archivedMonths` were taken
+ * off the phone, so they count until a sales file is loaded back. `fileMonths` are
+ * files found in the phone's folder, and they count only when the month has no sale
+ * here, e.g. the file was saved but the month stayed on the phone.
+ */
+export function monthsOffPhone(year: number, sales: Sale[], archivedMonths: string[], fileMonths: string[] = []): string[] {
   const onPhone = new Set<string>()
   for (const sale of sales) {
     if (new Date(sale.at).getFullYear() === year) onPhone.add(monthOf(sale.at))
   }
-  return [...new Set(keptMonths)].filter((month) => month.startsWith(`${year}-`) && !onPhone.has(month)).sort()
+  const prefix = `${year}-`
+  const off = [
+    ...archivedMonths.filter((month) => month.startsWith(prefix)),
+    ...fileMonths.filter((month) => month.startsWith(prefix) && !onPhone.has(month)),
+  ]
+  return [...new Set(off)].sort()
 }
 
 /** Names of items sold in `year` with no cost price, so cost and profit may be too low. */

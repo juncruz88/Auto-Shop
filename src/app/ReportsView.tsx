@@ -589,7 +589,7 @@ function TaxSummary({ year, notify }: { year: number; notify: Notify }) {
   const [fileMonths, setFileMonths] = useState<string[]>([])
   const tax = useMemo(() => taxYear(year, state.sales, state.expenses ?? []), [year, state.sales, state.expenses])
   const missing = useMemo(
-    () => monthsOffPhone(year, state.sales, [...(state.archivedMonths ?? []), ...fileMonths]),
+    () => monthsOffPhone(year, state.sales, state.archivedMonths ?? [], fileMonths),
     [year, state.sales, state.archivedMonths, fileMonths],
   )
   const noCost = useMemo(() => itemsWithoutCost(year, state.sales), [year, state.sales])
@@ -646,10 +646,8 @@ function TaxSummary({ year, notify }: { year: number; notify: Notify }) {
 
       {noCost.length > 0 && (
         <TaxWarning
-          title={`Cost may be too low: ${noCost.length} sold ${noCost.length === 1 ? 'item has' : 'items have'} no cost price`}
-          text={`${noCostList}. Cost of goods and gross profit leave ${noCost.length === 1 ? 'it' : 'them'} out. Add ${
-            noCost.length === 1 ? 'its cost' : 'their cost'
-          } in Inventory.`}
+          title={`Cost may be too low: ${noCost.length} sold ${noCost.length === 1 ? 'item had' : 'items had'} no cost price`}
+          text={`${noCostList}. ${noCost.length === 1 ? 'It was' : 'They were'} sold with no cost price, so cost of goods and gross profit leave ${noCost.length === 1 ? 'it' : 'them'} out. ${noCost.length === 1 ? 'A new cost price' : 'New cost prices'} in Inventory only count on the next sale.`}
         />
       )}
 

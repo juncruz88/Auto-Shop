@@ -26,7 +26,7 @@ day, month and year back in reports.
   profit and money out for each quarter, and **Export CSV** saves it as
   `tally-tax-2026.csv` the same way as a backup file. If a month of that year
   was kept as a file and is not on the phone, the card warns which months are
-  missing from the figures. It also warns when items sold that year have no
+  missing from the figures. It also warns when items sold that year had no
   cost price, because cost and profit are then too low.
 - **Utang** — at payment, tap **Utang** instead of cash, then pick a name
   from the utang list or type a new one. The sale is recorded, the units leave
@@ -232,7 +232,7 @@ them into the Android project without invoking Gradle.
 - `src/lib/csv.ts` — CSV parsing and column matching for the item import.
 - `src/lib/tax.ts` — the tax summary: one year of sales and money out split into
   quarters, the CSV text for the export, which months of the year are kept off
-  the phone, and items sold with no cost price.
+  the phone, and items that sold with no cost price.
 - `src/lib/demo.ts` — the sample catalogue and a deterministic year of sales.
 - `src/app/Scanner.tsx` — the camera overlay (native BarcodeDetector where
   available, ZXing otherwise).
