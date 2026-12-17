@@ -3,16 +3,10 @@ import type { Expense, Sale } from './types'
 
 /** One calendar quarter of shop figures, the period BIR forms ask about. */
 export type TaxQuarter = {
-  /** 1 to 4. */
-  quarter: number
   /** "Q1" to "Q4". */
   label: string
   /** Plain month names, e.g. "Jan-Mar". */
   months: string
-  /** First millisecond of the quarter, local time. */
-  start: number
-  /** First millisecond after the quarter. */
-  end: number
   /** Every sale recorded in the quarter, cash and utang. */
   sales: number
   /** What the items sold cost the shop. */
@@ -56,15 +50,15 @@ export function taxYear(year: number, sales: Sale[], expenses: Expense[]): TaxYe
     for (const expense of expenses) {
       if (expense.at >= start && expense.at < end) out += expense.amount
     }
+    // Round sales and cost first, so profit is exactly the difference of the two shown.
+    const qSales = round2(revenue)
+    const qCost = round2(cost)
     return {
-      quarter: index + 1,
       label: `Q${index + 1}`,
       months: `${MONTHS[index * 3]}-${MONTHS[index * 3 + 2]}`,
-      start,
-      end,
-      sales: round2(revenue),
-      cost: round2(cost),
-      profit: round2(revenue - cost),
+      sales: qSales,
+      cost: qCost,
+      profit: round2(qSales - qCost),
       out: round2(out),
       count,
     }

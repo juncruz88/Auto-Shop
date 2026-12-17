@@ -29,7 +29,7 @@ import {
 } from '../lib/format'
 import { saveTextFile } from '../lib/save-file'
 import { useStore } from '../lib/store'
-import { taxCsv, taxYear } from '../lib/tax'
+import { taxCsv, taxYear, type TaxQuarter } from '../lib/tax'
 import type { Notify } from '../lib/toast'
 import type { Expense, Sale } from '../lib/types'
 import { PageHeading } from './SellView'
@@ -616,30 +616,38 @@ function TaxSummary({ year, notify }: { year: number; notify: Notify }) {
                 {q.count} {q.count === 1 ? 'sale' : 'sales'}
               </span>
             </div>
-            <dl className="mt-1.5 space-y-1 text-[12.5px]">
-              <TaxRow label="Gross sales" value={money(q.sales)} />
-              <TaxRow label="Cost of goods" value={q.cost > 0 ? money(q.cost) : '—'} />
-              <TaxRow label="Gross profit" value={q.cost > 0 ? money(q.profit) : '—'} />
-              <TaxRow label="Money out" value={money(q.out)} />
-            </dl>
+            <TaxFigures figures={q} money={money} />
           </div>
         ))}
       </div>
 
       <div className="border-t border-line px-4 py-3">
         <h3 className="text-[12px] font-semibold text-ink-2">Whole year</h3>
-        <dl className="mt-1.5 space-y-1 text-[12.5px]">
-          <TaxRow label="Gross sales" value={money(tax.sales)} />
-          <TaxRow label="Cost of goods" value={tax.cost > 0 ? money(tax.cost) : '—'} />
-          <TaxRow label="Gross profit" value={tax.cost > 0 ? money(tax.profit) : '—'} />
-          <TaxRow label="Money out" value={money(tax.out)} />
-        </dl>
+        <TaxFigures figures={tax} money={money} />
         <p className="mt-2.5 border-t border-line pt-2 text-[11px] leading-snug text-muted">
           Gross sales count utang sales when they are recorded. Money out is cash paid from the drawer, e.g. for stock. Ask your
           accountant which BIR forms you file and which figures go on them.
         </p>
       </div>
     </section>
+  )
+}
+
+/** The four tax rows for one quarter or the whole year. Cost and profit hide until a cost is known. */
+function TaxFigures({
+  figures,
+  money,
+}: {
+  figures: Pick<TaxQuarter, 'sales' | 'cost' | 'profit' | 'out'>
+  money: (value: number) => string
+}) {
+  return (
+    <dl className="mt-1.5 space-y-1 text-[12.5px]">
+      <TaxRow label="Gross sales" value={money(figures.sales)} />
+      <TaxRow label="Cost of goods" value={figures.cost > 0 ? money(figures.cost) : '—'} />
+      <TaxRow label="Gross profit" value={figures.cost > 0 ? money(figures.profit) : '—'} />
+      <TaxRow label="Money out" value={money(figures.out)} />
+    </dl>
   )
 }
 
