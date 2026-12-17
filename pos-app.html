@@ -221,6 +221,8 @@ main{padding:12px 14px 96px}
 .close-acts{display:flex;gap:8px;margin-top:8px}
 .close-acts .smallbtn{flex:1;margin:0;text-align:center}
 .muted{color:var(--muted);font-size:12px;margin:0}
+.limitline{color:var(--muted);font-size:12px;margin:0}
+.limitline.over{color:var(--danger);font-weight:600}
 .data .btn{width:100%;margin-top:8px}
 .data .csvhelp{margin-top:14px;font-size:12px;line-height:1.5}
 .data .check{display:flex;gap:9px;align-items:center;margin-top:10px;font-size:13px;color:var(--muted)}
@@ -433,7 +435,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.67</p>
+        <p class="muted" id="appVersion">Version 1.68</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -543,7 +545,7 @@ main{padding:12px 14px 96px}
   var credits = [];
   var expenses = [];
   var closes = [];
-  var meta = { lastBackup: null, lastRestore: null, autoBackupOn: null, autoBackupSaved: null, autoBackupSince: null, float: 0, phones: {}, seq: 0 };
+  var meta = { lastBackup: null, lastRestore: null, autoBackupOn: null, autoBackupSaved: null, autoBackupSince: null, float: 0, phones: {}, limits: {}, seq: 0 };
   var undoSnap = null;
   var currentTab = "sell";
   var reportRange = "today";
@@ -897,6 +899,33 @@ main{padding:12px 14px 96px}
     return out;
   }
 
+  // Customer key to credit limit in centavos, as kept in meta. Zero and bad entries are dropped.
+  function normalizeLimits(obj) {
+    var out = {};
+    if (!obj || typeof obj !== "object") return out;
+    Object.keys(obj).forEach(function (k) {
+      var v = Math.round(Number(obj[k]) || 0);
+      if (k && v > 0) out[k] = v;
+    });
+    return out;
+  }
+
+  // The customer's limit and utang after a new charge; null when there is no limit.
+  function limitInfo(name, extra) {
+    var key = creditKey(name);
+    var limit = meta.limits[key] || 0;
+    if (!key || !limit) return null;
+    var c = creditBalances()[key];
+    var after = (c && c.balance > 0 ? c.balance : 0) + Math.max(0, extra || 0);
+    return { limit: limit, after: after, over: after > limit };
+  }
+
+  function limitText(info) {
+    var diff = Math.abs(info.after - info.limit);
+    return "Credit limit " + money(info.limit) + " \u00B7 utang " + money(info.after) + " \u00B7 " +
+      (info.over ? "over by " + money(diff) : money(diff) + " left");
+  }
+
   function creditOptions() {
     var map = {};
     credits.forEach(function (e) { map[e.key] = e.name; });
@@ -1001,12 +1030,14 @@ main{padding:12px 14px 96px}
     }
     el("utangList").innerHTML = list.map(function (c) {
       var sms = !!meta.phones[c.key];
+      var limit = meta.limits[c.key] || 0;
+      var over = limit > 0 && c.balance > limit;
       return '<li class="chase-row">' +
         '<button class="inv-item" data-cust="' + esc(c.key) + '">' +
           '<div class="inv-main"><p class="inv-name">' + esc(c.name) + "</p>" +
             '<p class="inv-meta">' + lastPaidText(c) + " \u00B7 Oldest unpaid " + waitText(c.open[0].ts) + "</p></div>" +
           '<div class="inv-end"><span class="inv-price">' + money(c.balance) + "</span>" +
-            '<span class="badge low">Utang</span></div>' +
+            '<span class="badge ' + (over ? "out" : "low") + '">' + (over ? "Over limit" : "Utang") + "</span></div>" +
         "</button>" +
         '<button class="chase-btn" data-remind="' + esc(c.key) + '" aria-label="' +
           (sms ? "Send SMS reminder to " : "Share reminder for ") + esc(c.name) + '">' +
@@ -1037,6 +1068,7 @@ main{padding:12px 14px 96px}
     var pays = rows.length - charges;
     var age = c.open.length ? "Oldest unpaid " + fmtDate(c.open[0].ts) + " \u00B7 " + waitText(c.open[0].ts) : "All paid";
     var left = Math.max(0, c.balance);
+    var lim = limitInfo(c.name, 0);
     // The SMS reminder is only for a customer who still owes money.
     var smsHtml = left > 0
       ? '<label class="field" style="margin-top:12px"><span>Phone for SMS</span>' +
@@ -1047,11 +1079,18 @@ main{padding:12px 14px 96px}
       : "";
     openSheet(c.name,
       '<div class="due"><span>Utang balance</span><strong>' + money(left) + "</strong></div>" +
-      '<p class="muted" style="margin:-4px 2px 10px">' + count(charges, "charge") + " \u00B7 " +
+      '<p class="muted" style="margin:-4px 2px ' + (lim ? "4px" : "10px") + '">' + count(charges, "charge") + " \u00B7 " +
         count(pays, "payment") + " \u00B7 " + age + "</p>" +
+      (lim ? '<p class="limitline' + (lim.over ? " over" : "") + '" style="margin:0 2px 10px">' + limitText(lim) + "</p>" : "") +
       '<ul class="ledger">' + items + "</ul>" +
       '<button class="btn ghost" id="stmtBtn" style="width:100%;margin-top:10px">Share statement</button>' +
       smsHtml +
+      '<label class="field" style="margin-top:12px"><span>Credit limit (\u20B1) &middot; optional</span>' +
+        '<div class="cash-in"><span>\u20B1</span>' +
+          '<input id="limitIn" type="number" inputmode="decimal" min="0" step="0.01" placeholder="No limit" aria-label="Credit limit" value="' +
+            (lim ? (lim.limit / 100).toFixed(2) : "") + '">' +
+        "</div></label>" +
+      '<button class="btn ghost" id="limitBtn" style="width:100%;margin-top:8px">Save credit limit</button>' +
       '<label class="field" style="margin-top:12px"><span>Amount paid now</span>' +
         '<div class="cash-in"><span>\u20B1</span>' +
           '<input id="payIn" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" aria-label="Amount paid now">' +
@@ -1066,6 +1105,15 @@ main{padding:12px 14px 96px}
     el("paidBtn").addEventListener("click", function () { payUtang(key, 0); });
     el("stmtBtn").addEventListener("click", function () {
       shareText("Utang record \u00B7 " + c.name, utangStatement(key));
+    });
+    el("limitBtn").addEventListener("click", function () {
+      var raw = el("limitIn").value.trim();
+      var cents = raw ? toCents(raw) : 0;
+      if (cents > 0) meta.limits[key] = cents; else delete meta.limits[key];
+      persistMeta();
+      renderUtang();
+      openUtangSheet(key);
+      saveToast(cents > 0 ? "Credit limit " + money(cents) : "Credit limit removed");
     });
 
     // The phone stays with the customer, so the next reminder takes one tap.
@@ -1444,6 +1492,7 @@ main{padding:12px 14px 96px}
           '<input id="utangName" autocomplete="off" list="utangNames" placeholder="e.g. Aling Nena"></label>' +
         '<datalist id="utangNames">' + creditOptions() + "</datalist>" +
         '<p class="muted" style="margin:6px 2px 0">This sale goes on the customer\u2019s utang. Stock goes down now.</p>' +
+        '<p class="limitline" id="utangLimit" hidden style="margin:8px 2px 0"></p>' +
       "</div>" +
       '<button class="btn primary big" id="completeBtn" style="width:100%" disabled>Complete sale</button>' +
       '<button class="btn ghost" id="cancelPay" type="button" style="width:100%;margin-top:8px">Cancel</button>');
@@ -1477,9 +1526,20 @@ main{padding:12px 14px 96px}
       } else {
         update();
       }
+      paintLimit();
     }
 
     function due() { return Math.max(0, subtotal - discount); }
+
+    // Shows the customer's credit limit and warns when this sale goes over it.
+    function paintLimit() {
+      var node = el("utangLimit");
+      var info = limitInfo(el("utangName").value, due());
+      node.hidden = !info;
+      if (!info) { node.textContent = ""; return; }
+      node.className = "limitline" + (info.over ? " over" : "");
+      node.textContent = limitText(info);
+    }
 
     function pressChip(target) {
       Array.prototype.forEach.call(el("discChips").querySelectorAll("[data-disc]"), function (x) {
@@ -1521,6 +1581,7 @@ main{padding:12px 14px 96px}
       el("discAmt").textContent = "\u2212" + money(discount);
       el("cashChips").innerHTML = cashChipsHtml(d);
       update();
+      paintLimit();
     }
 
     el("discChips").addEventListener("click", function (e) {
@@ -1558,6 +1619,7 @@ main{padding:12px 14px 96px}
     });
     el("utangName").addEventListener("input", function () {
       if (mode === "utang") btn.disabled = !el("utangName").value.trim();
+      paintLimit();
     });
     // The sheet is already right from its HTML, so it gets one fit: in openSheet.
     el("cancelPay").addEventListener("click", closeSheet);
@@ -1565,6 +1627,10 @@ main{padding:12px 14px 96px}
       if (mode === "utang") {
         var name = el("utangName").value.trim();
         if (!name) { toast("Enter the customer name"); el("utangName").focus(); return; }
+        var lim = limitInfo(name, due());
+        if (lim && lim.over && !confirm("This sale puts " + name + " over the credit limit by " +
+            money(lim.after - lim.limit) + ".\n\nUtang after this sale: " + money(lim.after) +
+            " of " + money(lim.limit) + ".\n\nPut it on utang anyway?")) return;
         completeSale(0, discount, name);
       } else if (mode === "gcash") {
         completeSale(due(), discount, "", true);
@@ -2505,6 +2571,7 @@ main{padding:12px 14px 96px}
       store: "Tindahan POS",
       float: floatCents(),
       phones: meta.phones,
+      limits: meta.limits,
       products: products,
       sales: sales,
       credits: credits,
@@ -2749,6 +2816,7 @@ main{padding:12px 14px 96px}
     closes = normalizeCloses(data.closes);
     meta.float = Math.max(0, Math.round(Number(data.float) || 0));
     meta.phones = normalizePhones(data.phones);
+    meta.limits = normalizeLimits(data.limits);
     cart = cart.filter(function (l) { return !!findProduct(l.id); });
     clearUndoSnapshot();
     meta.lastRestore = new Date().toISOString();
@@ -3436,6 +3504,7 @@ main{padding:12px 14px 96px}
       closes = [];
       meta.float = 0;
       meta.phones = {};
+      meta.limits = {};
       cart = [];
       clearUndoSnapshot();
       persistAll();
@@ -3493,6 +3562,7 @@ main{padding:12px 14px 96px}
       meta.autoBackupSince = m.autoBackupSince || null;
       meta.float = Math.max(0, Math.round(Number(m.float) || 0));
       meta.phones = normalizePhones(m.phones);
+      meta.limits = normalizeLimits(m.limits);
       meta.seq = Math.max(0, Math.floor(Number(m.seq) || 0));
     }
     meta.seq = Math.max(meta.seq, sales.reduce(function (a, s) { return Math.max(a, s.no || 0); }, 0));
