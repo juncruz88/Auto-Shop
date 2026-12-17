@@ -120,6 +120,132 @@ describe('readBackup', () => {
     expect(readBackup(backup(raw), FALLBACK).state.jobs[0].taxExempt).toBe(true);
   });
 
+  it('keeps a complete discount and drops half of one', () => {
+    const full = fixture();
+    Object.assign(full.jobs[0] as object, { discountKind: 'senior', discountRate: 0.2 });
+    expect(readBackup(backup(full), FALLBACK).state.jobs[0]).toMatchObject({
+      discountKind: 'senior',
+      discountRate: 0.2,
+    });
+
+    const half = fixture();
+    Object.assign(half.jobs[0] as object, { discountKind: 'pwd' });
+    const restored = readBackup(backup(half), FALLBACK).state.jobs[0];
+    expect(restored.discountKind).toBeUndefined();
+    expect(restored.discountRate).toBeUndefined();
+  });
+
+  it('keeps a comeback on a completed work order and drops a broken one', () => {
+    const raw = fixture();
+    raw.jobs[0].status = 'completed';
+    Object.assign(raw.jobs[0] as object, {
+      completedAt: '2026-01-05T10:00:00.000Z',
+      comeback: { note: ' Brake noise came back ', loggedAt: '2026-01-18T09:00:00.000Z' },
+    });
+
+    expect(readBackup(backup(raw), FALLBACK).state.jobs[0].comeback).toEqual({
+      note: 'Brake noise came back',
+      loggedAt: '2026-01-18T09:00:00.000Z',
+    });
+
+    const open = fixture();
+    Object.assign(open.jobs[0] as object, {
+      comeback: { note: 'Brake noise came back', loggedAt: '2026-01-18T09:00:00.000Z' },
+    });
+    expect(readBackup(backup(open), FALLBACK).state.jobs[0].comeback).toBeUndefined();
+
+    const broken = fixture();
+    broken.jobs[0].status = 'completed';
+    Object.assign(broken.jobs[0] as object, {
+      comeback: { note: '   ', loggedAt: 'not-a-time' },
+    });
+    expect(readBackup(backup(broken), FALLBACK).state.jobs[0].comeback).toBeUndefined();
+  });
+
+  it('keeps a complete follow-up answer and drops a broken one', () => {
+    const raw = fixture();
+    raw.jobs[0].status = 'estimate';
+    Object.assign(raw.jobs[0] as object, {
+      followUp: { outcome: 'no-answer', date: '2026-01-05' },
+    });
+
+    expect(readBackup(backup(raw), FALLBACK).state.jobs[0].followUp).toEqual({
+      outcome: 'no-answer',
+      date: '2026-01-05',
+    });
+
+    const badOutcome = fixture();
+    Object.assign(badOutcome.jobs[0] as object, {
+      followUp: { outcome: 'maybe', date: '2026-01-05' },
+    });
+    expect(readBackup(backup(badOutcome), FALLBACK).state.jobs[0].followUp).toBeUndefined();
+
+    const badDate = fixture();
+    Object.assign(badDate.jobs[0] as object, {
+      followUp: { outcome: 'yes', date: '01/05/2026' },
+    });
+    expect(readBackup(backup(badDate), FALLBACK).state.jobs[0].followUp).toBeUndefined();
+  });
+
+  it('keeps a supplier on a part and drops it from a service', () => {
+    const raw = fixture();
+    Object.assign(raw.items[0] as object, { supplier: ' ABC Parts ' });
+    Object.assign(raw.items[1] as object, { supplier: 'Ignored' });
+
+    const preview = readBackup(backup(raw), FALLBACK);
+
+    expect(preview.state.items[0].supplier).toBe('ABC Parts');
+    expect(preview.state.items[1].supplier).toBeUndefined();
+  });
+
+  it('keeps valid work order photos, up to the limit, and drops broken ones', () => {
+    const raw = fixture();
+    const valid = Array.from({ length: 8 }, (_, index) => ({
+      id: `p${index}`,
+      dataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      addedAt: '2026-01-10T09:00:00.000Z',
+    }));
+    Object.assign(raw.jobs[0] as object, {
+      photos: [
+        { id: 'bad-data', dataUrl: 'not-a-photo', addedAt: '2026-01-10T09:00:00.000Z' },
+        { id: 'bad-time', dataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==', addedAt: 'never' },
+        ...valid,
+      ],
+    });
+
+    const photos = readBackup(backup(raw), FALLBACK).state.jobs[0].photos;
+
+    expect(photos).toHaveLength(6);
+    expect(photos?.map((photo) => photo.id)).toEqual(['p0', 'p1', 'p2', 'p3', 'p4', 'p5']);
+    expect(photos?.[0]).toEqual({
+      id: 'p0',
+      dataUrl: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
+      addedAt: '2026-01-10T09:00:00.000Z',
+    });
+
+    expect(readBackup(backup(fixture()), FALLBACK).state.jobs[0].photos).toBeUndefined();
+  });
+
+  it('stops restoring photos once the phone photo storage limit is reached', () => {
+    const raw = fixture();
+    const big = `data:image/jpeg;base64,${'A'.repeat(399_000)}`;
+    const extraJobs = Array.from({ length: 3 }, (_, index) => ({
+      ...raw.jobs[0],
+      id: `job-extra-${index}`,
+      number: 1010 + index,
+      photos: [{ id: `big-${index}`, dataUrl: big, addedAt: CREATED }],
+    }));
+    raw.jobs = [
+      { ...raw.jobs[0], photos: [{ id: 'big-first', dataUrl: big, addedAt: CREATED }] },
+      ...extraJobs,
+    ] as typeof raw.jobs;
+
+    const jobs = readBackup(backup(raw), FALLBACK).state.jobs;
+
+    // Three photos fit (about 1.2 M characters); the fourth is left out.
+    expect(jobs.map((job) => job.photos?.length ?? 0)).toEqual([1, 1, 1, 0]);
+  });
+
   it('rejects JSON from another app', () => {
     expect(() =>
       readBackup(JSON.stringify({ app: 'other-shop', state: fixture() }), FALLBACK),
@@ -400,5 +526,83 @@ describe('readBackup', () => {
       method: 'maya',
     });
     expect(preview.state.creditMoves[1].toJobId).toBeUndefined();
+  });
+
+  it('restores shop expenses and repairs bad ones', () => {
+    const raw = fixture();
+    (raw as Record<string, unknown>).expenses = [
+      {
+        id: 'exp-1',
+        date: '2026-02-03',
+        category: 'utilities',
+        description: ' Electric bill ',
+        amount: 1250.5,
+        createdAt: CREATED,
+      },
+      { id: 'exp-2', date: 'bad', category: 'rent', description: 'Rent', amount: 800 },
+      { id: 'exp-3', date: '2026-02-03', category: 'utilities', description: '  ', amount: 100 },
+      { id: 'exp-4', date: '2026-02-04', category: 'mystery', description: 'Other cost', amount: 50 },
+    ];
+
+    const preview = readBackup(backup(raw), FALLBACK);
+
+    expect(preview.notes).toEqual(['2 expenses skipped']);
+    expect(preview.state.expenses).toHaveLength(2);
+    expect(preview.state.expenses?.[0]).toMatchObject({
+      id: 'exp-1',
+      date: '2026-02-03',
+      category: 'utilities',
+      description: 'Electric bill',
+      amount: 1250.5,
+    });
+    expect(preview.state.expenses?.[1]).toMatchObject({
+      id: 'exp-4',
+      category: 'other',
+      amount: 50,
+    });
+  });
+
+  it('restores reminders and skips bad ones', () => {
+    const raw = fixture();
+    (raw as Record<string, unknown>).reminders = [
+      {
+        id: 'rem-1',
+        customerId: 'c1',
+        vehicleId: 'v1',
+        dueDate: '2026-03-01',
+        note: ' Call about oil ',
+        createdAt: CREATED,
+      },
+      { id: 'rem-2', customerId: 'c1', dueDate: 'bad', note: 'No date' },
+      { id: 'rem-3', customerId: 'missing', dueDate: '2026-03-02', note: 'No customer' },
+      { id: 'rem-4', customerId: 'c1', dueDate: '2026-03-03', note: '   ' },
+      {
+        id: 'rem-5',
+        customerId: 'c1',
+        vehicleId: 'missing',
+        dueDate: '2026-03-04',
+        note: 'Whole customer',
+        createdAt: CREATED,
+      },
+    ];
+
+    const preview = readBackup(backup(raw), FALLBACK);
+
+    expect(preview.notes).toEqual(['3 reminders skipped']);
+    expect(preview.state.reminders).toHaveLength(2);
+    expect(preview.state.reminders?.[0]).toMatchObject({
+      id: 'rem-1',
+      customerId: 'c1',
+      vehicleId: 'v1',
+      dueDate: '2026-03-01',
+      note: 'Call about oil',
+    });
+    expect(preview.state.reminders?.[1]).toMatchObject({
+      id: 'rem-5',
+      customerId: 'c1',
+      dueDate: '2026-03-04',
+      note: 'Whole customer',
+    });
+    expect(preview.state.reminders?.[1].vehicleId).toBeUndefined();
   });
 });

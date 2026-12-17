@@ -5,8 +5,10 @@ import {
   collectionsBetween,
   collectionsOn,
   creditHeld,
+  creditJobs,
   creditSentAway,
   editCreditHandback,
+  refundRows,
   fundingMethod,
   jobDeletePastDaysNote,
   jobHeldMoney,
@@ -89,6 +91,122 @@ describe('creditHeld', () => {
     const moves = [move('m1', 'a', 40, { toJobId: 'b' })];
 
     expect(creditHeld(jobs, payments, 0, moves)).toEqual({ total: 20, count: 1 });
+  });
+});
+
+describe('creditJobs', () => {
+  const customers = [
+    {
+      id: 'c1',
+      name: 'Ana Cruz',
+      phone: '',
+      email: '',
+      address: '',
+      notes: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+  ];
+
+  it('lists each work order that holds credit, with its customer', () => {
+    const jobs = [job('a', 100, 1044), job('b', 200, 1041)];
+    const payments = [payment('p1', 'a', 130)];
+
+    expect(creditJobs(jobs, customers, payments, 0)).toEqual([
+      { jobId: 'a', number: 1044, name: 'Ana Cruz', credit: 30 },
+    ]);
+  });
+
+  it('puts the largest credit first', () => {
+    const jobs = [job('a', 100, 1044), job('b', 200, 1041)];
+    const payments = [payment('p1', 'a', 110), payment('p2', 'b', 250)];
+
+    expect(creditJobs(jobs, customers, payments, 0).map((row) => [row.number, row.credit])).toEqual([
+      [1041, 50],
+      [1044, 10],
+    ]);
+  });
+
+  it('leaves out estimates, paid work orders and credit already moved', () => {
+    const jobs = [
+      { ...job('a', 100), status: 'estimate' as const },
+      job('b', 200, 1041),
+      job('c', 60, 1040),
+    ];
+    const payments = [payment('p1', 'a', 150), payment('p2', 'b', 180), payment('p3', 'c', 80)];
+    const moves = [move('m1', 'c', 20, { toJobId: 'b' })];
+
+    expect(creditJobs(jobs, customers, payments, 0, moves)).toEqual([]);
+  });
+});
+
+describe('refundRows', () => {
+  const customers = [
+    {
+      id: 'c1',
+      name: 'Ana Cruz',
+      phone: '',
+      email: '',
+      address: '',
+      notes: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+    },
+  ];
+
+  it('lists each refund, newest first, with its work order number', () => {
+    const jobs = [job('a', 100, 1044), job('b', 200, 1041)];
+    const moves = [
+      move('m1', 'a', 30, {
+        kind: 'refund',
+        method: 'gcash',
+        reference: 'RF-1',
+        date: '2026-01-04',
+        createdAt: '2026-01-04T00:00:00.000Z',
+      }),
+      move('m2', 'b', 10, {
+        kind: 'refund',
+        date: '2026-01-06',
+        createdAt: '2026-01-06T00:00:00.000Z',
+      }),
+      move('m3', 'a', 20, { toJobId: 'b', date: '2026-01-07' }),
+    ];
+
+    expect(refundRows(jobs, customers, moves)).toEqual([
+      {
+        moveId: 'm2',
+        jobId: 'b',
+        number: 1041,
+        name: 'Ana Cruz',
+        amount: 10,
+        method: 'cash',
+        reference: '',
+        date: '2026-01-06',
+      },
+      {
+        moveId: 'm1',
+        jobId: 'a',
+        number: 1044,
+        name: 'Ana Cruz',
+        amount: 30,
+        method: 'gcash',
+        reference: 'RF-1',
+        date: '2026-01-04',
+      },
+    ]);
+  });
+
+  it('keeps a refund whose work order is gone, without a number', () => {
+    expect(refundRows([], customers, [move('m1', 'a', 15, { kind: 'refund' })])).toEqual([
+      {
+        moveId: 'm1',
+        jobId: 'a',
+        number: null,
+        name: 'Customer',
+        amount: 15,
+        method: 'cash',
+        reference: '',
+        date: '2026-01-03',
+      },
+    ]);
   });
 });
 

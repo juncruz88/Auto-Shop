@@ -6,6 +6,7 @@ import { useBackupHealth } from '../lib/useBackupHealth';
 import { JOB_STATUS, jobTotals, prettyTime, today, vehicleName } from '../lib/format';
 import { collectionsOn, creditHeld, jobPaymentTotals } from '../lib/payments';
 import { Badge, Button, Empty, PageHeader, Stat } from './ui';
+import RemindersCard from './RemindersCard';
 
 export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void }) {
   const { state, money } = useShop();
@@ -116,6 +117,8 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
           }
         />
       </div>
+
+      <RemindersCard />
 
       <div className="grid-2">
         <section className="card">

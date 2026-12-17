@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { reducer } from './store';
-import type { AppState, CreditMove, DayClose, Job, Payment } from './types';
+import type {
+  AppState,
+  CatalogItem,
+  CreditMove,
+  DayClose,
+  Expense,
+  Job,
+  JobPhoto,
+  Payment,
+  Reminder,
+} from './types';
 import { jobHeldMoney, jobPaymentTotals } from './lib/payments';
 import { dayCloseOn, isDayClosed } from './lib/cashUp';
 import { formatMoney, today } from './lib/format';
@@ -595,5 +605,592 @@ describe('closed days', () => {
         payment: payment('p2', 'a', 10, '2026-01-02'),
       }),
     ).toBe(relocked);
+  });
+});
+
+describe('job/followUp', () => {
+  const quote = (extra: Partial<Job> = {}): Job => ({
+    ...job('a', 1044, 100),
+    status: 'estimate',
+    ...extra,
+  });
+
+  it('logs the last answer and its day on an estimate', () => {
+    const state = { ...shopState([], []), jobs: [quote()] };
+
+    const next = reducer(state, {
+      type: 'job/followUp',
+      id: 'a',
+      outcome: 'no-answer',
+      date: '2026-01-05',
+    });
+
+    expect(next.jobs[0].followUp).toEqual({ outcome: 'no-answer', date: '2026-01-05' });
+
+    const later = reducer(next, {
+      type: 'job/followUp',
+      id: 'a',
+      outcome: 'yes',
+      date: '2026-01-06',
+    });
+    expect(later.jobs[0].followUp).toEqual({ outcome: 'yes', date: '2026-01-06' });
+    expect(
+      reducer(later, { type: 'job/followUp', id: 'a', outcome: 'yes', date: '2026-01-06' }),
+    ).toBe(later);
+  });
+
+  it('refuses a follow-up on other work and ignores bad input', () => {
+    const state = shopState([], []);
+    const estimate = { ...shopState([], []), jobs: [quote()] };
+
+    expect(
+      reducer(state, {
+        type: 'job/followUp',
+        id: 'a',
+        outcome: 'no',
+        date: '2026-01-05',
+      }),
+    ).toBe(state);
+    expect(
+      reducer(estimate, {
+        type: 'job/followUp',
+        id: 'a',
+        outcome: 'maybe' as 'yes',
+        date: '2026-01-05',
+      }),
+    ).toBe(estimate);
+    expect(
+      reducer(estimate, {
+        type: 'job/followUp',
+        id: 'a',
+        outcome: 'no',
+        date: '01/05/2026',
+      }),
+    ).toBe(estimate);
+    expect(
+      reducer(estimate, {
+        type: 'job/followUp',
+        id: 'missing',
+        outcome: 'no',
+        date: '2026-01-05',
+      }),
+    ).toBe(estimate);
+  });
+});
+
+describe('job/comeback', () => {
+  const done = (extra: Partial<Job> = {}): Job => ({
+    ...job('a', 1044, 100),
+    status: 'completed',
+    completedAt: '2026-01-05T10:00:00.000Z',
+    ...extra,
+  });
+
+  it('logs a comeback on a finished work order', () => {
+    const state = { ...shopState([], []), jobs: [done()] };
+
+    const next = reducer(state, {
+      type: 'job/comeback',
+      id: 'a',
+      note: '  Brake noise came back  ',
+    });
+
+    expect(next.jobs[0].comeback).toMatchObject({ note: 'Brake noise came back' });
+    expect(Number.isNaN(Date.parse(next.jobs[0].comeback!.loggedAt))).toBe(false);
+  });
+
+  it('refuses a comeback on a work order that is not finished', () => {
+    const state = shopState([], []);
+
+    expect(reducer(state, { type: 'job/comeback', id: 'a', note: 'Brake noise' })).toBe(state);
+  });
+
+  it('keeps the first logged time when the note is edited', () => {
+    const logged = done({
+      comeback: { note: 'Brake noise', loggedAt: '2026-01-10T09:00:00.000Z' },
+    });
+    const state = { ...shopState([], []), jobs: [logged] };
+
+    const next = reducer(state, { type: 'job/comeback', id: 'a', note: 'Brake noise again' });
+
+    expect(next.jobs[0].comeback).toEqual({
+      note: 'Brake noise again',
+      loggedAt: '2026-01-10T09:00:00.000Z',
+    });
+  });
+
+  it('clears a comeback and ignores an empty note', () => {
+    const logged = done({
+      comeback: { note: 'Brake noise', loggedAt: '2026-01-10T09:00:00.000Z' },
+    });
+    const state = { ...shopState([], []), jobs: [logged] };
+    const cleared = reducer(state, { type: 'job/comeback', id: 'a', note: null });
+
+    expect(cleared.jobs[0].comeback).toBeUndefined();
+    expect(reducer(cleared, { type: 'job/comeback', id: 'a', note: '   ' })).toBe(cleared);
+  });
+
+  it('keeps a comeback through a form save and drops it when work is not finished', () => {
+    const logged = done({
+      comeback: { note: 'Brake noise', loggedAt: '2026-01-10T09:00:00.000Z' },
+    });
+    const state = { ...shopState([], []), jobs: [logged] };
+
+    const saved = reducer(state, {
+      type: 'job/save',
+      job: { ...job('a', 1044, 100), status: 'completed' },
+    });
+    expect(saved.jobs[0].comeback).toEqual(logged.comeback);
+
+    const reopened = reducer(state, {
+      type: 'job/save',
+      job: { ...job('a', 1044, 100), status: 'in-progress' },
+    });
+    expect(reopened.jobs[0].comeback).toBeUndefined();
+    expect(reopened.jobs[0].completedAt).toBeUndefined();
+  });
+
+  it('drops a comeback when the status moves back from completed', () => {
+    const logged = done({
+      comeback: { note: 'Brake noise', loggedAt: '2026-01-10T09:00:00.000Z' },
+    });
+    const state = { ...shopState([], []), jobs: [logged] };
+
+    const next = reducer(state, { type: 'job/setStatus', id: 'a', status: 'ready' });
+
+    expect(next.jobs[0].comeback).toBeUndefined();
+  });
+});
+
+describe('job/photos', () => {
+  const photo = (id: string, dataUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRg=='): JobPhoto => ({
+    id,
+    dataUrl,
+    addedAt: '2026-01-10T09:00:00.000Z',
+  });
+
+  it('adds a photo to a work order and removes it', () => {
+    const state = shopState([], []);
+
+    const added = reducer(state, { type: 'job/photoAdd', id: 'a', photo: photo('p1') });
+    expect(added.jobs[0].photos).toEqual([photo('p1')]);
+    expect(added.jobs[1].photos).toBeUndefined();
+
+    const removed = reducer(added, { type: 'job/photoRemove', id: 'a', photoId: 'p1' });
+    expect(removed.jobs[0].photos).toBeUndefined();
+  });
+
+  it('refuses data that is not a photo and a repeated photo id', () => {
+    const state = shopState([], []);
+    expect(
+      reducer(state, {
+        type: 'job/photoAdd',
+        id: 'a',
+        photo: photo('p1', 'not-a-photo'),
+      }),
+    ).toBe(state);
+
+    const added = reducer(state, { type: 'job/photoAdd', id: 'a', photo: photo('p1') });
+    expect(reducer(added, { type: 'job/photoAdd', id: 'a', photo: photo('p1') })).toBe(added);
+  });
+
+  it('stops at six photos on one work order', () => {
+    let state = shopState([], []);
+    for (let index = 0; index < 6; index += 1) {
+      state = reducer(state, { type: 'job/photoAdd', id: 'a', photo: photo(`p${index}`) });
+    }
+    expect(state.jobs[0].photos).toHaveLength(6);
+
+    expect(reducer(state, { type: 'job/photoAdd', id: 'a', photo: photo('p6') })).toBe(state);
+  });
+
+  it('keeps photos through a form save and a status change', () => {
+    const added = reducer(shopState([], []), { type: 'job/photoAdd', id: 'a', photo: photo('p1') });
+
+    const saved = reducer(added, {
+      type: 'job/save',
+      job: { ...job('a', 1044, 100), photos: [] },
+    });
+    expect(saved.jobs[0].photos).toEqual([photo('p1')]);
+
+    const finished = reducer(added, { type: 'job/setStatus', id: 'a', status: 'completed' });
+    expect(finished.jobs[0].photos).toEqual([photo('p1')]);
+
+    const reopened = reducer(finished, { type: 'job/setStatus', id: 'a', status: 'ready' });
+    expect(reopened.jobs[0].photos).toEqual([photo('p1')]);
+  });
+
+  it('does not let a new work order bring photos with it on save', () => {
+    const state = shopState([], []);
+    const next = reducer(state, {
+      type: 'job/save',
+      job: { ...job('new', 1045, 50), photos: [photo('p1')] },
+    });
+
+    expect(next.jobs.find((entry) => entry.id === 'new')?.photos).toBeUndefined();
+  });
+
+  it('ignores removing a photo that is not on the work order', () => {
+    const state = shopState([], []);
+    expect(reducer(state, { type: 'job/photoRemove', id: 'a', photoId: 'missing' })).toBe(state);
+  });
+});
+
+describe('quickSale/save', () => {
+  it('adds a paid completed work order under Walk-in and logs its receipt', () => {
+    const state = { ...shopState([], []), taxRate: 0.1 };
+
+    const next = reducer(state, {
+      type: 'quickSale/save',
+      sale: { service: 'Tire patch', amount: 100, method: 'gcash', reference: 'GC-1' },
+    });
+
+    expect(next.customers).toEqual([expect.objectContaining({ name: 'Walk-in' })]);
+    expect(next.vehicles).toEqual([expect.objectContaining({ model: 'Walk-in vehicle' })]);
+    expect(next.jobs[0]).toMatchObject({
+      number: 1045,
+      status: 'completed',
+      taxRate: 0.1,
+      items: [expect.objectContaining({ description: 'Tire patch', unitPrice: 100 })],
+    });
+    expect(
+      jobPaymentTotals(next.jobs[0], next.payments, next.taxRate, next.creditMoves),
+    ).toMatchObject({ total: 110, paid: 110, balance: 0, status: 'paid' });
+    expect(next.moneyLog?.[0]).toMatchObject({
+      kind: 'receipt',
+      amount: 110,
+      jobNumber: 1045,
+      detail: 'GCash receipt',
+    });
+  });
+
+  it('does not save when today is closed in Cash-up', () => {
+    const closed = { ...shopState([], [], [close(today())]), taxRate: 0.1 };
+
+    expect(
+      reducer(closed, {
+        type: 'quickSale/save',
+        sale: { service: 'Tire patch', amount: 100, method: 'cash' },
+      }),
+    ).toBe(closed);
+  });
+});
+
+describe('expense/add and expense/delete', () => {
+  const expense = (overrides: Partial<Expense> = {}): Expense => ({
+    id: 'exp-1',
+    date: '2026-12-17',
+    category: 'utilities',
+    description: 'Electric bill',
+    amount: 1250.5,
+    createdAt: '2026-12-17T09:00:00.000Z',
+    ...overrides,
+  });
+
+  it('adds an expense at the front of the list', () => {
+    const state = shopState([], []);
+    const next = reducer(state, { type: 'expense/add', expense: expense() });
+
+    expect(next.expenses).toEqual([expense()]);
+
+    const second = reducer(next, {
+      type: 'expense/add',
+      expense: expense({ id: 'exp-2', description: '  Shop rent  ', amount: 800 }),
+    });
+
+    expect(second.expenses?.map((entry) => entry.description)).toEqual([
+      'Shop rent',
+      'Electric bill',
+    ]);
+  });
+
+  it('refuses a blank description, a zero amount, a bad date or an unknown category', () => {
+    const state = shopState([], []);
+
+    expect(
+      reducer(state, { type: 'expense/add', expense: expense({ description: '   ' }) }),
+    ).toBe(state);
+    expect(reducer(state, { type: 'expense/add', expense: expense({ amount: 0 }) })).toBe(state);
+    expect(
+      reducer(state, { type: 'expense/add', expense: expense({ date: '17/12/2026' }) }),
+    ).toBe(state);
+    expect(
+      reducer(state, {
+        type: 'expense/add',
+        expense: expense({ category: 'tax' as never }),
+      }),
+    ).toBe(state);
+  });
+
+  it('deletes an expense and ignores a missing one', () => {
+    const added = reducer(shopState([], []), { type: 'expense/add', expense: expense() });
+    const next = reducer(added, { type: 'expense/delete', id: 'exp-1' });
+
+    expect(next.expenses).toEqual([]);
+    expect(reducer(next, { type: 'expense/delete', id: 'missing' })).toBe(next);
+  });
+});
+
+describe('reminder actions', () => {
+  const reminder = (overrides: Partial<Reminder> = {}): Reminder => ({
+    id: 'rem-1',
+    customerId: 'cust-1',
+    vehicleId: 'veh-1',
+    dueDate: '2026-12-24',
+    note: 'Call about oil change',
+    createdAt: '2026-12-17T09:00:00.000Z',
+    ...overrides,
+  });
+
+  const withCustomer = (): AppState => ({
+    ...shopState([], []),
+    customers: [
+      {
+        id: 'cust-1',
+        name: 'Ana Cruz',
+        phone: '',
+        email: '',
+        address: '',
+        notes: '',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+      {
+        id: 'cust-2',
+        name: 'Ben Lim',
+        phone: '',
+        email: '',
+        address: '',
+        notes: '',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    ],
+    vehicles: [
+      {
+        id: 'veh-1',
+        customerId: 'cust-1',
+        year: 2020,
+        make: 'Toyota',
+        model: 'Hilux',
+        vin: '',
+        plate: '',
+        mileage: 0,
+      },
+      {
+        id: 'veh-2',
+        customerId: 'cust-2',
+        year: 2021,
+        make: 'Toyota',
+        model: 'Corolla',
+        vin: '',
+        plate: '',
+        mileage: 0,
+      },
+    ],
+  });
+
+  it('adds a reminder at the front with its note trimmed', () => {
+    const state = withCustomer();
+    const next = reducer(state, {
+      type: 'reminder/add',
+      reminder: reminder({ note: '  Call about oil  ' }),
+    });
+
+    expect(next.reminders).toEqual([reminder({ note: 'Call about oil' })]);
+
+    const customerWide = reducer(next, {
+      type: 'reminder/add',
+      reminder: reminder({ id: 'rem-2', vehicleId: undefined, note: 'Fleet invoice' }),
+    });
+    expect(customerWide.reminders?.map((entry) => entry.id)).toEqual(['rem-2', 'rem-1']);
+    expect(customerWide.reminders?.[0].vehicleId).toBeUndefined();
+  });
+
+  it('refuses a blank note, bad date, missing customer or wrong vehicle', () => {
+    const state = withCustomer();
+
+    expect(
+      reducer(state, { type: 'reminder/add', reminder: reminder({ note: '   ' }) }),
+    ).toBe(state);
+    expect(
+      reducer(state, { type: 'reminder/add', reminder: reminder({ dueDate: '24/12/2026' }) }),
+    ).toBe(state);
+    expect(
+      reducer(state, { type: 'reminder/add', reminder: reminder({ customerId: 'missing' }) }),
+    ).toBe(state);
+    expect(
+      reducer(state, {
+        type: 'reminder/add',
+        reminder: reminder({ customerId: 'cust-2', vehicleId: 'veh-1' }),
+      }),
+    ).toBe(state);
+
+    const added = reducer(state, { type: 'reminder/add', reminder: reminder() });
+    expect(reducer(added, { type: 'reminder/add', reminder: reminder() })).toBe(added);
+  });
+
+  it('removes a reminder and ignores a missing one', () => {
+    const added = reducer(withCustomer(), { type: 'reminder/add', reminder: reminder() });
+    const removed = reducer(added, { type: 'reminder/remove', id: 'rem-1' });
+
+    expect(removed.reminders).toEqual([]);
+    expect(reducer(removed, { type: 'reminder/remove', id: 'missing' })).toBe(removed);
+  });
+
+  it('clears reminders when a customer is deleted', () => {
+    const state: AppState = {
+      ...shopState([], []),
+      jobs: [],
+      customers: [
+        {
+          id: 'cust-1',
+          name: 'Ana Cruz',
+          phone: '',
+          email: '',
+          address: '',
+          notes: '',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+        {
+          id: 'cust-2',
+          name: 'Ben Lim',
+          phone: '',
+          email: '',
+          address: '',
+          notes: '',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+      ],
+      vehicles: [
+        {
+          id: 'veh-1',
+          customerId: 'cust-1',
+          year: 2020,
+          make: 'Toyota',
+          model: 'Hilux',
+          vin: '',
+          plate: '',
+          mileage: 0,
+        },
+        {
+          id: 'veh-2',
+          customerId: 'cust-2',
+          year: 2021,
+          make: 'Toyota',
+          model: 'Corolla',
+          vin: '',
+          plate: '',
+          mileage: 0,
+        },
+      ],
+      reminders: [
+        reminder({ id: 'rem-wide', vehicleId: undefined }),
+        reminder({ id: 'rem-vehicle' }),
+        reminder({ id: 'rem-other', customerId: 'cust-2', vehicleId: 'veh-2' }),
+      ],
+    };
+
+    const next = reducer(state, { type: 'customer/delete', id: 'cust-1' });
+
+    expect(next.reminders?.map((entry) => entry.id)).toEqual(['rem-other']);
+  });
+
+  it('clears reminders for a vehicle removed from a customer', () => {
+    const state: AppState = {
+      ...withCustomer(),
+      jobs: [],
+      reminders: [
+        reminder({ id: 'rem-wide', vehicleId: undefined }),
+        reminder({ id: 'rem-vehicle' }),
+        reminder({ id: 'rem-other', customerId: 'cust-2', vehicleId: 'veh-2' }),
+      ],
+    };
+    const customer = state.customers[0];
+    const keptVehicle = { ...state.vehicles[0], id: 'veh-3' };
+
+    const next = reducer(state, {
+      type: 'customer/save',
+      customer,
+      vehicles: [keptVehicle],
+    });
+
+    expect(next.reminders?.map((entry) => entry.id)).toEqual(['rem-wide', 'rem-other']);
+  });
+});
+
+describe('data/merge', () => {
+  it('adds work from another phone and keeps local settings and tax rate', () => {
+    const state = shopState([], []);
+    const incoming = {
+      ...shopState([], []),
+      jobs: [job('c', 1050, 70)],
+      settings: { shopName: 'Other Shop', currency: 'USD' },
+      taxRate: 0.2,
+      nextJobNumber: 1051,
+    };
+
+    const next = reducer(state, { type: 'data/merge', incoming });
+
+    expect(next.jobs.map((entry) => entry.id)).toEqual(['a', 'b', 'c']);
+    expect(next.settings).toEqual(state.settings);
+    expect(next.taxRate).toBe(0);
+    expect(next.nextJobNumber).toBe(1051);
+  });
+});
+
+describe('item/receiveStock', () => {
+  const part: CatalogItem = {
+    id: 'part-1',
+    kind: 'part',
+    name: 'Oil filter',
+    price: 250,
+    cost: 80,
+    supplier: 'Old Supplier',
+    stock: 18,
+    reorderAt: 6,
+  };
+  const withPart = () => ({ ...shopState([], []), items: [part] });
+
+  it('adds the quantity and updates the cost and supplier', () => {
+    const next = reducer(withPart(), {
+      type: 'item/receiveStock',
+      id: 'part-1',
+      qty: 6,
+      unitCost: 92.5,
+      supplier: ' ABC Parts ',
+    });
+
+    expect(next.items[0]).toMatchObject({ stock: 24, cost: 92.5, supplier: 'ABC Parts' });
+  });
+
+  it('keeps the cost and supplier when they are not given', () => {
+    const next = reducer(withPart(), { type: 'item/receiveStock', id: 'part-1', qty: 2 });
+
+    expect(next.items[0]).toMatchObject({ stock: 20, cost: 80, supplier: 'Old Supplier' });
+  });
+
+  it('clears the supplier when blank is saved', () => {
+    const next = reducer(withPart(), {
+      type: 'item/receiveStock',
+      id: 'part-1',
+      qty: 2,
+      supplier: '  ',
+    });
+
+    expect(next.items[0].supplier).toBeUndefined();
+  });
+
+  it('ignores a bad quantity, a bad cost, a missing part and a service', () => {
+    const state = {
+      ...withPart(),
+      items: [part, { id: 'svc-1', kind: 'labor' as const, name: 'Oil change', price: 500 }],
+    };
+
+    expect(reducer(state, { type: 'item/receiveStock', id: 'part-1', qty: 0 })).toBe(state);
+    expect(reducer(state, { type: 'item/receiveStock', id: 'part-1', qty: 1.5 })).toBe(state);
+    expect(
+      reducer(state, { type: 'item/receiveStock', id: 'part-1', qty: 2, unitCost: -1 }),
+    ).toBe(state);
+    expect(reducer(state, { type: 'item/receiveStock', id: 'svc-1', qty: 2 })).toBe(state);
+    expect(reducer(state, { type: 'item/receiveStock', id: 'missing', qty: 2 })).toBe(state);
   });
 });

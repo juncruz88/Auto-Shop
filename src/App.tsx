@@ -13,11 +13,12 @@ import Customers from './components/Customers';
 import Inventory from './components/Inventory';
 import Schedule from './components/Schedule';
 import Settings from './components/Settings';
+import StorageWarning from './components/StorageWarning';
 import { RELOCK_AFTER_MS, SCREEN_LOCK_EVENT, hasPin } from './lib/pin';
 
 function Shell() {
   const [tab, setTab] = useState<TabId>('dashboard');
-  const { state, startupNotice, dismissStartupNotice } = useShop();
+  const { state, startupNotice, dismissStartupNotice, storageIssue } = useShop();
 
   useEffect(() => {
     document.title = `${state.settings.shopName} — Shop Manager`;
@@ -27,6 +28,9 @@ function Shell() {
     <div className="app">
       <Sidebar tab={tab} onChange={setTab} />
       <main className="main">
+        {storageIssue ? (
+          <StorageWarning issue={storageIssue} onOpenSettings={() => setTab('settings')} />
+        ) : null}
         {startupNotice ? (
           <div
             className={`startup-notice ${startupNotice.tone}`}

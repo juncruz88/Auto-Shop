@@ -27,6 +27,7 @@ node "$ROOT/scripts/build-single-file.mjs"
 rm -rf "$BUILD"
 mkdir -p "$BUILD/assets" "$BUILD/gen" "$BUILD/classes"
 cp "$ROOT/downloads/ridgeline-auto-shop.html" "$BUILD/assets/index.html"
+cp "$ROOT/android-apk/assets/download-hook.js" "$BUILD/assets/download-hook.js"
 
 echo "2/6 Packaging resources"
 "$BUILD_TOOLS/aapt2" compile --dir "$ROOT/android-apk/res" -o "$BUILD/res.zip"

@@ -15,14 +15,18 @@ import type {
   Appointment,
   ApptStatus,
   CatalogItem,
-    CreditMove,
+  CreditMove,
   Customer,
   DayClose,
+  Expense,
+  FollowUpOutcome,
   ID,
   Job,
+  JobPhoto,
   JobStatus,
   MoneyLogEntry,
   Payment,
+  Reminder,
   ShopSettings,
   Vehicle,
 } from './types';
@@ -51,6 +55,11 @@ import {
   saveLocalBackup,
 } from './lib/localBackups';
 import { loadStoredState, type LoadedShopState } from './lib/startup';
+import { saveStoredState, type StorageIssue } from './lib/storage';
+import { photoLimitReason, photoTotalChars } from './lib/photos';
+import { mergeBackup } from './lib/merge';
+import { addQuickSale, type QuickSaleInput } from './lib/quickSale';
+import { isExpenseCategory } from './lib/expenses';
 
 const STORAGE_KEY = 'ridgeline-autoshop-v1';
 
@@ -58,22 +67,33 @@ export type Action =
   | { type: 'customer/save'; customer: Customer; vehicles: Vehicle[] }
   | { type: 'customer/delete'; id: ID }
   | { type: 'job/save'; job: Job }
+  | { type: 'quickSale/save'; sale: QuickSaleInput }
   | { type: 'job/delete'; id: ID }
   | { type: 'job/setStatus'; id: ID; status: JobStatus }
+  | { type: 'job/comeback'; id: ID; note: string | null }
+  | { type: 'job/followUp'; id: ID; outcome: FollowUpOutcome; date: string }
+  | { type: 'job/photoAdd'; id: ID; photo: JobPhoto }
+  | { type: 'job/photoRemove'; id: ID; photoId: ID }
   | { type: 'payment/add'; payment: Payment }
   | { type: 'payment/delete'; id: ID }
   | { type: 'credit/move'; move: CreditMove }
   | { type: 'credit/delete'; id: ID }
+  | { type: 'expense/add'; expense: Expense }
+  | { type: 'expense/delete'; id: ID }
   | { type: 'day/close'; close: DayClose }
   | { type: 'day/reopen'; date: string; reason?: string }
   | { type: 'item/save'; item: CatalogItem }
   | { type: 'item/delete'; id: ID }
   | { type: 'item/adjustStock'; id: ID; delta: number }
+  | { type: 'item/receiveStock'; id: ID; qty: number; unitCost?: number; supplier?: string }
   | { type: 'appt/save'; appointment: Appointment }
   | { type: 'appt/delete'; id: ID }
   | { type: 'appt/setStatus'; id: ID; status: ApptStatus }
+  | { type: 'reminder/add'; reminder: Reminder }
+  | { type: 'reminder/remove'; id: ID }
   | { type: 'settings/save'; settings: ShopSettings; taxRate: number }
   | { type: 'data/import'; state: AppState }
+  | { type: 'data/merge'; incoming: AppState }
   | { type: 'reset' };
 
 /** A tax rate as the shop stores it: a fraction from 0 to 50%, 4 decimal places. */
@@ -91,6 +111,31 @@ function partsByItem(job?: Job): Map<ID, number> {
     }
   });
   return map;
+}
+
+/**
+ * Stamps the day a work order was completed, and drops the stamp when it is not
+ * completed. A stamp already on the work order is kept, so the profit report
+ * always counts the work on the day it was finished.
+ */
+function withCompletion(job: Job, previous?: Job): Job {
+  // Photos and a comeback change only by their own actions, so saving the form
+  // cannot erase them or add photos to a new work order.
+  const next: Job = { ...job };
+  delete next.photos;
+  const photos = previous?.photos;
+  if (photos?.length) next.photos = photos;
+  if (next.status !== 'completed') {
+    delete next.completedAt;
+    delete next.comeback;
+    return next;
+  }
+  const comeback = previous?.comeback;
+  return {
+    ...next,
+    completedAt: next.completedAt ?? previous?.completedAt ?? new Date().toISOString(),
+    ...(comeback ? { comeback } : {}),
+  };
 }
 
 const MONEY_LOG_LIMIT = 400;
@@ -198,6 +243,9 @@ export function reducer(state: AppState, action: Action): AppState {
         customers,
         vehicles,
         appointments: state.appointments.filter((a) => liveVehicleIds.has(a.vehicleId)),
+        reminders: (state.reminders ?? []).filter(
+          (reminder) => !reminder.vehicleId || liveVehicleIds.has(reminder.vehicleId),
+        ),
       };
     }
 
@@ -208,6 +256,7 @@ export function reducer(state: AppState, action: Action): AppState {
         customers: state.customers.filter((c) => c.id !== action.id),
         vehicles: state.vehicles.filter((v) => v.customerId !== action.id),
         appointments: state.appointments.filter((a) => a.customerId !== action.id),
+        reminders: (state.reminders ?? []).filter((r) => r.customerId !== action.id),
       };
     }
 
@@ -216,10 +265,13 @@ export function reducer(state: AppState, action: Action): AppState {
       // Freeze the tax rate on the work order so a later shop rate change cannot
       // re-tax a job that is already quoted, invoiced or paid. A rate passed back
       // with the job is the shop deliberately re-quoting it, so that one wins.
-      const saved: Job = {
-        ...action.job,
-        taxRate: clampTaxRate(action.job.taxRate ?? previous?.taxRate, state.taxRate),
-      };
+      const saved: Job = withCompletion(
+        {
+          ...action.job,
+          taxRate: clampTaxRate(action.job.taxRate ?? previous?.taxRate, state.taxRate),
+        },
+        previous,
+      );
       // An edit must not hand back money this job already sent to another job or
       // refunded: those receipts were taken against the old total, so a cheaper
       // line drops the total the same way a lower rate does.
@@ -245,6 +297,22 @@ export function reducer(state: AppState, action: Action): AppState {
         nextJobNumber: previous
           ? state.nextJobNumber
           : Math.max(state.nextJobNumber, saved.number + 1),
+      };
+    }
+
+    case 'quickSale/save': {
+      const result = addQuickSale(state, action.sale);
+      if (!result) return state;
+      return {
+        ...result.state,
+        moneyLog: withLog(state, {
+          kind: 'receipt',
+          date: result.payment.date,
+          amount: result.payment.amount,
+          jobId: result.job.id,
+          jobNumber: result.job.number,
+          detail: `${PAYMENT_METHOD_LABEL[result.payment.method]} receipt`,
+        }),
       };
     }
 
@@ -278,8 +346,87 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'job/setStatus':
       return {
         ...state,
-        jobs: state.jobs.map((j) => (j.id === action.id ? { ...j, status: action.status } : j)),
+        jobs: state.jobs.map((j) =>
+          j.id === action.id ? withCompletion({ ...j, status: action.status }, j) : j,
+        ),
       };
+
+    case 'job/comeback': {
+      const job = state.jobs.find((entry) => entry.id === action.id);
+      if (!job) return state;
+      const note = action.note?.trim().slice(0, 200) ?? '';
+      if (!note) {
+        if (job.comeback === undefined) return state;
+        const cleared = { ...job };
+        delete cleared.comeback;
+        return {
+          ...state,
+          jobs: state.jobs.map((entry) => (entry.id === job.id ? cleared : entry)),
+        };
+      }
+      if (job.status !== 'completed') return state;
+      const comeback = { note, loggedAt: job.comeback?.loggedAt ?? new Date().toISOString() };
+      return {
+        ...state,
+        jobs: state.jobs.map((entry) => (entry.id === job.id ? { ...entry, comeback } : entry)),
+      };
+    }
+
+    case 'job/followUp': {
+      const job = state.jobs.find((entry) => entry.id === action.id);
+      if (!job || job.status !== 'estimate') return state;
+      if (
+        action.outcome !== 'yes' &&
+        action.outcome !== 'no' &&
+        action.outcome !== 'no-answer'
+      ) {
+        return state;
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(action.date)) return state;
+      if (job.followUp?.outcome === action.outcome && job.followUp.date === action.date) {
+        return state;
+      }
+      return {
+        ...state,
+        jobs: state.jobs.map((entry) =>
+          entry.id === job.id
+            ? { ...entry, followUp: { outcome: action.outcome, date: action.date } }
+            : entry,
+        ),
+      };
+    }
+
+    case 'job/photoAdd': {
+      const job = state.jobs.find((entry) => entry.id === action.id);
+      if (!job) return state;
+      const photos = job.photos ?? [];
+      const reason = photoLimitReason(photos.length, photoTotalChars(state.jobs), action.photo.dataUrl);
+      if (reason) return state;
+      const id = action.photo.id.trim().slice(0, 64);
+      if (!id || photos.some((photo) => photo.id === id)) return state;
+      const addedAt = new Date(action.photo.addedAt);
+      if (Number.isNaN(addedAt.getTime())) return state;
+      const photo: JobPhoto = { id, dataUrl: action.photo.dataUrl, addedAt: addedAt.toISOString() };
+      return {
+        ...state,
+        jobs: state.jobs.map((entry) =>
+          entry.id === job.id ? { ...entry, photos: [...photos, photo] } : entry,
+        ),
+      };
+    }
+
+    case 'job/photoRemove': {
+      const job = state.jobs.find((entry) => entry.id === action.id);
+      if (!job?.photos?.some((photo) => photo.id === action.photoId)) return state;
+      const photos = job.photos.filter((photo) => photo.id !== action.photoId);
+      const rest = { ...job };
+      delete rest.photos;
+      if (photos.length) rest.photos = photos;
+      return {
+        ...state,
+        jobs: state.jobs.map((entry) => (entry.id === job.id ? rest : entry)),
+      };
+    }
 
     case 'payment/add': {
       if (!state.jobs.some((job) => job.id === action.payment.jobId)) return state;
@@ -379,6 +526,37 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     }
 
+    case 'expense/add': {
+      const expense = action.expense;
+      const amount = Math.round(expense.amount * 100) / 100;
+      const description = expense.description.trim().slice(0, 80);
+      if (
+        !expense.id ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(expense.date) ||
+        !isExpenseCategory(expense.category) ||
+        !description ||
+        !Number.isFinite(amount) ||
+        amount <= 0
+      ) {
+        return state;
+      }
+      const clean: Expense = {
+        id: expense.id,
+        date: expense.date,
+        category: expense.category,
+        description,
+        amount,
+        createdAt: expense.createdAt,
+      };
+      return { ...state, expenses: [clean, ...(state.expenses ?? [])] };
+    }
+
+    case 'expense/delete': {
+      const expenses = state.expenses ?? [];
+      if (!expenses.some((expense) => expense.id === action.id)) return state;
+      return { ...state, expenses: expenses.filter((expense) => expense.id !== action.id) };
+    }
+
     case 'day/close': {
       const { close } = action;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(close.date)) return state;
@@ -440,6 +618,34 @@ export function reducer(state: AppState, action: Action): AppState {
         ),
       };
 
+    case 'item/receiveStock': {
+      if (!Number.isInteger(action.qty) || action.qty <= 0) return state;
+      if (
+        action.unitCost !== undefined &&
+        (!Number.isFinite(action.unitCost) || action.unitCost < 0)
+      ) {
+        return state;
+      }
+      const item = state.items.find((i) => i.id === action.id);
+      if (!item || item.kind !== 'part') return state;
+      const cost =
+        action.unitCost === undefined ? item.cost : Math.round(action.unitCost * 100) / 100;
+      const next: CatalogItem = {
+        ...item,
+        stock: (item.stock ?? 0) + action.qty,
+        ...(cost === undefined ? {} : { cost }),
+      };
+      if (action.supplier !== undefined) {
+        const supplier = action.supplier.trim().slice(0, 80);
+        if (supplier) next.supplier = supplier;
+        else delete next.supplier;
+      }
+      return {
+        ...state,
+        items: state.items.map((i) => (i.id === item.id ? next : i)),
+      };
+    }
+
     case 'appt/save': {
       const exists = state.appointments.some((a) => a.id === action.appointment.id);
       return {
@@ -466,6 +672,39 @@ export function reducer(state: AppState, action: Action): AppState {
         ),
       };
 
+    case 'reminder/add': {
+      const reminder = action.reminder;
+      const note = reminder.note.trim().slice(0, 200);
+      const reminders = state.reminders ?? [];
+      if (!reminder.id || !note || !/^\d{4}-\d{2}-\d{2}$/.test(reminder.dueDate)) return state;
+      if (reminders.some((entry) => entry.id === reminder.id)) return state;
+      if (!state.customers.some((customer) => customer.id === reminder.customerId)) return state;
+      const vehicle = reminder.vehicleId
+        ? state.vehicles.find(
+            (entry) => entry.id === reminder.vehicleId && entry.customerId === reminder.customerId,
+          )
+        : undefined;
+      if (reminder.vehicleId && !vehicle) return state;
+      const clean: Reminder = {
+        id: reminder.id,
+        customerId: reminder.customerId,
+        ...(vehicle ? { vehicleId: vehicle.id } : {}),
+        dueDate: reminder.dueDate,
+        note,
+        createdAt: reminder.createdAt,
+      };
+      return { ...state, reminders: [clean, ...reminders] };
+    }
+
+    case 'reminder/remove': {
+      const reminders = state.reminders ?? [];
+      if (!reminders.some((reminder) => reminder.id === action.id)) return state;
+      return {
+        ...state,
+        reminders: reminders.filter((reminder) => reminder.id !== action.id),
+      };
+    }
+
     case 'settings/save': {
       const taxRate = clampTaxRate(action.taxRate, state.taxRate);
       return { ...state, settings: action.settings, taxRate };
@@ -473,6 +712,9 @@ export function reducer(state: AppState, action: Action): AppState {
 
     case 'data/import':
       return logReplacement(state, action.state);
+
+    case 'data/merge':
+      return mergeBackup(state, action.incoming).state;
 
     case 'reset': {
       // The shop's own details and tax rate survive a demo reset.
@@ -512,6 +754,7 @@ interface ShopContextValue {
   money: (value: number) => string;
   startupNotice: StartupNotice | null;
   dismissStartupNotice: () => void;
+  storageIssue: StorageIssue | null;
 }
 
 const ShopContext = createContext<ShopContextValue | null>(null);
@@ -526,6 +769,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
     const message = migratedMoneyNotice(initialLoad.migratedMoneyDays);
     return message ? { tone: 'warning', message } : null;
   });
+  const [storageIssue, setStorageIssue] = useState<StorageIssue | null>(null);
   const firstRender = useRef(true);
   const lastAutoBackup = useRef(0);
 
@@ -570,11 +814,7 @@ export function ShopProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (booting) return;
 
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Storage can be unavailable (private mode) — the app still works in memory.
-    }
+    setStorageIssue(saveStoredState(STORAGE_KEY, JSON.stringify(state)));
 
     if (firstRender.current) {
       firstRender.current = false;
@@ -599,8 +839,8 @@ export function ShopProvider({ children }: { children: ReactNode }) {
   );
   const dismissStartupNotice = useCallback(() => setStartupNotice(null), []);
   const value = useMemo(
-    () => ({ state, dispatch, money, startupNotice, dismissStartupNotice }),
-    [state, money, startupNotice, dismissStartupNotice],
+    () => ({ state, dispatch, money, startupNotice, dismissStartupNotice, storageIssue }),
+    [state, money, startupNotice, dismissStartupNotice, storageIssue],
   );
 
   if (booting) {

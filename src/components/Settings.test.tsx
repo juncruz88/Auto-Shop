@@ -581,3 +581,135 @@ describe('Settings destructive actions', () => {
     expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'reset' });
   });
 });
+
+describe('Settings add work from another phone', () => {
+  function mergeFile(empty = false) {
+    const fileState = {
+      customers: empty
+        ? []
+        : [
+            {
+              id: 'c1',
+              name: 'New Customer',
+              phone: '',
+              email: '',
+              address: '',
+              notes: '',
+              createdAt: '2026-11-01T00:00:00.000Z',
+            },
+          ],
+      vehicles: empty
+        ? []
+        : [
+            {
+              id: 'v1',
+              customerId: 'c1',
+              year: 2016,
+              make: 'Toyota',
+              model: 'Hilux',
+              vin: '',
+              plate: 'NBC 4821',
+              mileage: 100000,
+            },
+          ],
+      items: [],
+      jobs: empty
+        ? []
+        : [
+            {
+              id: 'j1',
+              number: 1001,
+              customerId: 'c1',
+              vehicleId: 'v1',
+              status: 'approved',
+              technician: '',
+              promisedAt: '2026-12-01',
+              mileageIn: 100000,
+              notes: '',
+              createdAt: '2026-12-01T08:00:00.000Z',
+              items: [],
+              taxRate: 0.1,
+            },
+          ],
+      payments: empty
+        ? []
+        : [
+            {
+              id: 'pay-1',
+              jobId: 'j1',
+              amount: 100,
+              method: 'cash',
+              reference: '',
+              date: '2026-12-01',
+              createdAt: '2026-12-01T09:00:00.000Z',
+            },
+          ],
+      creditMoves: [],
+      dayCloses: [],
+      appointments: [],
+      settings: { shopName: 'Other Shop', currency: 'PHP' },
+      taxRate: 0.1,
+      nextJobNumber: 1002,
+    };
+    return new File(
+      [JSON.stringify({ app: 'ridgeline-autoshop', state: fileState })],
+      'other-phone-backup.json',
+      { type: 'application/json' },
+    );
+  }
+
+  function mergeInput() {
+    return document.querySelectorAll('input[type="file"]')[1];
+  }
+
+  beforeEach(() => {
+    mocks.saveLocalBackup.mockResolvedValue({ storage: 'app' });
+  });
+
+  it('shows what another phone adds and dispatches a merge after the safety snapshot', async () => {
+    render(<Settings />);
+
+    fireEvent.change(mergeInput(), { target: { files: [mergeFile()] } });
+    const dialog = await screen.findByRole('dialog', { name: 'Add work from another phone?' });
+    expect(within(dialog).getByText('1 work order')).toBeTruthy();
+    expect(within(dialog).getByText('1 customer')).toBeTruthy();
+    expect(within(dialog).getByText('1 vehicle')).toBeTruthy();
+    expect(within(dialog).getByText('1 payment')).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add work' }));
+
+    await waitFor(() => expect(mocks.dispatch).toHaveBeenCalledTimes(1));
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'data/merge',
+      incoming: expect.objectContaining({ jobs: [expect.objectContaining({ id: 'j1' })] }),
+    });
+    expect(mocks.saveLocalBackup).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await screen.findByText('Work from the other phone added.')).toBeTruthy();
+  });
+
+  it('stops the merge when the safety snapshot cannot be saved', async () => {
+    mocks.saveLocalBackup.mockRejectedValue(new Error('Quota exceeded.'));
+    render(<Settings />);
+
+    fireEvent.change(mergeInput(), { target: { files: [mergeFile()] } });
+    const dialog = await screen.findByRole('dialog', { name: 'Add work from another phone?' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add work' }));
+
+    await waitFor(() =>
+      expect(within(dialog).getByRole('alert').textContent).toContain(
+        'Could not save a safety snapshot: Quota exceeded.',
+      ),
+    );
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('says when the backup has no new work for this phone', async () => {
+    render(<Settings />);
+
+    fireEvent.change(mergeInput(), { target: { files: [mergeFile(true)] } });
+
+    expect(await screen.findByText('That backup has no new work for this phone.')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+});

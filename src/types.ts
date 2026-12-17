@@ -48,6 +48,10 @@ export interface CatalogItem {
   kind: 'labor' | 'part';
   name: string;
   price: number;
+  /** What the shop paid for one unit. The profit report uses it. */
+  cost?: number;
+  /** Who sold the last stock received for this part. */
+  supplier?: string;
   sku?: string;
   stock?: number;
   reorderAt?: number;
@@ -60,6 +64,35 @@ export interface LineItem {
   description: string;
   qty: number;
   unitPrice: number;
+  /** What one unit cost the shop, copied from the catalog item. Optional. */
+  cost?: number;
+}
+
+/** A customer's return visit about a work order that was already finished. */
+export interface Comeback {
+  /** What the customer came back about, in the shop's words. */
+  note: string;
+  /** When the shop logged it, as an ISO timestamp. */
+  loggedAt: string;
+}
+
+/** What the customer said the last time the shop asked about an estimate. */
+export type FollowUpOutcome = 'yes' | 'no' | 'no-answer';
+
+/** The last follow-up ask on an estimate. */
+export interface JobFollowUp {
+  outcome: FollowUpOutcome;
+  /** Calendar day of the ask, `YYYY-MM-DD`. */
+  date: string;
+}
+
+/** One photo attached to a work order, kept as a small JPEG data URL. */
+export interface JobPhoto {
+  id: ID;
+  /** The image itself, a JPEG data URL made small before it is saved. */
+  dataUrl: string;
+  /** When the photo was added, as an ISO timestamp. */
+  addedAt: string;
 }
 
 export interface Job {
@@ -73,6 +106,14 @@ export interface Job {
   mileageIn: number;
   notes: string;
   createdAt: string;
+  /** When the work order was marked completed, as an ISO timestamp. */
+  completedAt?: string;
+  /** Set while a finished work order is marked as a comeback. */
+  comeback?: Comeback;
+  /** The last time the shop asked an estimate customer for a yes or no. */
+  followUp?: JobFollowUp;
+  /** Photos of the car, the damage or the repair. */
+  photos?: JobPhoto[];
   items: LineItem[];
   /** No tax is added to this work order, e.g. a resale or government job. */
   taxExempt?: boolean;
@@ -81,6 +122,13 @@ export interface Job {
    * rate change applies to new work orders only, never to this one.
    */
   taxRate?: number;
+  /** Who the discount is for, as the customer sees it on the invoice. */
+  discountKind?: 'senior' | 'pwd';
+  /**
+   * Money off labor and parts, as a fraction of the subtotal. Frozen when the
+   * work order is saved, the same way as its tax rate.
+   */
+  discountRate?: number;
 }
 
 /** Money received against a work order. Jobs can be paid in several instalments. */
@@ -109,6 +157,32 @@ export interface CreditMove {
   reference: string;
   /** Calendar day the move happened, `YYYY-MM-DD`. */
   date: string;
+  createdAt: string;
+}
+
+export type ExpenseCategory = 'rent' | 'utilities' | 'wages' | 'supplies' | 'other';
+
+/** Money the shop paid to run, such as rent or an electric bill. */
+export interface Expense {
+  id: ID;
+  /** Calendar day the shop paid, `YYYY-MM-DD`. */
+  date: string;
+  category: ExpenseCategory;
+  /** What the shop paid for, in the shop's words. */
+  description: string;
+  amount: number;
+  createdAt: string;
+}
+
+/** A date-based note to call or follow up with a customer. */
+export interface Reminder {
+  id: ID;
+  customerId: ID;
+  /** The vehicle to talk about, or absent for the whole customer. */
+  vehicleId?: ID;
+  /** Calendar day to act on, `YYYY-MM-DD`. */
+  dueDate: string;
+  note: string;
   createdAt: string;
 }
 
@@ -184,8 +258,12 @@ export interface AppState {
   jobs: Job[];
   payments: Payment[];
   creditMoves: CreditMove[];
+  /** Shop expenses, newest first. Older backups have none. */
+  expenses?: Expense[];
   dayCloses: DayClose[];
   appointments: Appointment[];
+  /** Reminders to follow up, newest first. Older backups have none. */
+  reminders?: Reminder[];
   settings: ShopSettings;
   nextJobNumber: number;
   taxRate: number;

@@ -3,20 +3,27 @@ import type {
   ApptStatus,
   AppState,
   CatalogItem,
+  Comeback,
   CreditMove,
   Customer,
   DayClose,
+  Expense,
   Job,
+  JobPhoto,
   JobStatus,
   LineItem,
   MoneyLogEntry,
+  JobFollowUp,
   Payment,
   PaymentMethod,
+  Reminder,
   ShopSettings,
   Vehicle,
 } from '../types';
 import { CURRENCIES, addDays, jobTotals, plural, today, uid } from './format';
 import { markOffDeviceSave } from './backupHealth';
+import { MAX_JOB_PHOTOS, MAX_TOTAL_PHOTO_CHARS, photoDataOk } from './photos';
+import { isExpenseCategory } from './expenses';
 
 declare global {
   interface Window {
@@ -71,12 +78,31 @@ function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback
     : fallback;
 }
 
+/** An optional money value: absent, empty or broken means the cost is not set. */
+function optionalMoney(value: unknown): number | undefined {
+  const parsed =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? Number(value)
+        : Number.NaN;
+  if (!Number.isFinite(parsed) || parsed < 0) return undefined;
+  return Math.round(Math.min(MAX_PRICE, parsed) * 100) / 100;
+}
+
 function isoOr(value: unknown): string {
   if (typeof value === 'string') {
     const time = Date.parse(value);
     if (!Number.isNaN(time)) return new Date(time).toISOString();
   }
   return new Date().toISOString();
+}
+
+/** A timestamp that is kept only when the file holds a readable one. */
+function isoOrNull(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? undefined : new Date(time).toISOString();
 }
 
 function dateOr(value: unknown, fallback: string): string {
@@ -164,16 +190,20 @@ function itemsFrom(input: unknown[]): { items: CatalogItem[]; skipped: number } 
     }
     seen.add(id);
     const kind = entry.kind === 'part' ? 'part' : 'labor';
+    const cost = optionalMoney(entry.cost);
+    const supplier = kind === 'part' ? cleanText(entry.supplier, 80) : '';
     items.push({
       id,
       kind,
       name,
       price: clampNumber(entry.price, 0, 0, MAX_PRICE),
+      ...(cost === undefined ? {} : { cost }),
       ...(kind === 'part'
         ? {
             sku: cleanText(entry.sku, 40),
             stock: wholeNumber(entry.stock, 0, 0, 1_000_000),
             reorderAt: wholeNumber(entry.reorderAt, 0, 0, 1_000_000),
+            ...(supplier ? { supplier } : {}),
           }
         : {}),
     });
@@ -193,6 +223,7 @@ function linesFrom(input: unknown, itemIds: Set<string>): LineItem[] {
     if (seen.has(id)) continue;
     seen.add(id);
     const itemId = cleanText(entry.itemId, 64);
+    const cost = optionalMoney(entry.cost);
     lines.push({
       id,
       ...(itemId && itemIds.has(itemId) ? { itemId } : {}),
@@ -200,10 +231,68 @@ function linesFrom(input: unknown, itemIds: Set<string>): LineItem[] {
       description,
       qty: wholeNumber(entry.qty, 1, 1, 999),
       unitPrice: clampNumber(entry.unitPrice, 0, 0, MAX_PRICE),
+      ...(cost === undefined ? {} : { cost }),
     });
     if (lines.length >= 200) break;
   }
   return lines;
+}
+
+/**
+ * A discount needs a kind and a rate. A backup with only one of them is half a
+ * discount, so both are dropped and the work order reads as it did on paper.
+ */
+function discountFrom(
+  entry: Record<string, unknown>,
+): Pick<Job, 'discountKind' | 'discountRate'> | Record<string, never> {
+  const kind = entry.discountKind === 'senior' || entry.discountKind === 'pwd' ? entry.discountKind : undefined;
+  const rate =
+    typeof entry.discountRate === 'number'
+      ? clampNumber(entry.discountRate, 0, 0, 1)
+      : undefined;
+  if (!kind || rate === undefined) return {};
+  return { discountKind: kind, discountRate: rate };
+}
+
+/** A comeback needs a note and a readable time, and only finished work holds one. */
+function comebackFrom(entry: Record<string, unknown>, status: JobStatus): Comeback | undefined {
+  if (status !== 'completed' || !isObject(entry.comeback)) return undefined;
+  const note = cleanText(entry.comeback.note, 200);
+  const loggedAt = isoOrNull(entry.comeback.loggedAt);
+  return note && loggedAt ? { note, loggedAt } : undefined;
+}
+
+/** A follow-up needs a known answer and a real day, or it is dropped. */
+function followUpFrom(entry: Record<string, unknown>): JobFollowUp | undefined {
+  if (!isObject(entry.followUp)) return undefined;
+  const { outcome, date } = entry.followUp;
+  if (outcome !== 'yes' && outcome !== 'no' && outcome !== 'no-answer') return undefined;
+  const day = dateOr(date, '');
+  return day ? { outcome, date: day } : undefined;
+}
+
+/**
+ * Keeps only readable photos, up to the limit one work order can hold and the
+ * photo storage left for the whole backup.
+ */
+function photosFrom(input: unknown, budget: { chars: number }): JobPhoto[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const photos: JobPhoto[] = [];
+  for (const entry of input) {
+    if (!isObject(entry)) continue;
+    const dataUrl = entry.dataUrl;
+    if (!photoDataOk(dataUrl) || dataUrl.length > budget.chars) continue;
+    const addedAt = isoOrNull(entry.addedAt);
+    if (!addedAt) continue;
+    const id = cleanText(entry.id, 64) || uid();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    budget.chars -= dataUrl.length;
+    photos.push({ id, dataUrl, addedAt });
+    if (photos.length >= MAX_JOB_PHOTOS) break;
+  }
+  return photos;
 }
 
 function jobsFrom(
@@ -215,6 +304,7 @@ function jobsFrom(
 ): { items: Job[]; skipped: number } {
   const seen = new Set<string>();
   const items: Job[] = [];
+  const photoBudget = { chars: MAX_TOTAL_PHOTO_CHARS };
   let skipped = 0;
   for (const entry of input) {
     if (!isObject(entry)) {
@@ -233,21 +323,31 @@ function jobsFrom(
       continue;
     }
     seen.add(id);
+    const status = oneOf(entry.status, JOB_STATUSES, 'estimate');
+    const completedAt = isoOrNull(entry.completedAt);
+    const comeback = comebackFrom(entry, status);
+    const followUp = followUpFrom(entry);
+    const photos = photosFrom(entry.photos, photoBudget);
     items.push({
       id,
       number: wholeNumber(entry.number, 0, 0, 999_999),
       customerId,
       vehicleId: vehicle.id,
-      status: oneOf(entry.status, JOB_STATUSES, 'estimate'),
+      status,
       technician: cleanText(entry.technician, 80),
       promisedAt: dateOr(entry.promisedAt, addDays(1)),
       mileageIn: wholeNumber(entry.mileageIn, vehicle.mileage, 0, 2_000_000),
       notes: cleanText(entry.notes, 2000),
       createdAt: isoOr(entry.createdAt),
+      ...(completedAt ? { completedAt } : {}),
+      ...(comeback ? { comeback } : {}),
+      ...(followUp ? { followUp } : {}),
+      ...(photos.length ? { photos } : {}),
       items: linesFrom(entry.items, itemIds),
       ...(entry.taxExempt === true ? { taxExempt: true } : {}),
       // Jobs restored from a backup keep the rate they were written with.
       taxRate: clampNumber(entry.taxRate, taxRate, 0, 0.5),
+      ...discountFrom(entry),
     });
   }
 
@@ -412,6 +512,72 @@ function appointmentsFrom(
   return { items, skipped };
 }
 
+function expensesFrom(input: unknown[]): { items: Expense[]; skipped: number } {
+  const seen = new Set<string>();
+  const items: Expense[] = [];
+  let skipped = 0;
+  for (const entry of input) {
+    if (!isObject(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const id = cleanText(entry.id, 64) || uid();
+    const description = cleanText(entry.description, 80);
+    const amount = Math.round(clampNumber(entry.amount, 0, 0, MAX_PRICE) * 100) / 100;
+    const date = dateOr(entry.date, '');
+    if (seen.has(id) || !description || amount <= 0 || !date) {
+      skipped += 1;
+      continue;
+    }
+    seen.add(id);
+    items.push({
+      id,
+      date,
+      category: isExpenseCategory(entry.category) ? entry.category : 'other',
+      description,
+      amount,
+      createdAt: isoOr(entry.createdAt),
+    });
+  }
+  return { items, skipped };
+}
+
+function remindersFrom(
+  input: unknown[],
+  customerIds: Set<string>,
+  vehicles: Map<string, Vehicle>,
+): { items: Reminder[]; skipped: number } {
+  const seen = new Set<string>();
+  const items: Reminder[] = [];
+  let skipped = 0;
+  for (const entry of input) {
+    if (!isObject(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const id = cleanText(entry.id, 64) || uid();
+    const customerId = cleanText(entry.customerId, 64);
+    const note = cleanText(entry.note, 200);
+    const dueDate = dateOr(entry.dueDate, '');
+    if (seen.has(id) || !customerIds.has(customerId) || !note || !dueDate) {
+      skipped += 1;
+      continue;
+    }
+    seen.add(id);
+    const vehicle = vehicles.get(cleanText(entry.vehicleId, 64));
+    const vehicleId = vehicle && vehicle.customerId === customerId ? vehicle.id : undefined;
+    items.push({
+      id,
+      customerId,
+      ...(vehicleId ? { vehicleId } : {}),
+      dueDate,
+      note,
+      createdAt: isoOr(entry.createdAt),
+    });
+  }
+  return { items, skipped };
+}
+
 function dayClosesFrom(input: unknown[]): { items: DayClose[]; skipped: number } {
   const seen = new Set<string>();
   const items: DayClose[] = [];
@@ -538,6 +704,14 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
     customerIds,
     vehicleMap,
   );
+  const expenses = expensesFrom(
+    Array.isArray(candidate.expenses) ? (candidate.expenses as unknown[]) : [],
+  );
+  const reminders = remindersFrom(
+    Array.isArray(candidate.reminders) ? (candidate.reminders as unknown[]) : [],
+    customerIds,
+    vehicleMap,
+  );
   const dayCloses = dayClosesFrom(
     Array.isArray(candidate.dayCloses) ? (candidate.dayCloses as unknown[]) : [],
   );
@@ -550,6 +724,8 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
   if (payments.skipped) notes.push(`${plural(payments.skipped, 'payment')} skipped`);
   if (moves.skipped) notes.push(`${plural(moves.skipped, 'credit movement')} skipped`);
   if (appointments.skipped) notes.push(`${plural(appointments.skipped, 'appointment')} skipped`);
+  if (expenses.skipped) notes.push(`${plural(expenses.skipped, 'expense')} skipped`);
+  if (reminders.skipped) notes.push(`${plural(reminders.skipped, 'reminder')} skipped`);
   if (dayCloses.skipped) notes.push(`${plural(dayCloses.skipped, 'closed day')} skipped`);
 
   const jobsList = jobs.items;
@@ -564,8 +740,10 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
       jobs: jobsList,
       payments: [...migrated, ...payments.items],
       creditMoves: moves.items,
+      expenses: expenses.items,
       dayCloses: dayCloses.items,
       appointments: appointments.items,
+      reminders: reminders.items,
       moneyLog: moneyLogFrom(
         Array.isArray(candidate.moneyLog) ? (candidate.moneyLog as unknown[]) : [],
       ),

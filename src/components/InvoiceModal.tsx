@@ -4,17 +4,8 @@ import type { Job } from '../types';
 import { useShop } from '../store';
 import { taxPercent } from '../lib/format';
 import { invoiceData, invoiceHtml, invoiceText, type InvoiceData } from '../lib/invoice';
+import { printHtml, shareText } from '../lib/share';
 import { Button, Modal } from './ui';
-
-/** The print and share methods the Android app adds to the web page. */
-type AndroidAppBridge = {
-  printInvoice?: (html: string) => void;
-  shareText?: (title: string, text: string) => void;
-};
-
-function androidApp(): AndroidAppBridge | undefined {
-  return (window as Window & { AndroidApp?: AndroidAppBridge }).AndroidApp;
-}
 
 function Paper({ data, money }: { data: InvoiceData; money: (value: number) => string }) {
   return (
@@ -95,6 +86,14 @@ function Paper({ data, money }: { data: InvoiceData; money: (value: number) => s
           <span>Subtotal</span>
           <b>{money(data.subtotal)}</b>
         </div>
+        {data.discount > 0 ? (
+          <div className="invoice-total-row invoice-credit">
+            <span>
+              {data.discountLabel} ({taxPercent(data.discountRate)})
+            </span>
+            <b>-{money(data.discount)}</b>
+          </div>
+        ) : null}
         <div className="invoice-total-row">
           <span>{data.taxExempt ? 'Tax' : `Tax (${taxPercent(data.taxRate)})`}</span>
           <b>{data.taxExempt ? 'Exempt' : money(data.tax)}</b>
@@ -150,37 +149,14 @@ export default function InvoiceModal({ job, onClose }: { job: Job; onClose: () =
   const text = invoiceText(data, money);
   const [notice, setNotice] = useState('');
 
-  function print() {
-    const native = androidApp();
-    if (native?.printInvoice) {
-      native.printInvoice(invoiceHtml(data, money));
-      return;
-    }
-    window.print();
-  }
-
   async function share() {
-    const native = androidApp();
     const title = `${data.title} ${data.number} — ${data.shopName}`;
-    if (native?.shareText) {
-      native.shareText(title, text);
-      return;
-    }
-    if (typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title, text });
-        return;
-      } catch (error) {
-        // A cancelled share is not a failure, so it says nothing and copies nothing.
-        if (error instanceof Error && error.name === 'AbortError') return;
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(text);
-      setNotice('Copied. Paste it into Viber, Messenger or Messages.');
-    } catch {
-      setNotice('This phone cannot share. Use Print / Save as PDF instead.');
-    }
+    const note = await shareText(
+      title,
+      text,
+      'This phone cannot share. Use Print / Save as PDF instead.',
+    );
+    setNotice(note);
   }
 
   return (
@@ -201,7 +177,9 @@ export default function InvoiceModal({ job, onClose }: { job: Job; onClose: () =
             <Button variant="secondary" onClick={() => void share()}>
               Share
             </Button>
-            <Button onClick={print}>Print / Save as PDF</Button>
+            <Button onClick={() => printHtml(invoiceHtml(data, money))}>
+              Print / Save as PDF
+            </Button>
           </div>
         </>
       }

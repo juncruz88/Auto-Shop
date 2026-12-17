@@ -19,12 +19,26 @@ import {
   moneyHistoryDaysNote,
   pastMoneyDays,
 } from '../lib/payments';
+import { mergeAdded, mergeBackup, type MergeCounts } from '../lib/merge';
 import { runWithSafetySnapshot } from '../lib/safetyGate';
 import { useBackupHealth } from '../lib/useBackupHealth';
 import { PIN_LENGTH, hasPin, requestLock } from '../lib/pin';
 import PinModal, { type PinMode } from './PinModal';
-import { Button, Field, MoneyNote, PageHeader, TypedConfirm } from './ui';
+import { Button, Field, Modal, MoneyNote, PageHeader, TypedConfirm } from './ui';
 import type { AppState } from '../types';
+
+/** Records a merge can add, in the order the question lists them. */
+const MERGE_LINES: { key: keyof MergeCounts; label: string }[] = [
+  { key: 'jobs', label: 'work order' },
+  { key: 'customers', label: 'customer' },
+  { key: 'vehicles', label: 'vehicle' },
+  { key: 'payments', label: 'payment' },
+  { key: 'creditMoves', label: 'credit move' },
+  { key: 'expenses', label: 'expense' },
+  { key: 'reminders', label: 'reminder' },
+  { key: 'items', label: 'catalog item' },
+  { key: 'appointments', label: 'appointment' },
+];
 
 const MAX_BACKUP_BYTES = 10 * 1024 * 1024;
 const RELEASES_URL = 'https://github.com/juncruz88/Auto-Shop/releases/latest';
@@ -65,6 +79,13 @@ export default function Settings() {
   const [pendingLocal, setPendingLocal] = useState<LocalBackupSummary | null>(null);
   const [pendingLocalState, setPendingLocalState] = useState<AppState | null>(null);
   const [pendingReset, setPendingReset] = useState(false);
+  const [pendingMerge, setPendingMerge] = useState<{
+    incoming: AppState;
+    counts: MergeCounts;
+    fileName: string;
+  } | null>(null);
+  const [mergeBusy, setMergeBusy] = useState(false);
+  const [mergeError, setMergeError] = useState('');
   const [pinSet, setPinSet] = useState(() => hasPin());
   const [pinMode, setPinMode] = useState<PinMode | null>(null);
   const [localBackups, setLocalBackups] = useState<LocalBackupSummary[]>([]);
@@ -78,6 +99,7 @@ export default function Settings() {
   const lastConfigured = useRef(external.configured);
   const [folderError, setFolderError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  const mergeRef = useRef<HTMLInputElement>(null);
   const noticeTimer = useRef<number | undefined>(undefined);
 
   const typedTax = Number(taxPercentInput);
@@ -242,20 +264,60 @@ export default function Settings() {
     );
   }
 
+  async function readBackupFile(file: File): Promise<RestorePreview | null> {
+    setError('');
+    if (file.size > MAX_BACKUP_BYTES) {
+      setError('That backup is over 10 MB, which is too large to restore.');
+      return null;
+    }
+    try {
+      return readBackup(await file.text(), state.settings);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That backup could not be read.');
+      return null;
+    }
+  }
+
   async function chooseBackup(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    setError('');
-    if (file.size > MAX_BACKUP_BYTES) {
-      setError('That backup is over 10 MB, which is too large to restore.');
+    const preview = await readBackupFile(file);
+    if (preview) setPending(preview);
+  }
+
+  async function chooseMergeFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const preview = await readBackupFile(file);
+    if (!preview) return;
+    const merged = mergeBackup(state, preview.state);
+    if (!mergeAdded(merged.counts)) {
+      flash('That backup has no new work for this phone.');
       return;
     }
-    try {
-      setPending(readBackup(await file.text(), state.settings));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'That backup could not be read.');
+    setMergeError('');
+    setPendingMerge({ incoming: preview.state, counts: merged.counts, fileName: file.name });
+  }
+
+  async function confirmMerge() {
+    if (!pendingMerge || mergeBusy) return;
+    setMergeBusy(true);
+    setMergeError('');
+    const incoming = pendingMerge.incoming;
+    const result = await runWithSafetySnapshot(
+      () => saveLocalBackup(state),
+      () => dispatch({ type: 'data/merge', incoming }),
+    );
+    setMergeBusy(false);
+    if (!result.ok) {
+      setMergeError(result.error);
+      return;
     }
+    setPendingMerge(null);
+    flash('Work from the other phone added.');
+    await reloadLocalBackups();
   }
 
   async function snapshotNow() {
@@ -497,6 +559,22 @@ export default function Settings() {
             onChange={chooseBackup}
           />
         </div>
+        <p className="muted settings-copy">
+          Have a backup from another phone? Add its new customers, work orders, payments, photos
+          and appointments to this phone. Records this phone already has stay as they are.
+        </p>
+        <div className="settings-actions">
+          <Button variant="secondary" onClick={() => mergeRef.current?.click()}>
+            Add work from another phone
+          </Button>
+          <input
+            ref={mergeRef}
+            type="file"
+            accept="*/*"
+            className="visually-hidden"
+            onChange={chooseMergeFile}
+          />
+        </div>
       </section>
 
       <section className="card">
@@ -661,6 +739,75 @@ export default function Settings() {
           <span className="muted">Typing RESET is required, and a snapshot is saved first.</span>
         </div>
       </section>
+
+      {pendingMerge ? (
+        <Modal
+          title="Add work from another phone?"
+          subtitle={pendingMerge.fileName}
+          onClose={() => {
+            if (!mergeBusy) setPendingMerge(null);
+          }}
+          size="sm"
+          footer={
+            <>
+              <Button
+                variant="ghost"
+                onClick={() => setPendingMerge(null)}
+                disabled={mergeBusy}
+              >
+                Cancel
+              </Button>
+              <Button onClick={() => void confirmMerge()} disabled={mergeBusy}>
+                {mergeBusy ? 'Adding…' : 'Add work'}
+              </Button>
+            </>
+          }
+        >
+          <ul className="backup-counts">
+            {MERGE_LINES.filter(({ key }) => pendingMerge.counts[key] > 0).map(({ key, label }) => (
+              <li key={key}>{plural(pendingMerge.counts[key], label)}</li>
+            ))}
+          </ul>
+          {pendingMerge.counts.renumbered ? (
+            <p className="muted">
+              {plural(pendingMerge.counts.renumbered, 'work order')}{' '}
+              {pendingMerge.counts.renumbered === 1 ? 'takes' : 'take'} the next free number.
+            </p>
+          ) : null}
+          {pendingMerge.counts.kept ? (
+            <p className="muted">
+              Already on this phone: {plural(pendingMerge.counts.kept, 'record')} kept as they are.
+            </p>
+          ) : null}
+          {pendingMerge.counts.closedDayPayments ? (
+            <p className="muted">
+              Not added: {plural(pendingMerge.counts.closedDayPayments, 'payment')} dated on a closed
+              day.
+            </p>
+          ) : null}
+          {pendingMerge.counts.skippedMoves ? (
+            <p className="muted">
+              Not added: {plural(pendingMerge.counts.skippedMoves, 'credit move')} from a work
+              order already on this phone or dated on a closed day.
+            </p>
+          ) : null}
+          {pendingMerge.counts.photosDropped ? (
+            <p className="muted">
+              Not added: {plural(pendingMerge.counts.photosDropped, 'photo')} over the phone's photo
+              storage limit.
+            </p>
+          ) : null}
+          <p className="muted">
+            Shop settings, closed days and stock of parts already here stay as they are on this
+            phone. A safety snapshot is saved first.
+          </p>
+          {mergeError ? (
+            <p className="form-error" role="alert">
+              {mergeError}
+            </p>
+          ) : null}
+        </Modal>
+      ) : null}
 
       {pending ? (
         <TypedConfirm

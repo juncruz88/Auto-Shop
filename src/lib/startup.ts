@@ -1,5 +1,13 @@
 import { seedState } from '../seed';
-import type { AppState, CreditMove, DayClose, Payment, ShopSettings } from '../types';
+import type {
+  AppState,
+  CreditMove,
+  DayClose,
+  Expense,
+  Payment,
+  Reminder,
+  ShopSettings,
+} from '../types';
 import { today } from './format';
 import { migrateLegacyPayments } from './payments';
 
@@ -82,6 +90,14 @@ export function loadStoredState(raw: string | null): LoadedShopState {
       ? parsed.creditMoves
       : [];
     // Cash-up closes only exist in shops saved after that feature shipped.
+    // Saved shops from before expenses simply have none.
+    const expenses: Expense[] = Array.isArray(parsed.expenses)
+      ? (parsed.expenses as Expense[])
+      : [];
+    // Saved shops from before reminders simply have none.
+    const reminders: Reminder[] = Array.isArray(parsed.reminders)
+      ? (parsed.reminders as Reminder[])
+      : [];
     const dayCloses: DayClose[] = Array.isArray(parsed.dayCloses)
       ? (parsed.dayCloses as DayClose[]).filter(
           (close) =>
@@ -95,7 +111,7 @@ export function loadStoredState(raw: string | null): LoadedShopState {
 
     return {
       corrupt: false,
-      state: { ...state, jobs, payments, creditMoves, dayCloses },
+      state: { ...state, jobs, payments, creditMoves, expenses, reminders, dayCloses },
       migratedMoneyDays,
     };
   } catch {

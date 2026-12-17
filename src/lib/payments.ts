@@ -1,4 +1,4 @@
-import type { CreditMove, DayClose, ID, Job, Payment, PaymentMethod } from '../types';
+import type { CreditMove, Customer, DayClose, ID, Job, Payment, PaymentMethod } from '../types';
 import { jobTotals, prettyDate, today } from './format';
 
 export const PAYMENT_METHODS: { id: PaymentMethod; label: string }[] = [
@@ -407,6 +407,83 @@ export function creditHeld(
       }
     });
   return { total: round2(total), count };
+}
+
+/** One work order that holds credit, with the customer who paid it. */
+export interface JobCredit {
+  jobId: ID;
+  number: number;
+  name: string;
+  credit: number;
+}
+
+/**
+ * Work orders that hold credit to use or refund, largest credit first. The shop
+ * can then open the work order and move the credit or pay it back. An estimate
+ * is not a sale yet, so it never holds credit.
+ */
+export function creditJobs(
+  jobs: Job[],
+  customers: Customer[],
+  payments: Payment[],
+  taxRate: number,
+  creditMoves: CreditMove[] = [],
+): JobCredit[] {
+  return jobs
+    .filter((job) => job.status !== 'estimate')
+    .map((job) => {
+      const { credit } = jobPaymentTotals(job, payments, taxRate, creditMoves);
+      const customer = customers.find((entry) => entry.id === job.customerId);
+      return {
+        jobId: job.id,
+        number: job.number,
+        name: customer?.name ?? 'Customer',
+        credit,
+      };
+    })
+    .filter((row) => row.credit > 0.004)
+    .sort((a, b) => b.credit - a.credit || a.number - b.number);
+}
+
+/** One refund paid back to a customer, from the work order that held the credit. */
+export interface JobRefund {
+  moveId: ID;
+  jobId: ID;
+  /** Work order number, or null when the work order was deleted. */
+  number: number | null;
+  name: string;
+  amount: number;
+  method: PaymentMethod;
+  reference: string;
+  date: string;
+}
+
+/**
+ * Refunds paid back to customers, newest first. Each row keeps the work order
+ * that held the credit, so the shop can open it and check the refund.
+ */
+export function refundRows(
+  jobs: Job[],
+  customers: Customer[],
+  creditMoves: CreditMove[] = [],
+): JobRefund[] {
+  return creditMoves
+    .filter((move) => move.kind === 'refund')
+    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
+    .map((move) => {
+      const job = jobs.find((entry) => entry.id === move.fromJobId);
+      const customer = job ? customers.find((entry) => entry.id === job.customerId) : undefined;
+      return {
+        moveId: move.id,
+        jobId: move.fromJobId,
+        number: job?.number ?? null,
+        name: customer?.name ?? 'Customer',
+        amount: move.amount,
+        method: move.method ?? 'cash',
+        reference: move.reference,
+        date: move.date,
+      };
+    });
 }
 
 /** Receipts and refunds between two trading days, both ends included. */

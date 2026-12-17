@@ -1,5 +1,11 @@
 import type { AppState, Job } from '../types';
-import { JOB_STATUS, jobTotals, vehicleName } from './format';
+import {
+  JOB_STATUS,
+  appliedDiscountRate,
+  discountName,
+  jobTotals,
+  vehicleName,
+} from './format';
 import { PAYMENT_METHOD_LABEL, jobPaymentTotals, paymentsForJob } from './payments';
 
 /** The shop records an invoice reads. The rest of the state is not needed. */
@@ -44,6 +50,9 @@ export interface InvoiceData {
   labor: number;
   parts: number;
   subtotal: number;
+  discount: number;
+  discountRate: number;
+  discountLabel: string;
   tax: number;
   taxRate: number;
   taxExempt: boolean;
@@ -55,7 +64,7 @@ export interface InvoiceData {
 }
 
 /** A date the customer can read: `2026-12-12` becomes `Dec 12, 2026`. */
-function longDate(iso: string): string {
+export function longDate(iso: string): string {
   const date = new Date(`${iso.slice(0, 10)}T12:00:00`);
   if (Number.isNaN(date.getTime())) return iso;
   return date.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
@@ -97,6 +106,9 @@ export function invoiceData(job: Job, shop: InvoiceShop): InvoiceData {
     labor: totals.labor,
     parts: totals.parts,
     subtotal: totals.subtotal,
+    discount: totals.discount,
+    discountRate: appliedDiscountRate(job),
+    discountLabel: discountName(job.discountKind),
     tax: totals.tax,
     taxRate: job.taxExempt ? 0 : job.taxRate ?? shop.taxRate,
     taxExempt: job.taxExempt === true,
@@ -114,7 +126,7 @@ export function invoiceData(job: Job, shop: InvoiceShop): InvoiceData {
   };
 }
 
-const esc = (value: string): string =>
+export const esc = (value: string): string =>
   value.replace(
     /[&<>"']/g,
     (char) =>
@@ -148,6 +160,11 @@ export function invoiceText(data: InvoiceData, money: (value: number) => string)
   if (data.labor > 0) out.push(`Labor: ${money(data.labor)}`);
   if (data.parts > 0) out.push(`Parts: ${money(data.parts)}`);
   out.push(`Subtotal: ${money(data.subtotal)}`);
+  if (data.discount > 0) {
+    out.push(
+      `${data.discountLabel} (${Number((data.discountRate * 100).toFixed(2))}%): -${money(data.discount)}`,
+    );
+  }
   out.push(
     data.taxExempt
       ? 'Tax: exempt'
@@ -169,6 +186,43 @@ export function invoiceText(data: InvoiceData, money: (value: number) => string)
   out.push(`Thank you from ${data.shopName}.`);
   return out.join('\n');
 }
+
+/** A short message for the customer: the work order, the vehicle and what is due. */
+export function customerText(data: InvoiceData, money: (value: number) => string): string {
+  const vehicle = data.plate ? `${data.vehicle} (${data.plate})` : data.vehicle;
+  // A work order paid past its total shows nothing due, never a minus amount.
+  const due = Math.max(0, data.balance);
+  return [
+    data.shopName,
+    `Hi ${data.customerName},`,
+    `Work order #${data.number}: ${vehicle}`,
+    `Status: ${data.status}`,
+    `Amount due: ${money(due)}`,
+    'Thank you.',
+  ].join('\n');
+}
+
+/**
+ * Styles every printed sheet shares: the invoice, the receipt and the job card.
+ * The Android app prints a stand-alone page, so the styles travel with it.
+ */
+export const printBaseCss = `  @page { margin: 14mm; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #16202c; font-size: 13px; line-height: 1.45; }
+  .shop { border-bottom: 2px solid #16202c; padding-bottom: 10px; margin-bottom: 16px; }
+  .shop strong { display: block; font-size: 19px; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
+  .head h1 { margin: 0; font-size: 15px; letter-spacing: 0.1em; text-transform: uppercase; }
+  .head .meta { text-align: right; color: #4a5a6b; font-size: 12.5px; }
+  .party { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; margin-bottom: 16px; }
+  .label { display: block; font-size: 10.5px; letter-spacing: 0.07em; text-transform: uppercase; color: #7a8794; }
+  .party b { font-weight: 600; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
+  th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.07em; color: #7a8794; border-bottom: 1px solid #d8e0e8; padding: 6px 4px; }
+  td { padding: 7px 4px; border-bottom: 1px solid #eef2f6; vertical-align: top; }
+  th.num, td.num { text-align: right; white-space: nowrap; }
+  .kind { display: block; color: #7a8794; font-size: 11px; }
+`;
 
 /**
  * The same invoice as a stand-alone page. The Android app prints this one, so it
@@ -198,6 +252,11 @@ export function invoiceHtml(data: InvoiceData, money: (value: number) => string)
   if (data.labor > 0) totals.push(`<div><span>Labor</span><span>${esc(money(data.labor))}</span></div>`);
   if (data.parts > 0) totals.push(`<div><span>Parts</span><span>${esc(money(data.parts))}</span></div>`);
   totals.push(`<div><span>Subtotal</span><span>${esc(money(data.subtotal))}</span></div>`);
+  if (data.discount > 0) {
+    totals.push(
+      `<div class="discount"><span>${esc(data.discountLabel)} (${Number((data.discountRate * 100).toFixed(2))}%)</span><span>-${esc(money(data.discount))}</span></div>`,
+    );
+  }
   totals.push(
     data.taxExempt
       ? '<div><span>Tax</span><span>Exempt</span></div>'
@@ -219,28 +278,12 @@ export function invoiceHtml(data: InvoiceData, money: (value: number) => string)
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(`${data.title} ${data.number} — ${data.shopName}`)}</title>
 <style>
-  @page { margin: 14mm; }
-  * { box-sizing: border-box; }
-  body { margin: 0; padding: 24px; font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #16202c; font-size: 13px; line-height: 1.45; }
-  .shop { border-bottom: 2px solid #16202c; padding-bottom: 10px; margin-bottom: 16px; }
-  .shop strong { display: block; font-size: 19px; }
-  .shop span { display: block; color: #4a5a6b; font-size: 12.5px; }
-  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
-  .head h1 { margin: 0; font-size: 15px; letter-spacing: 0.1em; text-transform: uppercase; }
-  .head .meta { text-align: right; color: #4a5a6b; font-size: 12.5px; }
-  .party { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; margin-bottom: 16px; }
-  .label { display: block; font-size: 10.5px; letter-spacing: 0.07em; text-transform: uppercase; color: #7a8794; }
-  .party b { font-weight: 600; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
-  th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.07em; color: #7a8794; border-bottom: 1px solid #d8e0e8; padding: 6px 4px; }
-  td { padding: 7px 4px; border-bottom: 1px solid #eef2f6; vertical-align: top; }
-  th.num, td.num { text-align: right; white-space: nowrap; }
-  .kind { display: block; color: #7a8794; font-size: 11px; }
+${printBaseCss}  .shop span { display: block; color: #4a5a6b; font-size: 12.5px; }
   .totals { width: 240px; margin-left: auto; margin-top: 12px; }
   .totals div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-variant-numeric: tabular-nums; }
   .totals .grand { border-top: 1px solid #16202c; margin-top: 4px; padding-top: 6px; font-weight: 700; font-size: 15px; }
   .totals .due { font-weight: 700; color: #b42318; }
-  .totals .credit { color: #067647; }
+  .totals .credit, .totals .discount { color: #067647; }
   .payments { margin-top: 18px; }
   .payments h2 { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.07em; color: #7a8794; margin: 0 0 4px; }
   .thanks { margin-top: 18px; color: #4a5a6b; }

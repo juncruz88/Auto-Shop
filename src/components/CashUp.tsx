@@ -4,11 +4,14 @@ import { prettyDate, plural, today } from '../lib/format';
 import {
   buildDayClose,
   cashVariance,
+  closeOutText,
   dayCloseOn,
   expectedForDay,
   varianceLabel,
   varianceTone,
 } from '../lib/cashUp';
+import { shareText } from '../lib/share';
+import { longDate } from '../lib/invoice';
 import {
   OFF_DEVICE_DUE_DAYS,
   offDeviceHealth,
@@ -129,6 +132,15 @@ export default function CashUp() {
     setNotice(`${prettyDate(date)} is closed. Its money is now locked.`);
   }
 
+  async function shareCloseOut(close: DayClose) {
+    const result = await shareText(
+      `Day close — ${longDate(close.date)} — ${state.settings.shopName}`,
+      closeOutText(close, state.settings.shopName, money),
+      'This phone cannot share. Copy the figures by hand.',
+    );
+    setNotice(result);
+  }
+
   return (
     <div className="page">
       <PageHeader
@@ -220,6 +232,9 @@ export default function CashUp() {
                 longer be added, edited or deleted until the day is reopened.
               </p>
               <div className="settings-actions">
+                <Button variant="secondary" onClick={() => void shareCloseOut(closed)}>
+                  Share close-out
+                </Button>
                 <Button variant="ghost" onClick={() => setReopening(true)}>
                   Reopen day
                 </Button>

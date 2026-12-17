@@ -83,27 +83,27 @@ export function seedState(): AppState {
   ];
 
   const items: CatalogItem[] = [
-    { id: 'svc-oil', kind: 'labor', name: 'Oil & filter change', price: 49.95 },
-    { id: 'svc-rotation', kind: 'labor', name: 'Tire rotation', price: 29.95 },
-    { id: 'svc-mount', kind: 'labor', name: 'Tire mounting (per tire)', price: 75.0 },
-    { id: 'svc-balance', kind: 'labor', name: 'Tire balancing (per tire)', price: 50.0 },
-    { id: 'svc-vulc-patch', kind: 'labor', name: 'Vulcanizing — tubeless patch repair', price: 120.0 },
-    { id: 'svc-vulc-sidewall', kind: 'labor', name: 'Vulcanizing — sidewall repair', price: 250.0 },
-    { id: 'svc-brakes', kind: 'labor', name: 'Front brake pad replacement', price: 189.0 },
-    { id: 'svc-align', kind: 'labor', name: 'Wheel alignment', price: 129.0 },
-    { id: 'svc-diag', kind: 'labor', name: 'Diagnostic scan', price: 119.0 },
-    { id: 'svc-ac', kind: 'labor', name: 'A/C recharge', price: 159.0 },
-    { id: 'svc-trans', kind: 'labor', name: 'Transmission service', price: 249.0 },
-    { id: 'part-oilfilter', kind: 'part', name: 'Oil filter', sku: 'OF-114', price: 14.5, stock: 18, reorderAt: 6 },
-    { id: 'part-oil', kind: 'part', name: 'Synthetic 5W-30 (qt)', sku: 'OIL-530', price: 9.75, stock: 24, reorderAt: 8 },
-    { id: 'part-brakepad', kind: 'part', name: 'Front brake pad set', sku: 'BP-332', price: 89.0, stock: 4, reorderAt: 3 },
-    { id: 'part-cabin', kind: 'part', name: 'Cabin air filter', sku: 'CAF-208', price: 22.0, stock: 9, reorderAt: 4 },
-    { id: 'part-plug', kind: 'part', name: 'Iridium spark plug', sku: 'SP-901', price: 12.5, stock: 12, reorderAt: 6 },
-    { id: 'part-wiper', kind: 'part', name: 'Wiper blade 22"', sku: 'WB-22', price: 18.0, stock: 2, reorderAt: 4 },
-    { id: 'part-belt', kind: 'part', name: 'Serpentine belt', sku: 'SB-776', price: 41.0, stock: 1, reorderAt: 2 },
-    { id: 'part-valve', kind: 'part', name: 'Tubeless valve stem', sku: 'VS-114', price: 35.0, stock: 20, reorderAt: 8 },
-    { id: 'part-patch', kind: 'part', name: 'Vulcanizing patch kit', sku: 'VP-22', price: 45.0, stock: 6, reorderAt: 3 },
-    { id: 'part-weights', kind: 'part', name: 'Wheel balance weights', sku: 'WB-STRIP', price: 30.0, stock: 10, reorderAt: 4 },
+    { id: 'svc-oil', kind: 'labor', name: 'Oil & filter change', price: 49.95, cost: 18 },
+    { id: 'svc-rotation', kind: 'labor', name: 'Tire rotation', price: 29.95, cost: 10 },
+    { id: 'svc-mount', kind: 'labor', name: 'Tire mounting (per tire)', price: 75.0, cost: 30 },
+    { id: 'svc-balance', kind: 'labor', name: 'Tire balancing (per tire)', price: 50.0, cost: 20 },
+    { id: 'svc-vulc-patch', kind: 'labor', name: 'Vulcanizing — tubeless patch repair', price: 120.0, cost: 35 },
+    { id: 'svc-vulc-sidewall', kind: 'labor', name: 'Vulcanizing — sidewall repair', price: 250.0, cost: 80 },
+    { id: 'svc-brakes', kind: 'labor', name: 'Front brake pad replacement', price: 189.0, cost: 70 },
+    { id: 'svc-align', kind: 'labor', name: 'Wheel alignment', price: 129.0, cost: 45 },
+    { id: 'svc-diag', kind: 'labor', name: 'Diagnostic scan', price: 119.0, cost: 30 },
+    { id: 'svc-ac', kind: 'labor', name: 'A/C recharge', price: 159.0, cost: 60 },
+    { id: 'svc-trans', kind: 'labor', name: 'Transmission service', price: 249.0, cost: 90 },
+    { id: 'part-oilfilter', kind: 'part', name: 'Oil filter', sku: 'OF-114', price: 14.5, cost: 6.5, stock: 18, reorderAt: 6 },
+    { id: 'part-oil', kind: 'part', name: 'Synthetic 5W-30 (qt)', sku: 'OIL-530', price: 9.75, cost: 4.25, stock: 24, reorderAt: 8 },
+    { id: 'part-brakepad', kind: 'part', name: 'Front brake pad set', sku: 'BP-332', price: 89.0, cost: 42, stock: 4, reorderAt: 3 },
+    { id: 'part-cabin', kind: 'part', name: 'Cabin air filter', sku: 'CAF-208', price: 22.0, cost: 9, stock: 9, reorderAt: 4 },
+    { id: 'part-plug', kind: 'part', name: 'Iridium spark plug', sku: 'SP-901', price: 12.5, cost: 5, stock: 12, reorderAt: 6 },
+    { id: 'part-wiper', kind: 'part', name: 'Wiper blade 22"', sku: 'WB-22', price: 18.0, cost: 8, stock: 2, reorderAt: 4 },
+    { id: 'part-belt', kind: 'part', name: 'Serpentine belt', sku: 'SB-776', price: 41.0, cost: 18, stock: 1, reorderAt: 2 },
+    { id: 'part-valve', kind: 'part', name: 'Tubeless valve stem', sku: 'VS-114', price: 35.0, cost: 12, stock: 20, reorderAt: 8 },
+    { id: 'part-patch', kind: 'part', name: 'Vulcanizing patch kit', sku: 'VP-22', price: 45.0, cost: 15, stock: 6, reorderAt: 3 },
+    { id: 'part-weights', kind: 'part', name: 'Wheel balance weights', sku: 'WB-STRIP', price: 30.0, cost: 10, stock: 10, reorderAt: 4 },
   ];
 
   const demoJobs: Job[] = [
@@ -200,6 +200,8 @@ export function seedState(): AppState {
       mileageIn: 196100,
       notes: 'Misfire resolved after plug replacement.',
       createdAt: daysAgo(4),
+      completedAt: daysAgo(4),
+      comeback: { note: 'Misfire came back under load', loggedAt: daysAgo(1) },
       items: [
         line('li-10', 'labor', 'Diagnostic scan', 1, 119.0, 'svc-diag'),
         line('li-11', 'part', 'Iridium spark plug', 4, 12.5, 'part-plug'),
@@ -207,8 +209,18 @@ export function seedState(): AppState {
     },
   ];
 
-  // Demo work orders are written up at the demo tax rate.
-  const jobs: Job[] = demoJobs.map((job) => ({ ...job, taxRate: TAX_RATE }));
+  // Demo work orders are written up at the demo tax rate. Each line keeps the
+  // catalog cost it was sold at, so the profit report has real numbers.
+  const catalogCost = (itemId?: string) =>
+    items.find((entry) => entry.id === itemId)?.cost;
+  const jobs: Job[] = demoJobs.map((job) => ({
+    ...job,
+    taxRate: TAX_RATE,
+    items: job.items.map((item) => {
+      const cost = catalogCost(item.itemId);
+      return cost === undefined ? item : { ...item, cost };
+    }),
+  }));
 
   const totalOf = (id: string) =>
     jobTotals(
@@ -335,8 +347,10 @@ export function seedState(): AppState {
     jobs,
     payments,
     creditMoves: [refund],
+    expenses: [],
     dayCloses: [],
     appointments,
+    reminders: [],
     settings: { shopName: 'Ridgeline Auto Service', currency: 'PHP' },
     nextJobNumber: 1045,
     taxRate: TAX_RATE,

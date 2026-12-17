@@ -23,6 +23,7 @@ import android.webkit.WebViewClient;
 import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -37,13 +38,16 @@ public class MainActivity extends Activity {
     private static final int OPEN_BACKUP_REQUEST = 43;
     private static final int AUTO_BACKUP_PERMISSION_REQUEST = 44;
     private static final int EXTERNAL_BACKUP_FOLDER_REQUEST = 45;
+    private static final int SAVE_CSV_REQUEST = 46;
 
     private WebView webView;
     private AutoBackupStore autoBackupStore;
     private ExternalBackupStore externalBackupStore;
+    private String downloadHook = "";
     private PermissionRequest pendingCameraRequest;
     private ValueCallback<Uri[]> pendingFileChooser;
     private volatile String pendingBackupContent;
+    private volatile String pendingCsvContent;
     private volatile String pendingAutoBackupContent;
     private volatile boolean autoBackupPermissionAsked;
 
@@ -55,6 +59,7 @@ public class MainActivity extends Activity {
         externalBackupStore = new ExternalBackupStore(this);
         webView = new WebView(this);
         setContentView(webView);
+        downloadHook = readAsset("download-hook.js");
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -67,6 +72,7 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new BackupBridge(), "AndroidBackup");
         webView.addJavascriptInterface(new AppBridge(), "AndroidApp");
         webView.addJavascriptInterface(new AutoBackupBridge(), "AndroidAutoBackups");
+        webView.addJavascriptInterface(new DownloadBridge(), "AndroidDownloads");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -90,6 +96,13 @@ public class MainActivity extends Activity {
                             "utf-8",
                             new ByteArrayInputStream("Not found".getBytes())
                     );
+                }
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                if (!downloadHook.isEmpty()) {
+                    view.evaluateJavascript(downloadHook, null);
                 }
             }
         });
@@ -153,6 +166,55 @@ public class MainActivity extends Activity {
                 intent.putExtra(Intent.EXTRA_TITLE, filename);
                 startActivityForResult(intent, SAVE_BACKUP_REQUEST);
             });
+        }
+    }
+
+    /** Receives CSV text read from the page's blob and saves it where the user chooses. */
+    private class DownloadBridge {
+        @JavascriptInterface
+        public void save(final String filename, final String content) {
+            if (content == null) return;
+            final String name = csvName(filename);
+            runOnUiThread(() -> {
+                if (!isLocalPage()) return;
+                pendingCsvContent = content;
+                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("text/csv");
+                intent.putExtra(Intent.EXTRA_TITLE, name);
+                try {
+                    startActivityForResult(intent, SAVE_CSV_REQUEST);
+                } catch (Exception error) {
+                    pendingCsvContent = null;
+                    toast("No file picker is available");
+                }
+            });
+        }
+    }
+
+    private boolean isLocalPage() {
+        String url = webView == null ? null : webView.getUrl();
+        return url != null && "app.local".equals(Uri.parse(url).getHost());
+    }
+
+    private static String csvName(String filename) {
+        String name = filename == null
+                ? ""
+                : filename.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "-").trim();
+        if (name.isEmpty()) name = "shop-sales.csv";
+        if (!name.toLowerCase().endsWith(".csv")) name = name + ".csv";
+        return name;
+    }
+
+    private String readAsset(String name) {
+        try (InputStream in = getAssets().open(name)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int read;
+            while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+            return out.toString("UTF-8");
+        } catch (IOException missing) {
+            return "";
         }
     }
 
@@ -312,6 +374,23 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == SAVE_CSV_REQUEST) {
+            String content = pendingCsvContent;
+            pendingCsvContent = null;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && content != null) {
+                try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
+                    if (out != null) {
+                        out.write(content.getBytes(StandardCharsets.UTF_8));
+                        out.flush();
+                    }
+                    toast("Sales file saved");
+                } catch (Exception error) {
+                    toast("Could not save the sales file");
+                }
+            }
+            return;
+        }
 
         if (requestCode == SAVE_BACKUP_REQUEST) {
             String content = pendingBackupContent;

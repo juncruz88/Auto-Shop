@@ -75,6 +75,13 @@ The **Cash-up** tab counts the drawer and closes the trading day. Enter the cash
 
 A closed day is frozen: receipts and refunds dated that day cannot be added, edited or deleted, and a work order holding money from that day cannot be deleted until the day is reopened. Reopening asks for the word `REOPEN` and releases the lock, but keeps the count, variance and note on record. Locking the day again adds a fresh count beside the earlier ones, so the history still shows what was originally counted.
 
+## Day close-out message
+
+After a day is locked, the **Closed day** card has a **Share close-out** button. The phone's share
+sheet sends a short message with the day's total collected, its cash, GCash, Maya and bank totals,
+the counted cash, the difference and any note. Send it to Viber, Messenger, SMS or any app that
+shares. When the phone cannot share, the app copies the message and says so, ready to paste.
+
 ## Invoice and receipt
 
 Open a saved work order and tap **Invoice / receipt**. It shows the shop name, address and phone
@@ -83,7 +90,279 @@ balance. A work order that is paid in full reads as a receipt.
 
 **Print / Save as PDF** sends the page to the phone's print dialog, where the same dialog can save a
 PDF instead of printing. **Share** sends the amounts as text to Viber, Messages or any app that
-shares. The Android app prints through the system print service, which Android 5 and newer have.
+shares. The Android app prints through the system print service, which Android 6 or newer has.
+
+## Message the customer
+
+Open a saved work order and tap **Message customer**. The phone's share sheet sends a short message
+with the shop name, the work order number, the vehicle and the amount due. Send it to Viber,
+Messenger, SMS or any app that shares. When the phone cannot share, the app copies the message and
+says so, ready to paste.
+
+## Service due
+
+The app uses the car's mileage to say when the next service is due. It counts to the next 5,000 km
+mark. Open a work order or a customer's **Edit** screen and look under the mileage field. It shows
+the mark and the distance left, for example **Next service at 80,000 km — 1,580 km to go**.
+
+In the last 500 km it says **Service due soon**, and on the mark it says **Service due now**.
+
+The app reads the highest mileage on file for the car: the mileage on the customer's vehicle, or the
+mileage in on any work order for that car, whichever is higher. It shows nothing when the car has no
+mileage yet.
+
+## Quick sale
+
+For a walk-in customer, open **Work orders** and tap **Quick sale**. Type the service and its
+amount, choose Cash, GCash, Maya or Bank transfer, and add a reference if you have one. The shop
+tax rate is added to the amount unless you tick **Tax exempt**. The screen shows the tax and the
+total to collect.
+
+Tap **Save quick sale**. The app saves a completed work order under the customer name
+**Walk-in**, with one labor line for the service, and records a payment for the full total on that
+day. Every quick sale shares the same Walk-in customer and Walk-in vehicle, so the customer list
+stays short. Open the work order to print or share the receipt.
+
+A quick sale uses today's date. When today is closed in Cash-up, the screen asks you to reopen
+today first.
+
+## Estimates to follow up
+
+The **Work orders** page opens with the quotes that still wait for the customer's yes. The longest
+wait comes first. Each row shows the customer, the vehicle, the quoted amount and the days waited, for
+example **9 days**. Tap a row to open the work order, then tap **Message customer** to ask for the yes.
+
+After you ask the customer, tap **Yes**, **No** or **No answer** under the quote. One tap saves the
+answer and today's date. The same buttons are in the work order. The quote shows its last ask, for
+example **Asked today: No answer**, so the shop does not chase it twice.
+
+The card shows last answers and how many quotes said no or did not answer. The card shows five
+quotes at most. When more are waiting, tap **See all estimates** to list them.
+
+## Comebacks
+
+When a customer comes back about work that is already finished, open the work order and tap
+**Log comeback**. Type what came back, then tap **Save comeback**. The work order keeps the note
+and the day it was logged. Tap **Edit comeback** to change the note, or **Remove comeback** to
+erase it.
+
+**Work orders** shows a **Comebacks** card whenever a comeback is logged. The newest comes first.
+Each row shows the work order, the customer, the vehicle, the note and the days since the work
+order was completed, for example **Returned 13 days after completion**. Tap the row to open the
+work order.
+
+Only a completed work order can carry a comeback. Moving it to another status removes the
+comeback.
+
+## Photos on work orders
+
+Open a saved work order and look under **Photos**. Tap **Add photo** to take a photo with the
+phone camera or choose one from the gallery. Each work order holds up to 6 photos. The app makes
+each photo smaller before it saves it, so the phone keeps more of them.
+
+Tap a photo to see it full size. Tap **Remove photo** in that view, or the small × on the photo,
+to erase it. Photos stay on the work order and travel with a backup file. They do not appear on
+the invoice, receipt or technician card.
+
+**Work orders** shows how many photos each work order holds.
+
+## Two phones on one shop
+
+Use the shop on two phones by moving a backup file between them. On the other phone, open
+**Shop settings** and tap **Download backup**. Send that file to this phone, then open
+**Shop settings** → **Backup & restore** and tap **Add work from another phone**.
+
+The app adds the customers, vehicles, work orders, payments, credit moves, shop expenses,
+reminders, catalog items, appointments and photos that this phone does not have. Records this phone already has stay as
+they are. A new work order whose number is already in use takes the next free number. Shop
+settings, closed days and the stock of parts already here stay as they are on this phone.
+Payments dated on a closed day are left out. So are credit moves from a work order this phone
+already has, and credit moves dated on a closed day. The app says so before you add the work. A
+safety snapshot is saved first.
+
+## Cost and profit
+
+Each catalog item carries an optional **Cost**: what the shop paid for one unit. A work order line
+copies that cost when you add it, and you can change or clear the cost on the line itself. Leave the
+cost blank when you do not know it.
+
+A work order shows **what this work order earns** under its labor and parts lines: the billed amount
+without tax, minus the cost of the lines. No cost figure appears on the invoice or the receipt the
+customer gets.
+
+**Collections** shows a **Profit after expenses** card for this week, this month and all time.
+Profit is the billed amount without tax, minus the cost of the lines and the shop expenses, on work
+orders that are completed. A line with no cost counts as no cost, so the card names how many such
+lines there are.
+
+A work order completed before the app saved a completion date counts from the last day it took money,
+or from the day it opened. The card says how many work orders it dated that way.
+
+## Shop expenses
+
+**Collections** shows a **Shop expenses** card for the costs of running the shop: rent, utilities,
+wages, shop supplies and other costs. Tap **Add expense**, type what the shop paid for and the
+amount, choose a category and the day, then tap **Save expense**. Tap **Delete** on a row to remove
+it.
+
+The **Profit after expenses** card takes these expenses off the profit for the week, the month and
+all time. Expenses count only in the profit report. Cash-up totals use the day's receipts and
+refunds.
+
+Expenses travel with a backup file and with **Add work from another phone**.
+
+## Parts cost and margin
+
+The **Inventory** page shows each part's cost and margin under its price, for example
+**Cost ₱80.00** and **Margin ₱170.00 (68%)**. The margin is the price less the cost, and the percent
+is the margin as a whole-number share of the price. A part with no cost shows **No cost recorded**.
+
+Open a part to edit it, and the margin changes as you type the price and cost.
+
+## Receive stock
+
+Open **Inventory** and tap **Receive stock** on a part. Type how many units arrived, the unit
+cost you paid and the supplier, then tap **Save stock**.
+
+The app adds the quantity to the stock and sets the part's **Cost** to the unit cost. The part's
+margin changes with the new cost. A work order already written up keeps the cost on its own lines.
+Leave the unit cost blank to keep the cost on the part.
+
+The app keeps the supplier on the part, so the next delivery starts with it filled in. The stock,
+cost and supplier stay with the part in a backup file.
+
+## Sales and tax by month
+
+**Collections** shows a **Sales and tax** card for one month at a time. Pick a month, or tap
+**This month**. The card shows the sales before tax, the tax collected and the total with tax.
+
+Sales are labor and parts after any senior or PWD discount, without tax. Tax uses each work
+order's own rate, and a tax-exempt work order adds no tax. Work orders count by the day they were
+completed, the same as the profit report. A work order with no completion date counts from the
+last day it took money, or from the day it opened.
+
+## Monthly sales file
+
+In the **Sales and tax** card, pick a month and tap **Download CSV**. The app saves a CSV file
+named for the shop and month, for example `ridgeline-auto-service-sales-2026-12.csv`. Open it
+in Excel, Google Sheets or another spreadsheet app, or send it to your accountant.
+
+The file has one row for each completed work order in the month: work order number, date,
+customer, sales before tax, discount, tax and total. Sales are labor and parts after any
+discount, without tax. The date is the day the work order was completed. An older work order
+with no completion date counts from the last day it took money, or from the day it opened.
+
+In the Android app, the file picker asks where to keep the file. The JSON backup stays the
+file for restoring the shop.
+
+## BIR tax filing
+
+**Collections** shows a **BIR tax filing** card. Pick any month in the quarter, then choose the
+shop's BIR tax type: **VAT-registered**, **Non-VAT, 3% percentage tax** or **Non-VAT, 8% income
+tax**. The card shows the figures for that quarter and the forms to file.
+
+For a VAT-registered shop, the card shows **VATable sales**, **Exempt sales** and **Output tax**,
+and lists **2550Q**. Output tax is before input tax and credits. For a 3% percentage tax shop, it
+shows sales after discounts and a 3% estimate, and lists **2551Q**. For the 8% income tax option,
+it shows sales and lists **1701Q**, or the annual return for Q4. The card also lists the income tax
+return and the withholding forms that may apply. Check each form and due date with your accountant.
+
+Tap **Download BIR sales journal** to save a CSV file for the quarter. The file has one row for each
+completed work order, with the BIR Sales Journal columns: Date, Customer's TIN, Customer's Name,
+Address, Description, Reference/Document No., Amount, Discount, VAT Amount (Output Tax) and Net
+Sales. Amount is before discount and VAT. Net Sales is after discount and before VAT. The app does
+not keep customer TINs, so that column is blank. Add a TIN for business buyers before you file.
+
+The BIR card helps you prepare figures for your accountant. It is not an official BIR e-filing,
+DAT file or invoice format. For VAT, set the shop tax rate to 12%. For a non-VAT shop, set it to
+0% if you do not add tax to invoices. Check the figures with your accountant before you file.
+
+## Repeat a work order
+
+Open a saved work order and tap **Repeat work order**. The app opens a new work order for the same
+customer and vehicle, with the same labor and parts lines and their prices and costs. The new work
+order starts as an estimate with the next work order number, tomorrow's promised date, the
+vehicle's saved mileage and the shop tax rate. Check the lines, then tap **Create work order**.
+
+The new work order has no notes, technician, discount or tax exemption from the old one. The old
+work order keeps its own tax rate, payments, discount and history.
+
+## Technician job card
+
+Open a saved work order and tap **Technician card**. The card shows the work order number, status,
+promised date, customer, vehicle, plate, mileage in, technician, notes and each labor and parts
+line with its quantity. It shows no prices, costs, totals, tax or payments.
+
+**Share** sends the card as text to Viber, Messages or any app that shares. **Print / Save as
+PDF** sends the card to the phone's print dialog. The Android app prints through the system print
+service, which Android 6 or newer has.
+
+## Senior and PWD discount
+
+A work order can carry a **Senior citizen** or **PWD** discount. Choose the kind in the **Discount**
+row, then type the percent. It starts at 20%. The discount comes off labor and parts, and tax is
+added after it. The invoice and the receipt show the discount by name and amount. Tick **Tax
+exempt** as well for a VAT-exempt sale. The profit report counts the money after the discount.
+
+## Reminders
+
+The **Overview** page shows a **Reminders** card. Tap **Add reminder**, choose the customer and
+the vehicle (or **All vehicles**), pick the day and type what to do, for example **Call about
+next oil change**. Tap **Save reminder**.
+
+Open reminders show on **Overview**, with the most overdue first. Each row shows the customer,
+the vehicle, the due day and a badge such as **Overdue by 2 days**, **Today** or **In 5 days**.
+Tap **Done** to clear a reminder, or **Delete** to remove it. When you delete a customer or a
+vehicle, its reminders are removed too. Reminders travel with a backup file
+and with **Add work from another phone**.
+
+## Customer and vehicle history
+
+Open **Customers** and tap **History** on a customer. The history shows how many work orders
+the customer has, the total billed for completed work, the last visit, and each vehicle with its
+own work orders. Each work order row shows the services, the day, the status and the total.
+
+Tap a work order row to open that work order. A finished work order counts by the day it was
+completed. One with no completion day counts from the last day it took money, or the day it
+opened, the same as the profit report.
+
+## Who owes money
+
+**Collections** lists each customer with money due, the total, and how many days it has been owed.
+The oldest debt comes first. The age counts from the day the work order was finished, or from the
+day it opened when it is still open. A part payment does not reset the age.
+
+Each row shows the numbers of the work orders that owe money. Tap a number to open that work order.
+From there you can record a payment or check the work.
+
+Each row has a **Message customer** button. The phone's share sheet sends a short message with
+the shop name, the customer name, every unpaid work order number and the total due. Send it to
+Viber, Messenger, SMS or any app that shares. When the phone cannot share, the app copies the
+message and says so, ready to paste.
+
+## Credit to use or refund
+
+**Collections** also lists each work order that holds credit, the customer, and the amount. The
+credit is money the customer paid over the work order total. The largest credit comes first. Tap
+the work order number to open the work order. From there you can use the credit on another work
+order, or refund it. The credit total is not cash, so Cash-up does not count it.
+
+## Refunds paid out
+
+**Collections** also lists each refund, newest first, with the customer and the amount. Tap the
+work order number to open the work order that held the credit, and check the refund. The card shows
+the method, the reference and the day of each refund. A refund comes off the Cash-up total for its
+day.
+
+## Storage full
+
+The shop saves its data on the phone. When the phone storage is full, or the phone does not let
+the app save, a warning shows at the top of every page. It says that new changes are not saved on
+this phone.
+
+Tap **Open settings**, then tap **Download backup** to keep a copy of the shop in a file. Remove
+some photos or old records to free space. The warning goes away when the phone saves the shop
+again.
 
 ## Automatic backups
 

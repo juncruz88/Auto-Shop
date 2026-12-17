@@ -5,6 +5,7 @@ import {
   JOB_STATUS,
   JOB_STATUS_ORDER,
   jobTotals,
+  plural,
   prettyDate,
   today,
   vehicleName,
@@ -16,15 +17,27 @@ import {
   type PaymentStatus,
 } from '../lib/payments';
 import { jobClosedDay, jobIncomingCredit } from '../lib/cashUp';
+import {
+  estimatesToFollowUp,
+  followUpCounts,
+  lastFollowUpText,
+  waitingText,
+} from '../lib/estimate';
+import { comebackJobs, comebackLagText } from '../lib/comeback';
 import { Badge, Button, Empty, PageHeader } from './ui';
 import JobModal from './JobModal';
 import PaymentModal from './PaymentModal';
+import QuickSaleModal from './QuickSaleModal';
+import FollowUpButtons from './FollowUpButtons';
 
 const PAY_FLAG: Record<PaymentStatus, string> = {
   paid: 'Paid',
   partial: 'Partial',
   unpaid: 'Unpaid',
 };
+
+/** How many quotes the follow-up card shows before the chip filter takes over. */
+const FOLLOW_UPS_SHOWN = 5;
 
 function payFlagClass(status: PaymentStatus): string {
   return `paid-flag ${status}`;
@@ -35,7 +48,9 @@ export default function Jobs() {
   const [filter, setFilter] = useState<'all' | JobStatus>('all');
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<Job | null>(null);
+  const [repeating, setRepeating] = useState<Job | null>(null);
   const [creating, setCreating] = useState(false);
+  const [quickSelling, setQuickSelling] = useState(false);
   const [paying, setPaying] = useState<Job | null>(null);
 
   /**
@@ -44,7 +59,6 @@ export default function Jobs() {
    * user confirms it.
    */
   function deleteWarning(job: Job, held: ReturnType<typeof jobHeldMoney>): string {
-    const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
     const lines = [
       `Work order #${job.number} still holds money.`,
       '',
@@ -111,6 +125,19 @@ export default function Jobs() {
   const countFor = (status: JobStatus) =>
     state.jobs.filter((job) => job.status === status).length;
 
+  // A quote the customer has not answered goes to the top of the page, so no
+  // estimate is forgotten.
+  const followUps = estimatesToFollowUp(state.jobs);
+  const answers = followUpCounts(followUps);
+  const answered = answers.yes + answers.no + answers.noAnswer;
+  const lostQuotes = answers.no + answers.noAnswer;
+  const answerParts = [
+    answers.yes > 0 ? `${answers.yes} yes` : '',
+    answers.no > 0 ? `${answers.no} no` : '',
+    answers.noAnswer > 0 ? plural(answers.noAnswer, 'no answer') : '',
+  ].filter(Boolean);
+  const comebacks = comebackJobs(state.jobs);
+
   const openJobs = state.jobs.filter((job) => job.status !== 'completed');
   const outstanding = state.jobs
     .filter((job) => job.status !== 'estimate')
@@ -133,10 +160,110 @@ export default function Jobs() {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
+            <Button variant="secondary" onClick={() => setQuickSelling(true)}>
+              Quick sale
+            </Button>
             <Button onClick={() => setCreating(true)}>New work order</Button>
           </>
         }
       />
+
+      {comebacks.length > 0 ? (
+        <section className="card">
+          <div className="card-head head-stack">
+            <h2>Comebacks</h2>
+            <span className="muted">{plural(comebacks.length, 'comeback')} logged</span>
+          </div>
+          <ul className="rows wrap-lines stack-rows">
+            {comebacks.map((job) => {
+              const customer = state.customers.find((c) => c.id === job.customerId);
+              const vehicle = state.vehicles.find((v) => v.id === job.vehicleId);
+              const lag = comebackLagText(job);
+              return (
+                <li key={job.id}>
+                  <button
+                    className="row row-button"
+                    onClick={() => setEditing(job)}
+                    aria-label={`Open comeback #${job.number} for ${customer?.name ?? 'customer'}`}
+                  >
+                    <span className="row-main">
+                      <span className="row-title">
+                        <span className="job-num">#{job.number}</span>{' '}
+                        {customer?.name ?? 'Customer'}
+                      </span>
+                      <span className="row-sub">
+                        {vehicleName(vehicle)}
+                        {vehicle?.plate ? ` · ${vehicle.plate}` : ''}
+                      </span>
+                      <span className="row-sub">{job.comeback?.note}</span>
+                      {lag ? <span className="row-sub">{lag}</span> : null}
+                    </span>
+                    <span className="row-side">
+                      <Badge tone="amber">Comeback</Badge>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ) : null}
+
+      {followUps.length > 0 ? (
+        <section className="card">
+          <div className="card-head head-stack">
+            <h2>Estimates to follow up</h2>
+            <span className="muted">{plural(followUps.length, 'quote')} still open</span>
+          </div>
+          <ul className="rows wrap-lines stack-rows">
+            {followUps.slice(0, FOLLOW_UPS_SHOWN).map((job) => {
+              const customer = state.customers.find((c) => c.id === job.customerId);
+              const vehicle = state.vehicles.find((v) => v.id === job.vehicleId);
+              const waiting = waitingText(job.createdAt);
+              const lastAsked = lastFollowUpText(job);
+              return (
+                <li key={job.id} className="follow-up-row">
+                  <button
+                    className="row row-button"
+                    onClick={() => setEditing(job)}
+                    aria-label={`Open estimate #${job.number} for ${customer?.name ?? 'customer'}`}
+                  >
+                    <span className="row-main">
+                      <span className="row-title">
+                        <span className="job-num">#{job.number}</span>{' '}
+                        {customer?.name ?? 'Customer'}
+                      </span>
+                      <span className="row-sub">
+                        {vehicleName(vehicle)}
+                        {vehicle?.plate ? ` · ${vehicle.plate}` : ''}
+                      </span>
+                      {lastAsked ? <span className="row-sub">{lastAsked}</span> : null}
+                    </span>
+                    <span className="row-side">
+                      <span className="amount">{money(jobTotals(job, state.taxRate).total)}</span>
+                      {waiting ? <Badge tone="slate">{waiting}</Badge> : null}
+                    </span>
+                  </button>
+                  <FollowUpButtons job={job} />
+                </li>
+              );
+            })}
+          </ul>
+          {answered > 0 ? (
+            <p className="muted follow-up-summary">
+              Last answers: {answerParts.join(' · ')}.{' '}
+              {lostQuotes > 0
+                ? `Lost: ${plural(lostQuotes, 'quote')} (no or no answer).`
+                : 'Every answer was yes.'}
+            </p>
+          ) : null}
+          {followUps.length > FOLLOW_UPS_SHOWN ? (
+            <button className="link" onClick={() => setFilter('estimate')}>
+              See all estimates
+            </button>
+          ) : null}
+        </section>
+      ) : null}
 
       <div className="chips">
         <button
@@ -190,7 +317,10 @@ export default function Jobs() {
                     <tr key={job.id}>
                       <td>
                         <span className="cell-title job-num">#{job.number}</span>
-                        <span className="cell-sub">{job.items.length} line items</span>
+                        <span className="cell-sub">
+                          {job.items.length} line items
+                          {job.photos?.length ? ` · ${plural(job.photos.length, 'photo')}` : ''}
+                        </span>
                       </td>
                       <td>
                         <span className="cell-title">{customer?.name ?? 'Customer'}</span>
@@ -305,6 +435,9 @@ export default function Jobs() {
                       <span className={`row-sub${overdue ? ' overdue' : ''}`}>
                         Promised {prettyDate(job.promisedAt)}
                       </span>
+                      {job.photos?.length ? (
+                        <span className="row-sub">{plural(job.photos.length, 'photo')}</span>
+                      ) : null}
                       <span className="row-sub">
                         {pay.balance > 0
                           ? `Balance ${money(pay.balance)} · paid ${money(pay.paid)}`
@@ -357,15 +490,25 @@ export default function Jobs() {
         )}
       </section>
 
-      {creating || editing ? (
+      {creating || editing || repeating ? (
         <JobModal
+          key={editing ? `edit-${editing.id}` : repeating ? `repeat-${repeating.id}` : 'new'}
           job={editing}
+          repeatOf={repeating}
+          onRepeat={(job) => {
+            setCreating(false);
+            setEditing(null);
+            setRepeating(job);
+          }}
           onClose={() => {
             setCreating(false);
             setEditing(null);
+            setRepeating(null);
           }}
         />
       ) : null}
+
+      {quickSelling ? <QuickSaleModal onClose={() => setQuickSelling(false)} /> : null}
 
       {paying ? <PaymentModal job={paying} onClose={() => setPaying(null)} /> : null}
     </div>
