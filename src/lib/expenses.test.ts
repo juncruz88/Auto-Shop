@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { Expense } from '../types';
 import {
   EXPENSE_CATEGORIES,
-  EXPENSE_CATEGORY_LABEL,
   expensesInPeriod,
   expensesNewestFirst,
   isExpenseCategory,
@@ -25,7 +24,7 @@ const expense = (
 
 describe('shop expenses', () => {
   it('names each category', () => {
-    expect(EXPENSE_CATEGORIES.map((id) => EXPENSE_CATEGORY_LABEL[id])).toEqual([
+    expect(EXPENSE_CATEGORIES.map((category) => category.label)).toEqual([
       'Rent',
       'Utilities',
       'Wages',

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useShop } from '../store';
 import type { ExpenseCategory } from '../types';
 import { today, uid } from '../lib/format';
-import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABEL } from '../lib/expenses';
+import { EXPENSE_CATEGORIES } from '../lib/expenses';
 import { Button, Field, Modal } from './ui';
 
 export default function ExpenseModal({ onClose }: { onClose: () => void }) {
@@ -27,7 +27,7 @@ export default function ExpenseModal({ onClose }: { onClose: () => void }) {
         : `Records ${money(amount)} as a shop expense.`;
 
   function save() {
-    if (!valid || amount === null) return;
+    if (amount === null || !description.trim() || !date) return;
     dispatch({
       type: 'expense/add',
       expense: {
@@ -88,9 +88,9 @@ export default function ExpenseModal({ onClose }: { onClose: () => void }) {
             value={category}
             onChange={(event) => setCategory(event.target.value as ExpenseCategory)}
           >
-            {EXPENSE_CATEGORIES.map((id) => (
-              <option key={id} value={id}>
-                {EXPENSE_CATEGORY_LABEL[id]}
+            {EXPENSE_CATEGORIES.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.label}
               </option>
             ))}
           </select>

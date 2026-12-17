@@ -2,24 +2,20 @@ import type { Expense, ExpenseCategory } from '../types';
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
-export const EXPENSE_CATEGORIES: readonly ExpenseCategory[] = [
-  'rent',
-  'utilities',
-  'wages',
-  'supplies',
-  'other',
+export const EXPENSE_CATEGORIES: { id: ExpenseCategory; label: string }[] = [
+  { id: 'rent', label: 'Rent' },
+  { id: 'utilities', label: 'Utilities' },
+  { id: 'wages', label: 'Wages' },
+  { id: 'supplies', label: 'Shop supplies' },
+  { id: 'other', label: 'Other' },
 ];
 
-export const EXPENSE_CATEGORY_LABEL: Record<ExpenseCategory, string> = {
-  rent: 'Rent',
-  utilities: 'Utilities',
-  wages: 'Wages',
-  supplies: 'Shop supplies',
-  other: 'Other',
-};
+export const EXPENSE_CATEGORY_LABEL = Object.fromEntries(
+  EXPENSE_CATEGORIES.map((category) => [category.id, category.label]),
+) as Record<ExpenseCategory, string>;
 
 export function isExpenseCategory(value: unknown): value is ExpenseCategory {
-  return typeof value === 'string' && (EXPENSE_CATEGORIES as readonly string[]).includes(value);
+  return typeof value === 'string' && EXPENSE_CATEGORIES.some((category) => category.id === value);
 }
 
 export interface ExpenseTotal {
