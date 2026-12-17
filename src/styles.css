@@ -1577,7 +1577,8 @@ textarea {
   }
 
   .print-sheet .tax-paper {
-    padding: 0;
+    /* The sheet can print with no browser margin, like the Android sheet. */
+    padding: 14mm;
     border: 0;
     border-radius: 0;
     font-size: 12pt;
