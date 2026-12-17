@@ -7,6 +7,7 @@ import type {
   CreditMove,
   Customer,
   DayClose,
+  Expense,
   Job,
   JobPhoto,
   JobStatus,
@@ -20,6 +21,7 @@ import type {
 import { CURRENCIES, addDays, jobTotals, plural, today, uid } from './format';
 import { markOffDeviceSave } from './backupHealth';
 import { MAX_JOB_PHOTOS, MAX_TOTAL_PHOTO_CHARS, photoDataOk } from './photos';
+import { isExpenseCategory } from './expenses';
 
 declare global {
   interface Window {
@@ -495,6 +497,36 @@ function appointmentsFrom(
   return { items, skipped };
 }
 
+function expensesFrom(input: unknown[]): { items: Expense[]; skipped: number } {
+  const seen = new Set<string>();
+  const items: Expense[] = [];
+  let skipped = 0;
+  for (const entry of input) {
+    if (!isObject(entry)) {
+      skipped += 1;
+      continue;
+    }
+    const id = cleanText(entry.id, 64) || uid();
+    const description = cleanText(entry.description, 80);
+    const amount = Math.round(clampNumber(entry.amount, 0, 0, MAX_PRICE) * 100) / 100;
+    const date = dateOr(entry.date, '');
+    if (seen.has(id) || !description || amount <= 0 || !date) {
+      skipped += 1;
+      continue;
+    }
+    seen.add(id);
+    items.push({
+      id,
+      date,
+      category: isExpenseCategory(entry.category) ? entry.category : 'other',
+      description,
+      amount,
+      createdAt: isoOr(entry.createdAt),
+    });
+  }
+  return { items, skipped };
+}
+
 function dayClosesFrom(input: unknown[]): { items: DayClose[]; skipped: number } {
   const seen = new Set<string>();
   const items: DayClose[] = [];
@@ -621,6 +653,9 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
     customerIds,
     vehicleMap,
   );
+  const expenses = expensesFrom(
+    Array.isArray(candidate.expenses) ? (candidate.expenses as unknown[]) : [],
+  );
   const dayCloses = dayClosesFrom(
     Array.isArray(candidate.dayCloses) ? (candidate.dayCloses as unknown[]) : [],
   );
@@ -633,6 +668,7 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
   if (payments.skipped) notes.push(`${plural(payments.skipped, 'payment')} skipped`);
   if (moves.skipped) notes.push(`${plural(moves.skipped, 'credit movement')} skipped`);
   if (appointments.skipped) notes.push(`${plural(appointments.skipped, 'appointment')} skipped`);
+  if (expenses.skipped) notes.push(`${plural(expenses.skipped, 'expense')} skipped`);
   if (dayCloses.skipped) notes.push(`${plural(dayCloses.skipped, 'closed day')} skipped`);
 
   const jobsList = jobs.items;
@@ -647,6 +683,7 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
       jobs: jobsList,
       payments: [...migrated, ...payments.items],
       creditMoves: moves.items,
+      expenses: expenses.items,
       dayCloses: dayCloses.items,
       appointments: appointments.items,
       moneyLog: moneyLogFrom(

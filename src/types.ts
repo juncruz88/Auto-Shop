@@ -146,6 +146,20 @@ export interface CreditMove {
   createdAt: string;
 }
 
+export type ExpenseCategory = 'rent' | 'utilities' | 'wages' | 'supplies' | 'other';
+
+/** Money the shop paid to run, such as rent or an electric bill. */
+export interface Expense {
+  id: ID;
+  /** Calendar day the shop paid, `YYYY-MM-DD`. */
+  date: string;
+  category: ExpenseCategory;
+  /** What the shop paid for, in the shop's words. */
+  description: string;
+  amount: number;
+  createdAt: string;
+}
+
 export interface Appointment {
   id: ID;
   customerId: ID;
@@ -218,6 +232,8 @@ export interface AppState {
   jobs: Job[];
   payments: Payment[];
   creditMoves: CreditMove[];
+  /** Shop expenses, newest first. Older backups have none. */
+  expenses?: Expense[];
   dayCloses: DayClose[];
   appointments: Appointment[];
   settings: ShopSettings;

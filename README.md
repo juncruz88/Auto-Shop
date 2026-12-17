@@ -167,8 +167,8 @@ Use the shop on two phones by moving a backup file between them. On the other ph
 **Shop settings** and tap **Download backup**. Send that file to this phone, then open
 **Shop settings** → **Backup & restore** and tap **Add work from another phone**.
 
-The app adds the customers, vehicles, work orders, payments, credit moves, catalog items,
-appointments and photos that this phone does not have. Records this phone already has stay as
+The app adds the customers, vehicles, work orders, payments, credit moves, shop expenses,
+catalog items, appointments and photos that this phone does not have. Records this phone already has stay as
 they are. A new work order whose number is already in use takes the next free number. Shop
 settings, closed days and the stock of parts already here stay as they are on this phone.
 Payments dated on a closed day are left out. So are credit moves from a work order this phone
@@ -185,12 +185,26 @@ A work order shows **what this work order earns** under its labor and parts line
 without tax, minus the cost of the lines. No cost figure appears on the invoice or the receipt the
 customer gets.
 
-**Collections** shows a **Profit report** card for this week, this month and all time. Profit is the
-billed amount without tax, minus the cost of the lines, on work orders that are completed. A line
-with no cost counts as no cost, so the card names how many such lines there are.
+**Collections** shows a **Profit after expenses** card for this week, this month and all time.
+Profit is the billed amount without tax, minus the cost of the lines and the shop expenses, on work
+orders that are completed. A line with no cost counts as no cost, so the card names how many such
+lines there are.
 
 A work order completed before the app saved a completion date counts from the last day it took money,
 or from the day it opened. The card says how many work orders it dated that way.
+
+## Shop expenses
+
+**Collections** shows a **Shop expenses** card for the costs of running the shop: rent, utilities,
+wages, shop supplies and other costs. Tap **Add expense**, type what the shop paid for and the
+amount, choose a category and the day, then tap **Save expense**. Tap **Delete** on a row to remove
+it.
+
+The **Profit after expenses** card takes these expenses off the profit for the week, the month and
+all time. Expenses count only in the profit report. Cash-up totals use the day's receipts and
+refunds.
+
+Expenses travel with a backup file and with **Add work from another phone**.
 
 ## Parts cost and margin
 

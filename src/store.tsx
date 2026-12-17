@@ -18,6 +18,7 @@ import type {
   CreditMove,
   Customer,
   DayClose,
+  Expense,
   ID,
   Job,
   JobPhoto,
@@ -55,6 +56,7 @@ import { loadStoredState, type LoadedShopState } from './lib/startup';
 import { photoLimitReason, photoTotalChars } from './lib/photos';
 import { mergeBackup } from './lib/merge';
 import { addQuickSale, type QuickSaleInput } from './lib/quickSale';
+import { isExpenseCategory } from './lib/expenses';
 
 const STORAGE_KEY = 'ridgeline-autoshop-v1';
 
@@ -72,6 +74,8 @@ export type Action =
   | { type: 'payment/delete'; id: ID }
   | { type: 'credit/move'; move: CreditMove }
   | { type: 'credit/delete'; id: ID }
+  | { type: 'expense/add'; expense: Expense }
+  | { type: 'expense/delete'; id: ID }
   | { type: 'day/close'; close: DayClose }
   | { type: 'day/reopen'; date: string; reason?: string }
   | { type: 'item/save'; item: CatalogItem }
@@ -485,6 +489,37 @@ export function reducer(state: AppState, action: Action): AppState {
           detail: `${move.kind === 'refund' ? 'Refund' : 'Credit move'} undone`,
         }),
       };
+    }
+
+    case 'expense/add': {
+      const expense = action.expense;
+      const amount = Math.round(expense.amount * 100) / 100;
+      const description = expense.description.trim().slice(0, 80);
+      if (
+        !expense.id ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(expense.date) ||
+        !isExpenseCategory(expense.category) ||
+        !description ||
+        !Number.isFinite(amount) ||
+        amount <= 0
+      ) {
+        return state;
+      }
+      const clean: Expense = {
+        id: expense.id,
+        date: expense.date,
+        category: expense.category,
+        description,
+        amount,
+        createdAt: expense.createdAt,
+      };
+      return { ...state, expenses: [clean, ...(state.expenses ?? [])] };
+    }
+
+    case 'expense/delete': {
+      const expenses = state.expenses ?? [];
+      if (!expenses.some((expense) => expense.id === action.id)) return state;
+      return { ...state, expenses: expenses.filter((expense) => expense.id !== action.id) };
     }
 
     case 'day/close': {

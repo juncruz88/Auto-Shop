@@ -2638,6 +2638,15 @@ textarea {
   gap: 10px;
 }
 
+/* Profit figures stack on a narrow phone, so each money line stays whole. */
+.profit-figures {
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+
+.profit-figures .cash-figure strong {
+  overflow-wrap: anywhere;
+}
+
 .cash-figure {
   display: flex;
   flex-direction: column;

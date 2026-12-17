@@ -10,6 +10,7 @@ export interface MergeCounts {
   jobs: number;
   payments: number;
   creditMoves: number;
+  expenses: number;
   appointments: number;
   /** Records already on this phone. Their copy on this phone stays. */
   kept: number;
@@ -45,6 +46,7 @@ export function mergeBackup(local: AppState, incoming: AppState): MergeResult {
     jobs: 0,
     payments: 0,
     creditMoves: 0,
+    expenses: 0,
     appointments: 0,
     kept: 0,
     renumbered: 0,
@@ -168,6 +170,19 @@ export function mergeBackup(local: AppState, incoming: AppState): MergeResult {
     counts.creditMoves += 1;
   }
 
+  const localExpenses = local.expenses ?? [];
+  const expenseIds = new Set(localExpenses.map((expense) => expense.id));
+  const expenses = [...localExpenses];
+  for (const expense of incoming.expenses ?? []) {
+    if (expenseIds.has(expense.id)) {
+      counts.kept += 1;
+      continue;
+    }
+    expenseIds.add(expense.id);
+    expenses.push(expense);
+    counts.expenses += 1;
+  }
+
   const appointmentIds = new Set(local.appointments.map((appointment) => appointment.id));
   const appointments = [...local.appointments];
   for (const appointment of incoming.appointments) {
@@ -192,6 +207,7 @@ export function mergeBackup(local: AppState, incoming: AppState): MergeResult {
       jobs,
       payments,
       creditMoves,
+      expenses,
       appointments,
       nextJobNumber: nextNumber,
     },
@@ -206,6 +222,7 @@ const ADDED_KEYS: (keyof MergeCounts)[] = [
   'jobs',
   'payments',
   'creditMoves',
+  'expenses',
   'appointments',
 ];
 

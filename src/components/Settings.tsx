@@ -34,6 +34,7 @@ const MERGE_LINES: { key: keyof MergeCounts; label: string }[] = [
   { key: 'vehicles', label: 'vehicle' },
   { key: 'payments', label: 'payment' },
   { key: 'creditMoves', label: 'credit move' },
+  { key: 'expenses', label: 'expense' },
   { key: 'items', label: 'catalog item' },
   { key: 'appointments', label: 'appointment' },
 ];

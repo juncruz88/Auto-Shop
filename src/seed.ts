@@ -347,6 +347,7 @@ export function seedState(): AppState {
     jobs,
     payments,
     creditMoves: [refund],
+    expenses: [],
     dayCloses: [],
     appointments,
     settings: { shopName: 'Ridgeline Auto Service', currency: 'PHP' },

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Payments from './Payments';
 import { addDays, today } from '../lib/format';
-import type { CreditMove, Job, Payment } from '../types';
+import type { CreditMove, Expense, Job, Payment } from '../types';
 
 const mocks = vi.hoisted(() => {
   const job: Job = {
@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => {
     jobs: [job],
     payments: [] as Payment[],
     creditMoves: [] as CreditMove[],
+    expenses: [] as Expense[],
     dayCloses: [],
     appointments: [],
     settings: { shopName: 'Ridgeline Auto Service', currency: 'PHP' },
@@ -89,6 +90,7 @@ describe('collections page money safety', () => {
     mocks.state.jobs = [mocks.job];
     mocks.state.payments = [];
     mocks.state.creditMoves = [];
+    mocks.state.expenses = [];
     confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
   });
 
@@ -332,5 +334,87 @@ describe('sales and tax by month', () => {
     expect(card.textContent).toContain('₱25.00');
     expect(card.textContent).toContain('₱275.00');
     expect(card.textContent).toContain('1 work order');
+  });
+});
+
+describe('shop expenses and profit after costs', () => {
+  beforeEach(() => {
+    mocks.dispatch.mockClear();
+    mocks.state.jobs = [mocks.job];
+    mocks.state.payments = [];
+    mocks.state.creditMoves = [];
+    mocks.state.expenses = [];
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    mocks.state.expenses = [];
+  });
+
+  it('opens the add expense dialog from the Shop expenses card', () => {
+    render(<Payments />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add expense' }));
+
+    expect(screen.getByRole('dialog', { name: 'Add expense' })).toBeTruthy();
+  });
+
+  it('shows profit after line costs and shop expenses', () => {
+    const day = today();
+    mocks.state.jobs = [
+      {
+        ...mocks.job,
+        completedAt: `${day}T10:00:00.000Z`,
+        items: [{ ...mocks.job.items[0], unitPrice: 100, cost: 40 }],
+      },
+    ];
+    mocks.state.expenses = [
+      {
+        id: 'exp-1',
+        date: day,
+        category: 'utilities',
+        description: 'Electric bill',
+        amount: 25,
+        createdAt: `${day}T09:00:00.000Z`,
+      },
+    ];
+
+    render(<Payments />);
+
+    const card = screen
+      .getByRole('heading', { name: 'Profit after expenses' })
+      .closest('.card') as HTMLElement;
+    const allTime = within(card).getByText('All time').closest('.cash-figure') as HTMLElement;
+    expect(allTime.textContent).toContain('₱35.00');
+    expect(allTime.textContent).toContain('Billed ₱100.00 · cost ₱40.00');
+    expect(allTime.textContent).toContain('Expenses ₱25.00 · 1 expense');
+  });
+
+  it('lists an expense and asks before deleting it', () => {
+    const expense: Expense = {
+      id: 'exp-1',
+      date: today(),
+      category: 'rent',
+      description: 'Shop rent',
+      amount: 800,
+      createdAt: `${today()}T08:00:00.000Z`,
+    };
+    mocks.state.expenses = [expense];
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+    render(<Payments />);
+
+    const card = screen
+      .getByRole('heading', { name: 'Shop expenses' })
+      .closest('.card') as HTMLElement;
+    expect(card.textContent).toContain('Shop rent');
+    expect(card.textContent).toContain('Rent');
+    expect(card.textContent).toContain('₱800.00 in total');
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Delete expense Shop rent' }));
+
+    expect(confirm).toHaveBeenCalledWith('Delete this ₱800.00 expense?');
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'expense/delete', id: 'exp-1' });
   });
 });

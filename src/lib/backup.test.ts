@@ -491,4 +491,38 @@ describe('readBackup', () => {
     });
     expect(preview.state.creditMoves[1].toJobId).toBeUndefined();
   });
+
+  it('restores shop expenses and repairs bad ones', () => {
+    const raw = fixture();
+    (raw as Record<string, unknown>).expenses = [
+      {
+        id: 'exp-1',
+        date: '2026-02-03',
+        category: 'utilities',
+        description: ' Electric bill ',
+        amount: 1250.5,
+        createdAt: CREATED,
+      },
+      { id: 'exp-2', date: 'bad', category: 'rent', description: 'Rent', amount: 800 },
+      { id: 'exp-3', date: '2026-02-03', category: 'utilities', description: '  ', amount: 100 },
+      { id: 'exp-4', date: '2026-02-04', category: 'mystery', description: 'Other cost', amount: 50 },
+    ];
+
+    const preview = readBackup(backup(raw), FALLBACK);
+
+    expect(preview.notes).toEqual(['2 expenses skipped']);
+    expect(preview.state.expenses).toHaveLength(2);
+    expect(preview.state.expenses?.[0]).toMatchObject({
+      id: 'exp-1',
+      date: '2026-02-03',
+      category: 'utilities',
+      description: 'Electric bill',
+      amount: 1250.5,
+    });
+    expect(preview.state.expenses?.[1]).toMatchObject({
+      id: 'exp-4',
+      category: 'other',
+      amount: 50,
+    });
+  });
 });

@@ -243,6 +243,51 @@ describe('mergeBackup', () => {
     expect(added?.photos?.map((entry) => entry.id)).toEqual(['p1']);
   });
 
+  it('adds expenses from another phone and keeps ones already here', () => {
+    const local = state({
+      expenses: [
+        {
+          id: 'exp-1',
+          date: '2026-01-02',
+          category: 'rent',
+          description: 'Local rent',
+          amount: 800,
+          createdAt: CREATED,
+        },
+      ],
+    });
+    const incoming = state({
+      expenses: [
+        {
+          id: 'exp-1',
+          date: '2026-01-02',
+          category: 'rent',
+          description: 'Other rent',
+          amount: 900,
+          createdAt: CREATED,
+        },
+        {
+          id: 'exp-2',
+          date: '2026-01-03',
+          category: 'utilities',
+          description: 'Power',
+          amount: 300,
+          createdAt: CREATED,
+        },
+      ],
+    });
+
+    const { state: next, counts } = mergeBackup(local, incoming);
+
+    expect(counts.expenses).toBe(1);
+    expect(counts.kept).toBe(5);
+    expect(mergeAdded(counts)).toBe(true);
+    expect(next.expenses?.map((expense) => expense.description)).toEqual([
+      'Local rent',
+      'Power',
+    ]);
+  });
+
   it('reports when a backup adds nothing new', () => {
     const local = state();
     const { counts } = mergeBackup(local, local);

@@ -18,9 +18,16 @@ import { isDayClosed } from '../lib/cashUp';
 import { customerDebts } from '../lib/aging';
 import { periodProfit } from '../lib/profit';
 import { periodSalesTax } from '../lib/salesTax';
+import {
+  EXPENSE_CATEGORY_LABEL,
+  expensesInPeriod,
+  expensesNewestFirst,
+  profitAfterExpenses,
+} from '../lib/expenses';
 import { Badge, Button, Empty, PageHeader, Stat } from './ui';
 import { UndoBar, useUndo } from './UndoBar';
 import JobModal from './JobModal';
+import ExpenseModal from './ExpenseModal';
 
 /** One period's receipts and refunds, by method, with a total row. */
 function PeriodTable({
@@ -98,6 +105,7 @@ export default function Payments() {
   const thisMonth = today().slice(0, 7);
   const [month, setMonth] = useState(thisMonth);
   const [openJobId, setOpenJobId] = useState<ID | null>(null);
+  const [addingExpense, setAddingExpense] = useState(false);
   const { offer, offerUndo, clearUndo } = useUndo();
 
   const closed = isDayClosed(state.dayCloses, date);
@@ -120,6 +128,11 @@ export default function Payments() {
   const weekProfit = periodProfit(state.jobs, state.payments, week.from, week.to);
   const monthProfit = periodProfit(state.jobs, state.payments, monthDays.from, monthDays.to);
   const allProfit = periodProfit(state.jobs, state.payments);
+  const expenses = state.expenses ?? [];
+  const expenseList = expensesNewestFirst(expenses);
+  const weekExpenses = expensesInPeriod(expenses, week.from, week.to);
+  const monthExpenses = expensesInPeriod(expenses, monthDays.from, monthDays.to);
+  const allExpenses = expensesInPeriod(expenses);
   const taxDays = monthRange(`${month}-01`);
   const salesTax = periodSalesTax(
     state.jobs,
@@ -470,37 +483,95 @@ export default function Payments() {
 
       <section className="card">
         <div className="card-head head-stack">
-          <h2>Profit report</h2>
-          <span className="muted">Completed work orders, without tax</span>
+          <h2>Shop expenses</h2>
+          <Button variant="secondary" size="sm" onClick={() => setAddingExpense(true)}>
+            Add expense
+          </Button>
         </div>
-        {allProfit.jobCount === 0 ? (
+        {expenseList.length === 0 ? (
+          <Empty
+            title="No expenses yet"
+            text="Add rent, bills or supplies to see profit after costs."
+          />
+        ) : (
+          <>
+            <ul className="rows wrap-lines">
+              {expenseList.map((expense) => (
+                <li key={expense.id} className="row">
+                  <div className="row-main">
+                    <span className="row-title">{expense.description}</span>
+                    <span className="row-sub">
+                      {prettyDate(expense.date)} · {EXPENSE_CATEGORY_LABEL[expense.category]}
+                    </span>
+                  </div>
+                  <div className="row-side">
+                    <span className="amount">{money(expense.amount)}</span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`Delete expense ${expense.description}`}
+                      onClick={() => {
+                        if (window.confirm(`Delete this ${money(expense.amount)} expense?`)) {
+                          dispatch({ type: 'expense/delete', id: expense.id });
+                        }
+                      }}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <p className="muted profit-note">
+              {money(allExpenses.total)} in total · {plural(allExpenses.count, 'expense')}.
+              Expenses count only in the profit report. Cash-up totals use the day's receipts and
+              refunds.
+            </p>
+          </>
+        )}
+      </section>
+
+      <section className="card">
+        <div className="card-head head-stack">
+          <h2>Profit after expenses</h2>
+          <span className="muted">Completed work orders, without tax, less shop expenses</span>
+        </div>
+        {allProfit.jobCount === 0 && allExpenses.count === 0 ? (
           <Empty
             title="No completed work orders yet"
             text="Mark a work order completed to count its profit here."
           />
         ) : (
           <>
-            <div className="cash-figures">
+            <div className="cash-figures profit-figures">
               {[
-                { label: 'This week', totals: weekProfit },
-                { label: 'This month', totals: monthProfit },
-                { label: 'All time', totals: allProfit },
+                { label: 'This week', profit: weekProfit, spent: weekExpenses },
+                { label: 'This month', profit: monthProfit, spent: monthExpenses },
+                { label: 'All time', profit: allProfit, spent: allExpenses },
               ].map((entry) => (
                 <div className="cash-figure" key={entry.label}>
                   <span className="cell-sub">{entry.label}</span>
-                  <strong>{money(entry.totals.profit)}</strong>
+                  <strong>
+                    {money(profitAfterExpenses(entry.profit.profit, entry.spent.total))}
+                  </strong>
                   <span className="muted">
-                    Billed {money(entry.totals.billed)} · cost {money(entry.totals.cost)}
+                    Billed {money(entry.profit.billed)} · cost {money(entry.profit.cost)}
+                  </span>
+                  <span className="muted">
+                    Expenses {money(entry.spent.total)}
+                    {entry.spent.count > 0 ? ` · ${plural(entry.spent.count, 'expense')}` : ''}
                   </span>
                 </div>
               ))}
             </div>
             <p className="muted profit-note">
-              Profit is what you billed without tax and after any senior or PWD discount, minus
-              the cost on each line.{' '}
-              {allProfit.costMissing > 0
-                ? `Add a cost to ${plural(allProfit.costMissing, 'line')} to make this figure exact.`
-                : 'Every line on a completed work order has a cost.'}
+              Profit after expenses is what you billed without tax and after any senior or PWD
+              discount, minus the cost on each line and shop expenses.{' '}
+              {allProfit.jobCount === 0
+                ? 'No work order is completed yet, so this is only the shop expenses.'
+                : allProfit.costMissing > 0
+                  ? `Add a cost to ${plural(allProfit.costMissing, 'line')} to make this figure exact.`
+                  : 'Every line on a completed work order has a cost.'}
               {undatedNote ? ` ${undatedNote}` : ''}
             </p>
           </>
@@ -690,6 +761,8 @@ export default function Payments() {
       </section>
 
       {openJob ? <JobModal job={openJob} onClose={() => setOpenJobId(null)} /> : null}
+
+      {addingExpense ? <ExpenseModal onClose={() => setAddingExpense(false)} /> : null}
 
       <UndoBar
         offer={offer}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { reducer } from './store';
-import type { AppState, CreditMove, DayClose, Job, JobPhoto, Payment } from './types';
+import type { AppState, CreditMove, DayClose, Expense, Job, JobPhoto, Payment } from './types';
 import { jobHeldMoney, jobPaymentTotals } from './lib/payments';
 import { dayCloseOn, isDayClosed } from './lib/cashUp';
 import { formatMoney, today } from './lib/format';
@@ -793,6 +793,61 @@ describe('quickSale/save', () => {
         sale: { service: 'Tire patch', amount: 100, method: 'cash' },
       }),
     ).toBe(closed);
+  });
+});
+
+describe('expense/add and expense/delete', () => {
+  const expense = (overrides: Partial<Expense> = {}): Expense => ({
+    id: 'exp-1',
+    date: '2026-12-17',
+    category: 'utilities',
+    description: 'Electric bill',
+    amount: 1250.5,
+    createdAt: '2026-12-17T09:00:00.000Z',
+    ...overrides,
+  });
+
+  it('adds an expense at the front of the list', () => {
+    const state = shopState([], []);
+    const next = reducer(state, { type: 'expense/add', expense: expense() });
+
+    expect(next.expenses).toEqual([expense()]);
+
+    const second = reducer(next, {
+      type: 'expense/add',
+      expense: expense({ id: 'exp-2', description: '  Shop rent  ', amount: 800 }),
+    });
+
+    expect(second.expenses?.map((entry) => entry.description)).toEqual([
+      'Shop rent',
+      'Electric bill',
+    ]);
+  });
+
+  it('refuses a blank description, a zero amount, a bad date or an unknown category', () => {
+    const state = shopState([], []);
+
+    expect(
+      reducer(state, { type: 'expense/add', expense: expense({ description: '   ' }) }),
+    ).toBe(state);
+    expect(reducer(state, { type: 'expense/add', expense: expense({ amount: 0 }) })).toBe(state);
+    expect(
+      reducer(state, { type: 'expense/add', expense: expense({ date: '17/12/2026' }) }),
+    ).toBe(state);
+    expect(
+      reducer(state, {
+        type: 'expense/add',
+        expense: expense({ category: 'tax' as never }),
+      }),
+    ).toBe(state);
+  });
+
+  it('deletes an expense and ignores a missing one', () => {
+    const added = reducer(shopState([], []), { type: 'expense/add', expense: expense() });
+    const next = reducer(added, { type: 'expense/delete', id: 'exp-1' });
+
+    expect(next.expenses).toEqual([]);
+    expect(reducer(next, { type: 'expense/delete', id: 'missing' })).toBe(next);
   });
 });
 

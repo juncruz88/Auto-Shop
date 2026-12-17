@@ -33,6 +33,26 @@ describe('loadStoredState', () => {
     expect(loaded.state.creditMoves).toEqual([]);
   });
 
+  it('keeps saved shop expenses and gives older saves an empty list', () => {
+    const saved = loadStoredState(
+      savedState({
+        expenses: [
+          {
+            id: 'exp-1',
+            date: '2026-12-01',
+            category: 'rent',
+            description: 'Shop rent',
+            amount: 800,
+            createdAt: '2026-12-01T09:00:00.000Z',
+          },
+        ],
+      }),
+    );
+
+    expect(saved.state.expenses).toEqual([expect.objectContaining({ id: 'exp-1', amount: 800 })]);
+    expect(loadStoredState(savedState()).state.expenses).toEqual([]);
+  });
+
   it('migrates a saved paid flag into a recorded payment', () => {
     const loaded = loadStoredState(
       savedState({
