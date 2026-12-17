@@ -435,7 +435,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.70</p>
+        <p class="muted" id="appVersion">Version 1.71</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -2277,7 +2277,7 @@ main{padding:12px 14px 96px}
   // Numbers for the picked report range as plain text, for a partner or a notes app.
   function rangeSummary() {
     var from = rangeStart(reportRange);
-    var to = reportRange === "today" ? startOfToday() + DAY : Infinity;
+    var to = from + (reportRange === "today" ? DAY : Infinity);
     var list = sales.filter(function (s) { return s.ts >= from && s.ts < to; });
     var total = list.reduce(function (a, s) { return a + s.total; }, 0);
     var cogs = cogsOf(list);
@@ -2291,9 +2291,10 @@ main{padding:12px 14px 96px}
     var floatAmt = floatCents();
     var bal = creditBalances();
     var still = Object.keys(bal).reduce(function (a, k) { return a + Math.max(0, bal[k].balance); }, 0);
-    var period = reportRange === "today" ? fmtDate(Date.now())
-      : reportRange === "all" ? "All time \u00B7 " + fmtDate(Date.now())
-      : rangeName(reportRange) + " \u00B7 " + fmtDate(from) + " \u2013 " + fmtDate(Date.now());
+    var now = fmtDate(Date.now());
+    var period = reportRange === "today" ? now
+      : reportRange === "all" ? "All time \u00B7 " + now
+      : rangeName(reportRange) + " \u00B7 " + fmtDate(from) + " \u2013 " + now;
 
     var text = "Tindahan POS \u00B7 " + summaryLabel() + "\n" + period + "\n\n" +
       "Sales: " + money(total) + " (" + count(list.length, "sale") + ")\n" +
