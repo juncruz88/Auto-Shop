@@ -200,8 +200,9 @@ main{padding:12px 14px 96px}
 .top li{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px dotted var(--line);font-size:13px;align-items:center}
 .top li:last-child{border:0}
 .rank{color:var(--muted);font-variant-numeric:tabular-nums;width:14px;flex:none;font-size:11px}
-.top .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.top .qty-sold{font-size:11px;color:var(--muted);white-space:nowrap}
+.top .nm{flex:1;min-width:0}
+.top .nm span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top .nm small{display:block;overflow:hidden;text-overflow:ellipsis;font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .top .rev{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:12.5px}
 .tx{list-style:none;margin:0;padding:0;max-height:250px;overflow:auto}
 .tx li{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:12px;align-items:baseline}
@@ -432,7 +433,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.64</p>
+        <p class="muted" id="appVersion">Version 1.65</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -2370,11 +2371,16 @@ main{padding:12px 14px 96px}
   function renderTop(list) {
     var map = {};
     list.forEach(function (s) {
+      var sum = s.items.reduce(function (a, it) { return a + it.price * it.qty; }, 0);
       s.items.forEach(function (it) {
         var k = it.name;
-        if (!map[k]) map[k] = { name: k, qty: 0, revenue: 0 };
+        var line = it.price * it.qty;
+        // Part of the sale discount that belongs to this line.
+        var off = sum > 0 ? Math.round(s.discount * line / sum) : 0;
+        if (!map[k]) map[k] = { name: k, qty: 0, revenue: 0, profit: 0 };
         map[k].qty += it.qty;
-        map[k].revenue += it.price * it.qty;
+        map[k].revenue += line;
+        map[k].profit += line - off - itemCost(it) * it.qty;
       });
     });
     var top = Object.keys(map).map(function (k) { return map[k]; })
@@ -2386,8 +2392,8 @@ main{padding:12px 14px 96px}
     }
     el("topList").innerHTML = top.map(function (t, i) {
       return '<li><span class="rank">' + (i + 1) + "</span>" +
-        '<span class="nm">' + esc(t.name) + "</span>" +
-        '<span class="qty-sold">' + t.qty + " sold</span>" +
+        '<span class="nm"><span>' + esc(t.name) + "</span>" +
+          "<small>" + t.qty + " sold \u00B7 profit " + money(t.profit) + "</small></span>" +
         '<span class="rev">' + money(t.revenue) + "</span></li>";
     }).join("");
   }
