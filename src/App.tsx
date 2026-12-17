@@ -95,10 +95,8 @@ export function App() {
     () => state.items.filter((item) => stockLevel(item.stock, item.lowAt) !== 'ok').length,
     [state.items],
   )
-  const owing = useMemo(
-    () => utangAccounts(state.sales, state.payments ?? []).filter(stillOwing),
-    [state.sales, state.payments],
-  )
+  const accounts = useMemo(() => utangAccounts(state.sales, state.payments ?? []), [state.sales, state.payments])
+  const owing = useMemo(() => accounts.filter(stillOwing), [accounts])
   const cartUnits = cart.reduce((sum, line) => sum + line.qty, 0)
   const cartTotal = round2(
     cart.reduce((sum, line) => {
@@ -379,7 +377,7 @@ export function App() {
         open={chargeOpen}
         total={cartTotal}
         units={cartUnits}
-        customers={owing.map((account) => account.name)}
+        customers={accounts.map((account) => account.name)}
         onClose={() => setChargeOpen(false)}
         onConfirm={charge}
       />

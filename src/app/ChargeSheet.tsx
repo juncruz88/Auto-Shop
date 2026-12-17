@@ -1,4 +1,4 @@
-import { X } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { Button } from '../components/Button'
@@ -9,6 +9,7 @@ import { SegmentedControl } from '../components/SegmentedControl'
 import { parseMoney } from '../lib/csv'
 import { figureFit, round2 } from '../lib/format'
 import { useStore } from '../lib/store'
+import { customerKey } from '../lib/utang'
 
 type How = 'cash' | 'utang'
 
@@ -16,7 +17,7 @@ type Props = {
   open: boolean
   total: number
   units: number
-  /** People on the utang book who still owe, most owed first. */
+  /** Everyone on the utang book, most owed first. */
   customers: string[]
   onClose: () => void
   /** A cash sale passes what was handed over; an utang sale passes the name. */
@@ -48,6 +49,10 @@ export function ChargeSheet({ open, total, units, customers, onClose, onConfirm 
   const shortBy = change !== null && change < 0 ? round2(-change) : 0
   const name = who.trim()
   const blocked = how === 'cash' ? shortBy > 0 : !name
+  // Typing narrows the list; a full name shows everyone again so another tap is one touch away.
+  const query = customerKey(who)
+  const exact = query !== '' && customers.some((one) => customerKey(one) === query)
+  const matches = query === '' || exact ? customers : customers.filter((one) => customerKey(one).includes(query))
 
   const close = () => {
     setReceived('')
@@ -58,7 +63,8 @@ export function ChargeSheet({ open, total, units, customers, onClose, onConfirm 
   const submit = () => {
     if (blocked) return
     if (how === 'utang') {
-      const utangName = name
+      // Keep the spelling the utang book already uses for this person.
+      const utangName = customers.find((one) => customerKey(one) === query) ?? name
       setWho('')
       onConfirm(undefined, utangName)
       return
@@ -171,17 +177,34 @@ export function ChargeSheet({ open, total, units, customers, onClose, onConfirm 
               </Field>
 
               {customers.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {customers.slice(0, 4).map((one) => (
-                    <button
-                      key={one}
-                      type="button"
-                      onClick={() => setWho(one)}
-                      className="rounded-full bg-shell-2 px-3 py-1.5 text-[12.5px] font-semibold text-ink-2 transition-colors hover:bg-shell hover:text-ink"
-                    >
-                      {one}
-                    </button>
-                  ))}
+                <div>
+                  <p className="text-[11.5px] font-semibold text-ink-2">Pick from your utang list</p>
+                  {matches.length > 0 ? (
+                    <ul className="mt-1 max-h-[168px] divide-y divide-line overflow-y-auto overscroll-contain rounded-[10px] ring-1 ring-line">
+                      {matches.map((one) => {
+                        const selected = customerKey(one) === query
+                        return (
+                          <li key={one}>
+                            <button
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => setWho(one)}
+                              className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-[13px] transition-colors ${
+                                selected ? 'bg-accent-tint font-semibold text-accent' : 'text-ink-2 hover:bg-shell'
+                              }`}
+                            >
+                              <span className="min-w-0 truncate">{one}</span>
+                              {selected && <Check size={15} className="shrink-0" />}
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  ) : (
+                    <p className="mt-1 rounded-[10px] bg-shell px-3 py-2 text-[11.5px] leading-snug text-muted">
+                      No match. “{name}” will be added as a new person on the utang list.
+                    </p>
+                  )}
                 </div>
               )}
 
