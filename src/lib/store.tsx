@@ -6,6 +6,23 @@ import type { ActionResult, CartLine, DayClose, Expense, Item, ItemInput, Paymen
 
 export { mergeCloses, mergeExpenses, mergePayments, mergeSaleLists, readBackup, readSalesArchive, writeBackup, writeSalesArchive, type Backup } from './storage'
 
+/** A delivery that went into stock: what was added and the money out that went with it. */
+export type Receipt = {
+  lines: {
+    itemId: string
+    name: string
+    pieces: number
+    /** Cost price per piece after this delivery. */
+    cost: number
+    /** Stock and cost before the delivery, so an undo can put them back. */
+    before: { stock: number; cost: number }
+  }[]
+  /** Cash recorded as money out for this delivery; 0 when none was recorded. */
+  paid: number
+  /** The money-out entry for the delivery, when one was recorded. */
+  expenseId?: string
+}
+
 export type Actions = {
   addItem: (input: ItemInput) => ActionResult<Item>
   updateItem: (id: string, input: ItemInput) => ActionResult<Item>
@@ -15,6 +32,10 @@ export type Actions = {
   /** Adds many rows at once; rows whose barcode already exists are skipped. */
   importItems: (rows: ItemInput[]) => { added: number; skipped: number }
   adjustStock: (id: string, delta: number) => void
+  /** Adds a delivery to stock and sets each cost price from what was paid. Null when nothing was added. */
+  receiveStock: (lines: { itemId: string; pieces: number; totalCost: number }[], paid: boolean) => Receipt | null
+  /** Takes a receipt's pieces back off stock, restores its old cost prices and removes its money out. */
+  undoReceive: (receipt: Receipt) => void
   /** Records the sale and takes the units out of stock. Null when the cart is empty. */
   checkout: (cart: CartLine[], received?: number, customer?: string) => Sale | null
   undoSale: (id: string) => void
@@ -176,6 +197,61 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }))
   }, [])
 
+  const receiveStock = useCallback(
+    (lines: { itemId: string; pieces: number; totalCost: number }[], paid: boolean): Receipt | null => {
+      const current = stateRef.current
+      const now = Date.now()
+      const taken: Receipt['lines'] = []
+      let out = 0
+      for (const line of lines) {
+        const item = current.items.find((i) => i.id === line.itemId)
+        const pieces = Math.floor(line.pieces)
+        if (!item || pieces <= 0 || taken.some((done) => done.itemId === item.id)) continue
+        const total = round2(Number.isFinite(line.totalCost) ? Math.max(0, line.totalCost) : 0)
+        taken.push({
+          itemId: item.id,
+          name: item.name,
+          pieces,
+          cost: total > 0 ? round2(total / pieces) : item.cost,
+          before: { stock: item.stock, cost: item.cost },
+        })
+        out += total
+      }
+      if (!taken.length) return null
+      const paidOut = paid && out > 0 ? round2(out) : 0
+      const expense: Expense | undefined =
+        paidOut > 0
+          ? {
+              id: uid('exp'),
+              amount: paidOut,
+              note: `Stock: ${[...new Set(taken.map((line) => line.name))].join(', ')}`.slice(0, 80),
+              at: now,
+            }
+          : undefined
+      setState((prev) => ({
+        ...prev,
+        items: prev.items.map((item) => {
+          const line = taken.find((done) => done.itemId === item.id)
+          return line ? { ...item, stock: item.stock + line.pieces, cost: line.cost, updatedAt: now } : item
+        }),
+        ...(expense ? { expenses: [expense, ...(prev.expenses ?? [])] } : {}),
+      }))
+      return { lines: taken, paid: paidOut, ...(expense ? { expenseId: expense.id } : {}) }
+    },
+    [],
+  )
+
+  const undoReceive = useCallback((receipt: Receipt) => {
+    setState((prev) => ({
+      ...prev,
+      items: prev.items.map((item) => {
+        const line = receipt.lines.find((done) => done.itemId === item.id)
+        return line ? { ...item, stock: Math.max(0, item.stock - line.pieces), cost: line.before.cost, updatedAt: Date.now() } : item
+      }),
+      ...(receipt.expenseId ? { expenses: (prev.expenses ?? []).filter((expense) => expense.id !== receipt.expenseId) } : {}),
+    }))
+  }, [])
+
   const checkout = useCallback((cart: CartLine[], received?: number, customer?: string): Sale | null => {
     const current = stateRef.current
     const lines: Sale['lines'] = []
@@ -324,6 +400,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       restoreItem,
       importItems,
       adjustStock,
+      receiveStock,
+      undoReceive,
       checkout,
       undoSale,
       recordPayment,
@@ -345,6 +423,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       restoreItem,
       importItems,
       adjustStock,
+      receiveStock,
+      undoReceive,
       checkout,
       undoSale,
       recordPayment,

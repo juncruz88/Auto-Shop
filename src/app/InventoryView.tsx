@@ -1,4 +1,4 @@
-import { Barcode, Boxes, Minus, Package, Plus, Share2, TriangleAlert, Upload } from 'lucide-react'
+import { Barcode, Boxes, Minus, Package, PackagePlus, Plus, Share2, TriangleAlert, Upload } from 'lucide-react'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import { Button } from '../components/Button'
@@ -12,6 +12,7 @@ import { useStore } from '../lib/store'
 import type { Notify } from '../lib/toast'
 import type { Item } from '../lib/types'
 import { ImportSheet } from './ImportSheet'
+import { ReceiveSheet } from './ReceiveSheet'
 import { PageHeading } from './SellView'
 
 type Filter = 'all' | 'low' | 'out'
@@ -29,6 +30,7 @@ export function InventoryView({ onEdit, onNew, notify }: Props) {
   const [filter, setFilter] = useState<Filter>('all')
   const [limit, setLimit] = useState(PAGE)
   const [importOpen, setImportOpen] = useState(false)
+  const [receiveOpen, setReceiveOpen] = useState(false)
 
   const lowCount = state.items.filter((item) => stockLevel(item.stock, item.lowAt) !== 'ok').length
   const outCount = state.items.filter((item) => item.stock <= 0).length
@@ -85,7 +87,10 @@ export function InventoryView({ onEdit, onNew, notify }: Props) {
         title="Inventory"
         subtitle={`${state.items.length.toLocaleString()} of ${MAX_ITEMS.toLocaleString()} items · tap a row to edit it.`}
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" onClick={() => setReceiveOpen(true)}>
+              <PackagePlus size={16} /> Receive stock
+            </Button>
             <Button variant="secondary" onClick={() => setImportOpen(true)}>
               <Upload size={16} /> Import CSV
             </Button>
@@ -185,6 +190,7 @@ export function InventoryView({ onEdit, onNew, notify }: Props) {
         )}
       </div>
 
+      <ReceiveSheet open={receiveOpen} onClose={() => setReceiveOpen(false)} notify={notify} />
       <ImportSheet open={importOpen} onClose={() => setImportOpen(false)} notify={notify} />
     </div>
   )

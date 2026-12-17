@@ -11,10 +11,13 @@ day, month and year back in reports.
 - **Inventory** — up to **2,000 items**, each with name, category, barcode,
   selling price, cost price, stock and a low-stock threshold. Each item also
   shows how many days its stock will last at the rate it sold over the last
-  two weeks; 3 days or less stands out in amber. An item with no sale in that
-  time, or none in stock, shows no figure. Search, filter by low/out of stock, nudge stock with
-  ±, edit or delete in a sheet, or load a whole catalogue from a CSV file (see
-  below).
+    two weeks; 3 days or less stands out in amber. An item with no sale in that
+  time, or none in stock, shows no figure. **Receive stock** records a delivery
+  in one step: pick the items, type the pieces that arrived and the total cost
+  paid, and Tally adds the stock, sets each cost price and records the money
+  out unless you untick **Money out of the drawer**. Search, filter by low/out
+  of stock, nudge stock with ±, edit or delete in a sheet, or load a whole
+  catalogue from a CSV file (see below).
 - **Reports** — daily, monthly and yearly views with revenue, sales, units,
   average sale, profit, a revenue-per-hour/day/month chart, best sellers and
   the day's individual sales, each of which can be restored to put its units
@@ -216,7 +219,8 @@ them into the Android project without invoking Gradle.
   or the folder already picked. After a failed save it waits ten minutes, but a
   manual backup that lands in a picked folder wakes it at once.
 - `src/lib/store.tsx` — the React store built on those files: validation (unique
-  barcodes, 2,000-item cap), checkout, undo, archive, demo-data removal.
+  barcodes, 2,000-item cap), checkout, stock receipts, undo, archive,
+  demo-data removal.
 - `src/lib/format.ts` — money formatting, period maths (`day`/`month`/`year`)
   and `summarize()`, which every report figure comes from.
 - `src/lib/csv.ts` — CSV parsing and column matching for the item import.
@@ -224,8 +228,8 @@ them into the Android project without invoking Gradle.
 - `src/app/Scanner.tsx` — the camera overlay (native BarcodeDetector where
   available, ZXing otherwise).
 - `src/app/*View.tsx` — the five screens; `src/app/ItemSheet.tsx` adds and
-  edits items, `src/app/ImportSheet.tsx` loads a CSV, and
-  `src/app/ChargeSheet.tsx` takes the cash and shows the change, or takes the
-  name of the person who owes it.
+  edits items, `src/app/ReceiveSheet.tsx` receives a delivery, and
+  `src/app/ImportSheet.tsx` loads a CSV. `src/app/ChargeSheet.tsx` takes the
+  cash and shows the change, or takes the name of the person who owes it.
 - `src/worker/index.ts` — the Worker in front of the static app (health check
   only; sales never leave the device).
