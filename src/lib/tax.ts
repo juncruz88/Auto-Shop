@@ -86,6 +86,18 @@ export function monthsOffPhone(year: number, sales: Sale[], keptMonths: string[]
   return [...new Set(keptMonths)].filter((month) => month.startsWith(`${year}-`) && !onPhone.has(month)).sort()
 }
 
+/** Names of items sold in `year` with no cost price, so cost and profit may be too low. */
+export function itemsWithoutCost(year: number, sales: Sale[]): string[] {
+  const names = new Set<string>()
+  for (const sale of sales) {
+    if (new Date(sale.at).getFullYear() !== year) continue
+    for (const line of sale.lines) {
+      if (!(line.cost > 0)) names.add(line.name)
+    }
+  }
+  return [...names].sort((a, b) => a.localeCompare(b))
+}
+
 /** The year's quarters and totals as a CSV file: one row per quarter, then the whole year. */
 export function taxCsv(tax: TaxYear, currency: string): string {
   const header = [

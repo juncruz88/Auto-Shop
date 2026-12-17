@@ -29,7 +29,7 @@ import {
 } from '../lib/format'
 import { isNativeApp, listQuietNames, saveTextFile } from '../lib/save-file'
 import { useStore } from '../lib/store'
-import { monthsOffPhone, taxCsv, taxYear, type TaxQuarter } from '../lib/tax'
+import { itemsWithoutCost, monthsOffPhone, taxCsv, taxYear, type TaxQuarter } from '../lib/tax'
 import type { Notify } from '../lib/toast'
 import type { Expense, Sale } from '../lib/types'
 import { PageHeading } from './SellView'
@@ -592,6 +592,8 @@ function TaxSummary({ year, notify }: { year: number; notify: Notify }) {
     () => monthsOffPhone(year, state.sales, [...(state.archivedMonths ?? []), ...fileMonths]),
     [year, state.sales, state.archivedMonths, fileMonths],
   )
+  const noCost = useMemo(() => itemsWithoutCost(year, state.sales), [year, state.sales])
+  const noCostList = noCost.slice(0, 3).join(', ') + (noCost.length > 3 ? ` and ${noCost.length - 3} more` : '')
 
   // In the Android app, a month kept as a file may still sit in the phone's folder.
   useEffect(() => {
@@ -632,19 +634,23 @@ function TaxSummary({ year, notify }: { year: number; notify: Notify }) {
       </header>
 
       {missing.length > 0 && (
-        <div className="flex items-start gap-2 border-b border-line bg-amber-tint px-4 py-3 text-amber-ink">
-          <TriangleAlert size={14} className="mt-0.5 shrink-0" />
-          <div className="min-w-0">
-            <p className="text-[12px] font-semibold break-words">
-              Not in these figures: {missing.map(shortMonth).join(', ')} {year}
-            </p>
-            <p className="mt-1 text-[11.5px] leading-snug">
-              {missing.length === 1
-                ? 'This month is kept as a file and is not on this phone. Load it in Settings, under Sales by month, to count it.'
-                : 'These months are kept as files and are not on this phone. Load them in Settings, under Sales by month, to count them.'}
-            </p>
-          </div>
-        </div>
+        <TaxWarning
+          title={`Not in these figures: ${missing.map(shortMonth).join(', ')} ${year}`}
+          text={
+            missing.length === 1
+              ? 'This month is kept as a file and is not on this phone. Load it in Settings, under Sales by month, to count it.'
+              : 'These months are kept as files and are not on this phone. Load them in Settings, under Sales by month, to count them.'
+          }
+        />
+      )}
+
+      {noCost.length > 0 && (
+        <TaxWarning
+          title={`Cost may be too low: ${noCost.length} sold ${noCost.length === 1 ? 'item has' : 'items have'} no cost price`}
+          text={`${noCostList}. Cost of goods and gross profit leave ${noCost.length === 1 ? 'it' : 'them'} out. Add ${
+            noCost.length === 1 ? 'its cost' : 'their cost'
+          } in Inventory.`}
+        />
       )}
 
       <div className="grid gap-px bg-line sm:grid-cols-2 xl:grid-cols-4">
@@ -672,6 +678,19 @@ function TaxSummary({ year, notify }: { year: number; notify: Notify }) {
         </p>
       </div>
     </section>
+  )
+}
+
+/** An amber note at the top of the tax card, e.g. for months or cost prices missing from the figures. */
+function TaxWarning({ title, text }: { title: string; text: string }) {
+  return (
+    <div className="flex items-start gap-2 border-b border-line bg-amber-tint px-4 py-3 text-amber-ink">
+      <TriangleAlert size={14} className="mt-0.5 shrink-0" />
+      <div className="min-w-0">
+        <p className="text-[12px] font-semibold break-words">{title}</p>
+        <p className="mt-1 text-[11.5px] leading-snug">{text}</p>
+      </div>
+    </div>
   )
 }
 
