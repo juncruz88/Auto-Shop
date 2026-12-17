@@ -251,6 +251,16 @@ row, then type the percent. It starts at 20%. The discount comes off labor and p
 added after it. The invoice and the receipt show the discount by name and amount. Tick **Tax
 exempt** as well for a VAT-exempt sale. The profit report counts the money after the discount.
 
+## Customer and vehicle history
+
+Open **Customers** and tap **History** on a customer. The history shows how many work orders
+the customer has, the total billed for completed work, the last visit, and each vehicle with its
+own work orders. Each work order row shows the services, the day, the status and the total.
+
+Tap a work order row to open that work order. A finished work order counts by the day it was
+completed. One with no completion day counts from the last day it took money, or the day it
+opened, the same as the profit report.
+
 ## Who owes money
 
 **Collections** lists each customer with money due, the total, and how many days it has been owed.

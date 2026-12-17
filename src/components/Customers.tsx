@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useShop } from '../store';
-import type { Customer, Vehicle } from '../types';
+import type { Customer, ID, Vehicle } from '../types';
 import { uid } from '../lib/format';
 import { odometerOf, serviceDueText } from '../lib/serviceDue';
 import { Avatar, Button, Empty, Field, Modal, PageHeader } from './ui';
+import CustomerHistoryModal from './CustomerHistoryModal';
+import JobModal from './JobModal';
 
 type Draft = { customer: Customer; vehicles: Vehicle[] };
 
@@ -32,6 +34,14 @@ export default function Customers() {
   const { state, dispatch } = useShop();
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [historyId, setHistoryId] = useState<ID | null>(null);
+  const [openJobId, setOpenJobId] = useState<ID | null>(null);
+  const historyCustomer = historyId
+    ? state.customers.find((customer) => customer.id === historyId) ?? null
+    : null;
+  const openJob = openJobId
+    ? state.jobs.find((job) => job.id === openJobId) ?? null
+    : null;
 
   const search = query.trim().toLowerCase();
   const customers = [...state.customers]
@@ -161,6 +171,9 @@ export default function Customers() {
                       <td>{openJobs > 0 ? openJobs : <span className="muted">—</span>}</td>
                       <td className="right">
                         <div className="actions">
+                          <Button variant="secondary" size="sm" onClick={() => setHistoryId(customer.id)}>
+                            History
+                          </Button>
                           <Button variant="secondary" size="sm" onClick={() => openEdit(customer)}>
                             Edit
                           </Button>
@@ -212,9 +225,18 @@ export default function Customers() {
                           ? `${openJobs} open job${openJobs === 1 ? '' : 's'}`
                           : 'No open jobs'}
                       </span>
-                      <Button variant="ghost" size="sm" onClick={() => remove(customer)}>
-                        Delete
-                      </Button>
+                      <div className="invoice-open-actions">
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => setHistoryId(customer.id)}
+                        >
+                          History
+                        </Button>
+                        <Button variant="ghost" size="sm" onClick={() => remove(customer)}>
+                          Delete
+                        </Button>
+                      </div>
                     </div>
                   </article>
                 );
@@ -403,6 +425,19 @@ export default function Customers() {
           )}
         </Modal>
       ) : null}
+
+      {historyCustomer ? (
+        <CustomerHistoryModal
+          customer={historyCustomer}
+          onOpenJob={(job) => setOpenJobId(job.id)}
+          onClose={() => {
+            setHistoryId(null);
+            setOpenJobId(null);
+          }}
+        />
+      ) : null}
+
+      {openJob ? <JobModal job={openJob} onClose={() => setOpenJobId(null)} /> : null}
     </div>
   );
 }
