@@ -26,8 +26,8 @@ type Props = {
 
 /** Whole pieces typed into a field, or NaN when it is not a whole number above zero. */
 function parsePieces(raw: string) {
-  const value = Number(raw.replace(',', '.'))
-  return raw.trim() !== '' && Number.isInteger(value) && value > 0 ? value : NaN
+  const value = parseMoney(raw)
+  return Number.isInteger(value) && value > 0 ? value : NaN
 }
 
 /** Cost paid for a line; 0 when left empty, NaN when it is not an amount. */
@@ -43,7 +43,6 @@ export function ReceiveSheet({ open, onClose, notify }: Props) {
   const [query, setQuery] = useState('')
   const [paid, setPaid] = useState(true)
   const [errors, setErrors] = useState<Record<string, string>>({})
-  const [banner, setBanner] = useState<string | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -51,7 +50,6 @@ export function ReceiveSheet({ open, onClose, notify }: Props) {
     setQuery('')
     setPaid(true)
     setErrors({})
-    setBanner(null)
   }, [open])
 
   /** Items to pick from: low and out-of-stock items first, or the search matches. */
@@ -83,6 +81,7 @@ export function ReceiveSheet({ open, onClose, notify }: Props) {
       return sum + (Number.isFinite(cost) ? cost : 0)
     }, 0),
   )
+  const totalText = money(total)
 
   const clearError = (itemId: string) =>
     setErrors((prev) => {
@@ -95,7 +94,6 @@ export function ReceiveSheet({ open, onClose, notify }: Props) {
   const addLine = (item: Item) => {
     setLines((prev) => [...prev, { itemId: item.id, pieces: '', totalCost: '' }])
     setQuery('')
-    setBanner(null)
   }
 
   const setLine = (itemId: string, patch: Partial<Line>) => {
@@ -106,10 +104,6 @@ export function ReceiveSheet({ open, onClose, notify }: Props) {
   const removeLine = (itemId: string) => {
     setLines((prev) => prev.filter((line) => line.itemId !== itemId))
     clearError(itemId)
-  }
-
-  const close = () => {
-    onClose()
   }
 
   const submit = (event: FormEvent) => {
@@ -132,10 +126,7 @@ export function ReceiveSheet({ open, onClose, notify }: Props) {
     if (Object.keys(next).length) return
 
     const receipt = actions.receiveStock(valid, paid)
-    if (!receipt) {
-      setBanner('Nothing to receive. Pick an item and type the pieces that arrived.')
-      return
-    }
+    if (!receipt) return
     const pieces = receipt.lines.reduce((sum, line) => sum + line.pieces, 0)
     const out = receipt.paid > 0 ? ` · ${money(receipt.paid)} out` : ''
     const message =
@@ -147,21 +138,19 @@ export function ReceiveSheet({ open, onClose, notify }: Props) {
   }
 
   return (
-    <Modal open={open} onClose={close} label="Receive stock" width={520}>
+    <Modal open={open} onClose={onClose} label="Receive stock" width={520}>
       <form onSubmit={submit} className="flex min-h-0 flex-col">
         <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
           <div>
             <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-muted">Stock in</p>
             <h2 className="mt-0.5 text-[18px] font-semibold">Receive stock</h2>
           </div>
-          <IconButton label="Close" onClick={close}>
+          <IconButton label="Close" onClick={onClose}>
             <X size={17} />
           </IconButton>
         </header>
 
         <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 py-4">
-          {banner && <p className="rounded-[10px] bg-danger-tint px-3 py-2 text-[12.5px] text-danger">{banner}</p>}
-
           {state.items.length === 0 ? (
             <p className="rounded-[10px] bg-shell px-3 py-2 text-[12px] leading-snug text-muted">
               Add an item to the inventory first. Then you can receive its stock here.
@@ -285,7 +274,7 @@ export function ReceiveSheet({ open, onClose, notify }: Props) {
             <>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <span className="text-[12.5px] font-medium text-ink-2">Total cost</span>
-                <span className={`min-w-0 font-semibold break-all tabular-nums ${figureFit(money(total), 'kpi')}`}>{money(total)}</span>
+                <span className={`min-w-0 font-semibold break-all tabular-nums ${figureFit(totalText, 'kpi')}`}>{totalText}</span>
               </div>
               {total > 0 && (
                 <button
@@ -311,7 +300,7 @@ export function ReceiveSheet({ open, onClose, notify }: Props) {
             </>
           )}
           <div className="mt-3 flex items-center gap-2">
-            <Button variant="ghost" size="sm" className="mr-auto" onClick={close}>
+            <Button variant="ghost" size="sm" className="mr-auto" onClick={onClose}>
               Cancel
             </Button>
             <Button type="submit" variant="primary" disabled={!lines.length}>
