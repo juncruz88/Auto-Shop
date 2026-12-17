@@ -188,7 +188,7 @@ describe('saveCsvFile', () => {
     expect(create.mock.calls[0][0].type).toContain('text/csv');
   });
 
-  it('uses the Android file picker when its bridge is present', () => {
+  it('reports the Android file picker when its bridge is present', () => {
     Object.defineProperty(URL, 'createObjectURL', {
       value: vi.fn((_blob: Blob) => 'blob:sales'),
       configurable: true,

@@ -42,7 +42,15 @@ export function salesRows(
     .sort((a, b) => a.date.localeCompare(b.date) || a.number - b.number);
 }
 
-const CSV_HEADER = ['Work order', 'Date', 'Customer', 'Sales before tax', 'Discount', 'Tax', 'Total'];
+const CSV_HEADER = [
+  'Work order',
+  'Date',
+  'Customer',
+  'Sales before tax',
+  'Discount',
+  'Tax',
+  'Total',
+];
 
 function cell(value: string | number): string {
   const text = String(value);
@@ -86,10 +94,8 @@ declare global {
   }
 }
 
-export type CsvSaveResult = 'android' | 'download';
-
 /** Saves a CSV file: the Android app's file picker, or a normal browser download. */
-export function saveCsvFile(filename: string, content: string): CsvSaveResult {
+export function saveCsvFile(filename: string, content: string): 'android' | 'download' {
   // The byte order mark helps Excel read the file as UTF-8, so names keep their letters.
   const text = `\uFEFF${content}`;
   const href =

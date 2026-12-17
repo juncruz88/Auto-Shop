@@ -185,6 +185,7 @@ public class MainActivity extends Activity {
                 try {
                     startActivityForResult(intent, SAVE_CSV_REQUEST);
                 } catch (Exception error) {
+                    pendingCsvContent = null;
                     toast("No file picker is available");
                 }
             });
