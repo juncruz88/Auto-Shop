@@ -18,8 +18,9 @@ day, month and year back in reports.
   back in stock. Every period can be stepped forward and back.
 - **Utang** — at payment, tap **Utang** instead of cash, then pick a name
   from the utang list or type a new one. The sale is recorded, the units leave
-  stock and the money goes on that person's list. Tap a name to see what they took and what they paid, then **Record
-  payment**: the amount starts at the whole balance, so a full payment is one
+  stock and the money goes on that person's list. Tap a name to see what they
+  took and what they paid, then **Record payment**: the amount starts at the
+  whole balance, so a full payment is one
   tap, and typing another number records a part payment. A wrong payment has
   an Undo in the note, and **Remove** on the payment in that person's list
   takes it off at any time; tap **Tap again** to be sure. Names group without

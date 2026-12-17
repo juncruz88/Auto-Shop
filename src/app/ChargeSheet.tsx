@@ -51,8 +51,8 @@ export function ChargeSheet({ open, total, units, customers, onClose, onConfirm 
   const blocked = how === 'cash' ? shortBy > 0 : !name
   // Typing narrows the list; a full name shows everyone again so another tap is one touch away.
   const query = customerKey(who)
-  const exact = query !== '' && customers.some((one) => customerKey(one) === query)
-  const matches = query === '' || exact ? customers : customers.filter((one) => customerKey(one).includes(query))
+  const saved = query === '' ? undefined : customers.find((one) => customerKey(one) === query)
+  const matches = query === '' || saved ? customers : customers.filter((one) => customerKey(one).includes(query))
 
   const close = () => {
     setReceived('')
@@ -64,9 +64,8 @@ export function ChargeSheet({ open, total, units, customers, onClose, onConfirm 
     if (blocked) return
     if (how === 'utang') {
       // Keep the spelling the utang book already uses for this person.
-      const utangName = customers.find((one) => customerKey(one) === query) ?? name
       setWho('')
-      onConfirm(undefined, utangName)
+      onConfirm(undefined, saved ?? name)
       return
     }
     const value = hasCash ? round2(cash) : undefined
@@ -182,7 +181,7 @@ export function ChargeSheet({ open, total, units, customers, onClose, onConfirm 
                   {matches.length > 0 ? (
                     <ul className="mt-1 max-h-[168px] divide-y divide-line overflow-y-auto overscroll-contain rounded-[10px] ring-1 ring-line">
                       {matches.map((one) => {
-                        const selected = customerKey(one) === query
+                        const selected = one === saved
                         return (
                           <li key={one}>
                             <button
