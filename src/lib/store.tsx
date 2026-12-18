@@ -7,6 +7,13 @@ import type { ActionResult, CartLine, DayClose, Expense, Item, ItemInput, Paymen
 
 export { mergeCloses, mergeExpenses, mergePayments, mergeSaleLists, readBackup, readSalesArchive, writeBackup, writeSalesArchive, type Backup } from './storage'
 
+/** A saved cost-price fill-in: how many sold lines now count, and a one-tap undo for them. */
+export type CostFix = {
+  lines: number
+  /** Puts the changed sale lines and Inventory costs back as they were. */
+  undo: () => void
+}
+
 /** A delivery that went into stock: what was added and the money out that went with it. */
 export type Receipt = {
   lines: {
@@ -52,8 +59,8 @@ export type Actions = {
   archiveSales: (month: string) => number
   /** Puts sales from a month file back. Returns how many were new. */
   mergeSales: (sales: Sale[]) => number
-  /** Fills cost prices into the year's sales that had none and into Inventory. Returns how many sold lines now count. */
-  fixCostPrices: (year: number, prices: { name: string; cost: number }[]) => number
+  /** Fills cost prices into the year's sales that had none and into Inventory, with a one-tap undo. */
+  fixCostPrices: (year: number, prices: { name: string; cost: number }[]) => CostFix
   setSettings: (patch: Partial<Settings>) => void
   removeDemo: () => void
   resetAll: () => void
@@ -391,12 +398,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  const fixCostPrices = useCallback((year: number, prices: { name: string; cost: number }[]) => {
+  const fixCostPrices = useCallback((year: number, prices: { name: string; cost: number }[]): CostFix => {
     const current = stateRef.current
     const fixed = withCostPrices(year, current.sales, current.items, prices)
-    if (!fixed.lines) return 0
+    if (!fixed.lines) return { lines: 0, undo: () => {} }
+    // Keep only the sale lines and items that changed, so an undo leaves newer sales and items alone.
+    const oldSales = new Map<string, Sale>()
+    current.sales.forEach((sale, index) => {
+      if (fixed.sales[index] !== sale) oldSales.set(sale.id, sale)
+    })
+    const oldItems = new Map<string, Item>()
+    current.items.forEach((item, index) => {
+      if (fixed.items[index] !== item) oldItems.set(item.id, item)
+    })
     setState((prev) => ({ ...prev, sales: fixed.sales, items: fixed.items }))
-    return fixed.lines
+    const undo = () => {
+      setState((prev) => ({
+        ...prev,
+        sales: prev.sales.map((sale) => oldSales.get(sale.id) ?? sale),
+        items: prev.items.map((item) => oldItems.get(item.id) ?? item),
+      }))
+    }
+    return { lines: fixed.lines, undo }
   }, [])
 
   const removeDemo = useCallback(() => {

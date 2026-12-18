@@ -615,14 +615,20 @@ function TaxSummary({ year, notify }: { year: number; notify: Notify }) {
 
   const saveCosts = () => {
     if (!typedPrices.length) return
-    const lines = actions.fixCostPrices(year, typedPrices)
+    const result = actions.fixCostPrices(year, typedPrices)
     setFixing(false)
     setPrices({})
-    notify(
-      lines
-        ? `Cost prices saved — ${lines} sold ${lines === 1 ? 'item' : 'items'} now count in cost and profit`
-        : 'No sold items needed a cost price',
-    )
+    if (!result.lines) {
+      notify('No sold items needed a cost price')
+      return
+    }
+    notify(`Cost prices saved — ${result.lines} sold ${result.lines === 1 ? 'item' : 'items'} now count in cost and profit`, {
+      label: 'Undo',
+      run: () => {
+        result.undo()
+        notify('Cost prices undone — sales and Inventory are back as they were.')
+      },
+    })
   }
 
   // In the Android app, a month kept as a file may still sit in the phone's folder.

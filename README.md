@@ -32,7 +32,8 @@ day, month and year back in reports.
   cost price, because cost and profit are then too low. **Fix cost prices** on
   that warning takes a cost price for each of those items and fills it into the
   year's sales that had none and into Inventory, so the year's cost of goods and
-  gross profit count them.
+  gross profit count them. The note after saving has an **Undo** button that puts
+  the changed sales and Inventory costs back in one tap.
 - **Utang** — at payment, tap **Utang** instead of cash, then pick a name
   from the utang list or type a new one. The sale is recorded, the units leave
   stock and the money goes on that person's list. Tap a name to see what they
