@@ -237,7 +237,12 @@ main{padding:12px 14px 96px}
 .tax-head h3{margin-bottom:0}
 .tax-year{height:34px;border:1px solid var(--line);border-radius:9px;background:#fff;padding:0 8px;font-size:12.5px;font-weight:600;color:var(--ink);outline:0}
 .tax-year:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
-#taxModeChips button[aria-pressed="true"],#taxQuarterChips button[aria-pressed="true"]{background:var(--brand);border-color:var(--brand);color:#fff}
+#taxModeChips button[aria-pressed="true"],#taxQuarterChips button[aria-pressed="true"],#expGroupChips button[aria-pressed="true"]{background:var(--brand);border-color:var(--brand);color:#fff}
+.tax-compare{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+.tax-compare h4{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700;margin-bottom:4px}
+.tax-compare .ledger li{padding:6px 0;font-size:12px}
+.tax-pick{font-size:12.5px;font-weight:700;color:var(--brand-dark);margin:8px 0 4px}
+.tax-pick.over{color:var(--amber)}
 .ledger li.tax-form{flex-wrap:wrap;row-gap:5px}
 .tax-filed{flex:1 0 100%;display:flex;align-items:center;justify-content:space-between;gap:8px}
 .tax-filed span{flex:1;min-width:0;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
@@ -466,6 +471,12 @@ main{padding:12px 14px 96px}
         <div class="stat-row" id="taxStats"></div>
         <p class="limitline over" id="taxWarn" hidden></p>
         <ul class="ledger" id="taxForms"></ul>
+        <div class="tax-compare" id="taxCompare">
+          <h4 id="taxCompareTitle"></h4>
+          <ul class="ledger" id="taxCompareRows"></ul>
+          <p class="tax-pick" id="taxComparePick"></p>
+          <p class="muted" id="taxCompareNote"></p>
+        </div>
         <p class="muted" id="bizSummary" style="margin-top:8px"></p>
         <button class="btn ghost" id="bizBtn" style="width:100%;margin-top:8px">Business details</button>
         <button class="btn ghost" id="taxShareBtn" style="width:100%;margin-top:6px">Share BIR worksheet</button>
@@ -486,7 +497,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.81</p>
+        <p class="muted" id="appVersion">Version 1.82</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -574,6 +585,9 @@ main{padding:12px 14px 96px}
   var FULL_STOCK = 10;
   var FAST_KEYS = 8;
   var DAY = 86400000;
+  // Cash out groups. The first five count as business expenses in the tax estimate.
+  var EXP_GROUPS = { rent: "Rent", power: "Power", water: "Water", supplies: "Supplies", transport: "Transport", other: "Other" };
+  var DEDUCT_GROUPS = { rent: 1, power: 1, water: 1, supplies: 1, transport: 1 };
 
   var SEED = [
     { barcode: "4800016000017", name: "Lucky Me Pancit Canton Original", price: 1500, stock: 24, cat: "Noodles" },
@@ -1052,13 +1066,16 @@ main{padding:12px 14px 96px}
       .sort(function (a, b) { return a.ts - b.ts; });
   }
 
+  function normExpGroup(v) { return typeof v === "string" && DEDUCT_GROUPS.hasOwnProperty(v) ? v : "other"; }
+
   function normalizeExpenses(list) {
     if (!Array.isArray(list)) return [];
     return list.filter(function (e) { return e && typeof e === "object"; }).map(function (e) {
       return {
         ts: Number(e.ts) || Date.now(),
         what: String(e.what || "").trim().slice(0, 40) || "Cash out",
-        amount: Math.max(0, Math.round(Number(e.amount) || 0))
+        amount: Math.max(0, Math.round(Number(e.amount) || 0)),
+        group: normExpGroup(e.group)
       };
     }).filter(function (e) { return e.amount > 0; })
       .sort(function (a, b) { return a.ts - b.ts; });
@@ -2336,6 +2353,13 @@ main{padding:12px 14px 96px}
     return expenses.reduce(function (a, e) { return e.ts >= from && e.ts < to ? a + e.amount : a; }, 0);
   }
 
+  // Cash out in the business groups for a period, for the graduated tax estimate.
+  function bizExpensesBetween(from, to) {
+    return expenses.reduce(function (a, e) {
+      return e.ts >= from && e.ts < to && DEDUCT_GROUPS[normExpGroup(e.group)] ? a + e.amount : a;
+    }, 0);
+  }
+
   // Name of the report range, for the cash count card.
   function rangeName(r) {
     return r === "7" ? "Last 7 days" : r === "30" ? "Last 30 days" : r === "all" ? "All time" : "Today";
@@ -2471,6 +2495,37 @@ main{padding:12px 14px 96px}
 
   function eightTax(cum) {
     return Math.round(Math.max(0, cum - TAX_EXEMPT) * 0.08);
+  }
+
+  // Graduated income tax for 2023 onward, on yearly taxable income in centavos.
+  function graduatedTax(taxable) {
+    if (taxable <= 25000000) return 0;
+    if (taxable <= 40000000) return Math.round((taxable - 25000000) * 0.15);
+    if (taxable <= 80000000) return 2250000 + Math.round((taxable - 40000000) * 0.20);
+    if (taxable <= 200000000) return 10250000 + Math.round((taxable - 80000000) * 0.25);
+    if (taxable <= 800000000) return 40250000 + Math.round((taxable - 200000000) * 0.30);
+    return 220250000 + Math.round((taxable - 800000000) * 0.35);
+  }
+
+  // Year totals for the two tax choices. An estimate for planning only.
+  function taxCompare(year) {
+    var yr = yearRange(year);
+    var gross = yearGross(year);
+    var cogs = cogsOf(sales.filter(function (s) { return s.ts >= yr.from && s.ts < yr.to; }));
+    var exp = bizExpensesBetween(yr.from, yr.to);
+    var pct = Math.round(gross * 0.03);
+    var osdTax = graduatedTax(Math.round(gross * 0.6));
+    var itemTax = graduatedTax(Math.max(0, gross - cogs - exp));
+    var eight = eightTax(gross);
+    var gradTotal = Math.min(osdTax, itemTax) + pct;
+    return {
+      gross: gross, cogs: cogs, exp: exp, pct: pct,
+      osdTax: osdTax, itemTax: itemTax,
+      osdTotal: osdTax + pct, itemTotal: itemTax + pct,
+      gradTotal: gradTotal, eight: eight, capHit: gross > TAX_CAP,
+      lower: eight === gradTotal ? "same" : eight < gradTotal ? "eight" : "graduated",
+      save: Math.abs(eight - gradTotal)
+    };
   }
 
   function taxDueDate(year, q, kind) {
@@ -2787,8 +2842,40 @@ main{padding:12px 14px 96px}
     el("bizSummary").textContent = hasBiz()
       ? (head ? "Business details: " + head : "Business details saved.")
       : "No business details yet. Add them for the shared worksheet.";
+    paintTaxCompare(year);
     paintDue();
     fitMoney(el("taxCard"));
+  }
+
+  // 8% against graduated rates for the picked year, with both deduction methods.
+  function paintTaxCompare(year) {
+    var c = taxCompare(year);
+    el("taxCompareTitle").textContent = "8% or graduated \u00B7 " + year + " estimate";
+    el("taxCompareRows").innerHTML =
+      '<li><span class="lb">8% income tax<small>Replaces the 3% percentage tax</small></span>' +
+        '<span class="am">' + money(c.eight) + "</span></li>" +
+      '<li><span class="lb">Graduated \u00B7 40% standard deduction<small>' + money(c.osdTax) +
+        " income tax + " + money(c.pct) + " 3% tax</small></span>" +
+        '<span class="am">' + money(c.osdTotal) + "</span></li>" +
+      '<li><span class="lb">Graduated \u00B7 cost and expenses<small>' + money(c.itemTax) +
+        " income tax + " + money(c.pct) + " 3% tax</small></span>" +
+        '<span class="am">' + money(c.itemTotal) + "</span></li>";
+    var pick = el("taxComparePick");
+    if (c.capHit) {
+      pick.textContent = "8% option not available above \u20B13,000,000.";
+      pick.className = "tax-pick over";
+    } else if (c.lower === "same") {
+      pick.textContent = "Both choices cost the same for " + year + ".";
+      pick.className = "tax-pick";
+    } else {
+      pick.textContent = "Lower for " + year + ": " +
+        (c.lower === "eight" ? "8% income tax" : "graduated rates") +
+        " \u2014 saves " + money(c.save) + ".";
+      pick.className = "tax-pick";
+    }
+    el("taxCompareNote").textContent = "Estimate only. The itemized row uses year cost of goods (" +
+      money(c.cogs) + ") and cash out in Rent, Power, Water, Supplies and Transport (" + money(c.exp) +
+      "). Other cash out is not counted. A bookkeeper must confirm it before you choose.";
   }
 
   // Plain text for the share sheet: form numbers, due dates and the amounts.
@@ -2821,6 +2908,21 @@ main{padding:12px 14px 96px}
         (f.mode === "eight" ? "The 8% option may not apply. " : "You may need to register for VAT. ") +
         "Ask BIR before you file.");
     }
+    var c = taxCompare(year);
+    lines.push("",
+      "OPTION COMPARISON \u00B7 ESTIMATE ONLY (" + year + ")",
+      "8% income tax (replaces the 3% tax): " + money(c.eight),
+      "Graduated, 40% standard deduction + 3% tax: " + money(c.osdTotal),
+      "Graduated, cost and expenses + 3% tax: " + money(c.itemTotal),
+      "Cost deducted in the itemized row: " + money(c.cogs),
+      "Business cash out counted (Rent, Power, Water, Supplies, Transport): " + money(c.exp));
+    if (c.capHit) lines.push("8% option not available above \u20B13,000,000.");
+    else if (c.lower !== "same") {
+      lines.push("Lower for " + year + ": " +
+        (c.lower === "eight" ? "8% income tax" : "graduated rates") +
+        " (saves " + money(c.save) + ").");
+    }
+    lines.push("Estimate only, based on sales and cash out in this app. A bookkeeper must confirm it before you choose.");
     lines.push("");
     if (f.mode === "eight") {
       if (q <= 3) {
@@ -2941,7 +3043,9 @@ main{padding:12px 14px 96px}
     var first = Math.max(0, expenses.length - 20);
     for (var i = expenses.length - 1; i >= first; i--) {
       var e = expenses[i];
-      rows.push('<li><span class="lb">' + esc(e.what) + "<small>" + fmtDateTime(e.ts) + "</small></span>" +
+      rows.push('<li><span class="lb">' + esc(e.what) + "<small>" +
+        (normExpGroup(e.group) !== "other" ? esc(EXP_GROUPS[normExpGroup(e.group)]) + " \u00B7 " : "") +
+        fmtDateTime(e.ts) + "</small></span>" +
         '<span class="am">\u2212' + money(e.amount) +
         '<button class="rm" data-del="' + i + '" aria-label="Remove this cash out">Remove</button></span></li>');
     }
@@ -2966,6 +3070,7 @@ main{padding:12px 14px 96px}
   // The cash count behind the sheet must show the new total at once.
   function afterDrawerChange() {
     renderClose();
+    renderTax();
     fitMoney(el("closeBox"));
   }
 
@@ -2990,6 +3095,7 @@ main{padding:12px 14px 96px}
   }
 
   function openExpenseSheet() {
+    var pick = "other";
     openSheet("Cash out",
       '<p class="muted" style="margin:-4px 2px 10px">Money you took out of the drawer: load, fare, a snack. It lowers the cash count at close.</p>' +
       '<label class="field"><span>What for</span>' +
@@ -2999,7 +3105,14 @@ main{padding:12px 14px 96px}
         '<div class="cash-in"><span>\u20B1</span>' +
           '<input id="expIn" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" aria-label="Cash out amount">' +
         "</div></label>" +
-      '<button class="btn primary big" id="expAdd" style="width:100%;margin-top:8px" disabled>Add cash out</button>' +
+      '<div class="field" style="margin-top:10px"><span>Expense group</span>' +
+        '<div class="chips cash" id="expGroupChips" role="group" aria-label="Expense group">' +
+          Object.keys(EXP_GROUPS).map(function (g) {
+            return '<button type="button" data-exp-group="' + g + '" aria-pressed="' + (g === pick ? "true" : "false") + '">' + EXP_GROUPS[g] + "</button>";
+          }).join("") +
+        "</div></div>" +
+      '<p class="muted" style="margin:6px 2px 0">Rent, power, water, supplies and transport count in the tax estimate. Other does not.</p>' +
+      '<button class="btn primary big" id="expAdd" style="width:100%;margin-top:10px" disabled>Add cash out</button>' +
       '<p class="muted" id="expTotal" style="margin:12px 2px 4px">' + cashOutLine() + "</p>" +
       '<ul class="ledger" id="expList">' + expenseRows() + "</ul>");
 
@@ -3007,11 +3120,23 @@ main{padding:12px 14px 96px}
     var amt = el("expIn");
     var add = el("expAdd");
     amt.addEventListener("input", function () { add.disabled = !(toCents(amt.value) > 0); });
+    el("expGroupChips").addEventListener("click", function (e) {
+      var b = e.target.closest("[data-exp-group]");
+      if (!b) return;
+      pick = normExpGroup(b.getAttribute("data-exp-group"));
+      Array.prototype.forEach.call(el("expGroupChips").querySelectorAll("[data-exp-group]"), function (x) {
+        x.setAttribute("aria-pressed", x === b ? "true" : "false");
+      });
+    });
 
     function addOne() {
       var v = toCents(amt.value);
       if (!v) return;
-      expenses.push({ ts: Date.now(), what: what.value.trim() || "Cash out", amount: v });
+      var g = normExpGroup(pick);
+      expenses.push({
+        ts: Date.now(), what: what.value.trim() || (g === "other" ? "Cash out" : EXP_GROUPS[g]),
+        amount: v, group: g
+      });
       // The toast is the one place the storage warning can show above the sheet.
       if (!persistExpenses()) saveToast("Not saved");
       what.value = "";
