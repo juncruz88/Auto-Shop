@@ -1,5 +1,5 @@
 import { Banknote, Check, ChevronLeft, ChevronRight, ClipboardCheck, Clock, Download, FileSpreadsheet, ReceiptText, RotateCcw, Share2, TrendingUp, TriangleAlert, Wallet } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 
 import { BarChart } from '../components/BarChart'
 import { Button } from '../components/Button'
@@ -29,7 +29,7 @@ import {
 } from '../lib/format'
 import { isNativeApp, listQuietNames, saveTextFile } from '../lib/save-file'
 import { useStore } from '../lib/store'
-import { itemsWithoutCost, monthsOffPhone, taxCsv, taxYear, type TaxQuarter } from '../lib/tax'
+import { missingCosts, monthsOffPhone, taxCsv, taxYear, type TaxQuarter } from '../lib/tax'
 import type { Notify } from '../lib/toast'
 import type { Expense, Sale } from '../lib/types'
 import { PageHeading } from './SellView'
@@ -584,16 +584,46 @@ function shortMonth(key: string) {
 
 /** Year quarters for BIR filing, from the sales saved on this device. */
 function TaxSummary({ year, notify }: { year: number; notify: Notify }) {
-  const { state, money } = useStore()
+  const { state, actions, money } = useStore()
   const [saving, setSaving] = useState(false)
   const [fileMonths, setFileMonths] = useState<string[]>([])
+  const [fixing, setFixing] = useState(false)
+  const [prices, setPrices] = useState<Record<string, string>>({})
   const tax = useMemo(() => taxYear(year, state.sales, state.expenses ?? []), [year, state.sales, state.expenses])
   const missing = useMemo(
     () => monthsOffPhone(year, state.sales, state.archivedMonths ?? [], fileMonths),
     [year, state.sales, state.archivedMonths, fileMonths],
   )
-  const noCost = useMemo(() => itemsWithoutCost(year, state.sales), [year, state.sales])
-  const noCostList = noCost.slice(0, 3).join(', ') + (noCost.length > 3 ? ` and ${noCost.length - 3} more` : '')
+  const noCost = useMemo(() => missingCosts(year, state.sales, state.items), [year, state.sales, state.items])
+  const noCostList = noCost.slice(0, 3).map((entry) => entry.name).join(', ') + (noCost.length > 3 ? ` and ${noCost.length - 3} more` : '')
+  const typedPrices = noCost.flatMap((entry) => {
+    const typed = parseMoney(prices[entry.name] ?? '')
+    const cost = Number.isFinite(typed) ? round2(Math.max(0, typed)) : 0
+    return cost > 0 ? [{ name: entry.name, cost }] : []
+  })
+
+  // A new year has its own list, so the open form closes instead of showing old items.
+  useEffect(() => {
+    setFixing(false)
+    setPrices({})
+  }, [year])
+
+  const openFix = () => {
+    setPrices(Object.fromEntries(noCost.map((entry) => [entry.name, entry.cost > 0 ? String(entry.cost) : ''])))
+    setFixing(true)
+  }
+
+  const saveCosts = () => {
+    if (!typedPrices.length) return
+    const lines = actions.fixCostPrices(year, typedPrices)
+    setFixing(false)
+    setPrices({})
+    notify(
+      lines
+        ? `Cost prices saved — ${lines} sold ${lines === 1 ? 'item' : 'items'} now count in cost and profit`
+        : 'No sold items needed a cost price',
+    )
+  }
 
   // In the Android app, a month kept as a file may still sit in the phone's folder.
   useEffect(() => {
@@ -656,8 +686,62 @@ function TaxSummary({ year, notify }: { year: number; notify: Notify }) {
       {noCost.length > 0 && (
         <TaxWarning
           title={`Cost may be too low: ${noCost.length} sold ${noCost.length === 1 ? 'item had' : 'items had'} no cost price`}
-          text={`${noCostList}. ${noCost.length === 1 ? 'It was' : 'They were'} sold with no cost price, so cost of goods and gross profit leave ${noCost.length === 1 ? 'it' : 'them'} out. ${noCost.length === 1 ? 'A new cost price' : 'New cost prices'} in Inventory only count on the next sale.`}
-        />
+          text={`${noCostList} ${noCost.length === 1 ? 'was' : 'were'} sold with no cost price, so cost of goods and gross profit leave ${noCost.length === 1 ? 'it' : 'them'} out. Tap Fix cost prices to add the missing cost to those sales and to Inventory.`}
+        >
+          {!fixing && (
+            <Button size="sm" variant="secondary" className="mt-2" onClick={openFix}>
+              Fix cost prices
+            </Button>
+          )}
+        </TaxWarning>
+      )}
+
+      {fixing && noCost.length > 0 && (
+        <form
+          className="border-b border-line bg-paper px-4 py-3"
+          onSubmit={(event) => {
+            event.preventDefault()
+            saveCosts()
+          }}
+        >
+          <p className="text-[11.5px] leading-snug text-muted">
+            Type the cost price for one piece. Save fills it into the {year} sales that had none and into Inventory. Changing Inventory
+            alone only counts on the next sale.
+          </p>
+          <ul className="mt-2 grid gap-2 sm:grid-cols-2">
+            {noCost.map((entry, index) => (
+              <li key={entry.name} className="min-w-0">
+                <label htmlFor={`fix-cost-${index}`} className="block truncate text-[12px] font-semibold text-ink-2">
+                  {entry.name}
+                </label>
+                <TextInput
+                  id={`fix-cost-${index}`}
+                  value={prices[entry.name] ?? ''}
+                  onChange={(event) => setPrices((prev) => ({ ...prev, [entry.name]: event.target.value }))}
+                  placeholder="Cost per piece"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  className="mt-1 tabular-nums"
+                />
+              </li>
+            ))}
+          </ul>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button type="submit" variant="primary" size="sm" disabled={!typedPrices.length}>
+              <Check size={14} /> Save cost prices
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setFixing(false)
+                setPrices({})
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
       )}
 
       <div className="grid gap-px bg-line sm:grid-cols-2 xl:grid-cols-4">
@@ -689,13 +773,14 @@ function TaxSummary({ year, notify }: { year: number; notify: Notify }) {
 }
 
 /** An amber note at the top of the tax card, e.g. for months or cost prices missing from the figures. */
-function TaxWarning({ title, text }: { title: string; text: string }) {
+function TaxWarning({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
   return (
     <div className="flex items-start gap-2 border-b border-line bg-amber-tint px-4 py-3 text-amber-ink">
       <TriangleAlert size={14} className="mt-0.5 shrink-0" />
       <div className="min-w-0">
         <p className="text-[12px] font-semibold break-words">{title}</p>
         <p className="mt-1 text-[11.5px] leading-snug">{text}</p>
+        {children}
       </div>
     </div>
   )

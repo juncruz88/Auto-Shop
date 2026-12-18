@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { cleanCode, hasPack, MAX_ITEMS, money, monthOf, round2, unitPrice } from './format'
 import { createSaver, loadState, uid } from './storage'
+import { withCostPrices } from './tax'
 import type { ActionResult, CartLine, DayClose, Expense, Item, ItemInput, Payment, Sale, SaleLine, Settings, StoreState } from './types'
 
 export { mergeCloses, mergeExpenses, mergePayments, mergeSaleLists, readBackup, readSalesArchive, writeBackup, writeSalesArchive, type Backup } from './storage'
@@ -51,6 +52,8 @@ export type Actions = {
   archiveSales: (month: string) => number
   /** Puts sales from a month file back. Returns how many were new. */
   mergeSales: (sales: Sale[]) => number
+  /** Fills cost prices into the year's sales that had none and into Inventory. Returns how many sold lines now count. */
+  fixCostPrices: (year: number, prices: { name: string; cost: number }[]) => number
   setSettings: (patch: Partial<Settings>) => void
   removeDemo: () => void
   resetAll: () => void
@@ -388,6 +391,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
+  const fixCostPrices = useCallback((year: number, prices: { name: string; cost: number }[]) => {
+    const current = stateRef.current
+    const fixed = withCostPrices(year, current.sales, current.items, prices)
+    if (!fixed.lines) return 0
+    setState((prev) => ({ ...prev, sales: fixed.sales, items: fixed.items }))
+    return fixed.lines
+  }, [])
+
   const removeDemo = useCallback(() => {
     setState((prev) => ({
       ...prev,
@@ -433,6 +444,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       saveDayClose,
       archiveSales,
       mergeSales,
+      fixCostPrices,
       setSettings,
       removeDemo,
       resetAll,
@@ -456,6 +468,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       saveDayClose,
       archiveSales,
       mergeSales,
+      fixCostPrices,
       setSettings,
       removeDemo,
       resetAll,

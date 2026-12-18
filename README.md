@@ -29,7 +29,10 @@ day, month and year back in reports.
   says whose sales it holds. If a month of that year
   was kept as a file and is not on the phone, the card warns which months are
   missing from the figures. It also warns when items sold that year had no
-  cost price, because cost and profit are then too low.
+  cost price, because cost and profit are then too low. **Fix cost prices** on
+  that warning takes a cost price for each of those items and fills it into the
+  year's sales that had none and into Inventory, so the year's cost of goods and
+  gross profit count them.
 - **Utang** — at payment, tap **Utang** instead of cash, then pick a name
   from the utang list or type a new one. The sale is recorded, the units leave
   stock and the money goes on that person's list. Tap a name to see what they
@@ -235,8 +238,8 @@ them into the Android project without invoking Gradle.
 - `src/lib/csv.ts` — CSV parsing and column matching for the item import.
 - `src/lib/tax.ts` — the tax summary: one year of sales and money out split into
   quarters, the CSV text for the export with the shop's name, owner, TIN and
-  address, which months of the year are kept off the phone, and items that sold
-  with no cost price.
+  address, which months of the year are kept off the phone, items that sold
+  with no cost price, and the fill-in of typed cost prices into those sales.
 - `src/lib/demo.ts` — the sample catalogue and a deterministic year of sales.
 - `src/app/Scanner.tsx` — the camera overlay (native BarcodeDetector where
   available, ZXing otherwise).

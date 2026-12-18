@@ -1,5 +1,5 @@
 import { monthOf, round2 } from './format'
-import type { Expense, Sale } from './types'
+import type { Expense, Item, Sale } from './types'
 
 /** One calendar quarter of shop figures, the period BIR forms ask about. */
 export type TaxQuarter = {
@@ -98,14 +98,82 @@ export function monthsOffPhone(year: number, sales: Sale[], archivedMonths: stri
 
 /** Names of items sold in `year` with no cost price, so cost and profit may be too low. */
 export function itemsWithoutCost(year: number, sales: Sale[]): string[] {
-  const names = new Set<string>()
+  return missingCosts(year, sales, []).map((entry) => entry.name)
+}
+
+/** One item name sold in `year` with no cost price, and the cost price on file in Inventory when there is one. */
+export type MissingCost = { name: string; cost: number }
+
+/** Item names match without their case or outer spaces, the way the warning groups them. */
+const nameKey = (name: string) => name.trim().toLowerCase()
+
+/** Items sold in `year` with no cost price, sorted by name, with the cost price Inventory already holds for each. */
+export function missingCosts(year: number, sales: Sale[], items: Item[]): MissingCost[] {
+  const idsByName = new Map<string, Set<string>>()
   for (const sale of sales) {
     if (new Date(sale.at).getFullYear() !== year) continue
     for (const line of sale.lines) {
-      if (!(line.cost > 0)) names.add(line.name)
+      if (line.cost > 0) continue
+      const ids = idsByName.get(line.name) ?? new Set<string>()
+      if (line.itemId) ids.add(line.itemId)
+      idsByName.set(line.name, ids)
     }
   }
-  return [...names].sort((a, b) => a.localeCompare(b))
+  return [...idsByName.keys()]
+    .sort((a, b) => a.localeCompare(b))
+    .map((name) => {
+      const key = nameKey(name)
+      const ids = idsByName.get(name) ?? new Set<string>()
+      // An item matches by name, or by the item it was when the sale was saved, even after a rename.
+      const known = items.find((item) => (nameKey(item.name) === key || ids.has(item.id)) && item.cost > 0)
+      return { name, cost: known ? known.cost : 0 }
+    })
+}
+
+/**
+ * Puts typed cost prices into the `year` sales that had none and into the matching
+ * Inventory items, so the year's cost of goods and gross profit count them. A pack
+ * line costs the typed price times its pack size, because the price is for one piece.
+ * Returns the new lists and how many sold lines now hold a cost price.
+ */
+export function withCostPrices(
+  year: number,
+  sales: Sale[],
+  items: Item[],
+  prices: { name: string; cost: number }[],
+): { sales: Sale[]; items: Item[]; lines: number } {
+  const valid = new Map<string, number>()
+  for (const entry of prices) {
+    const cost = round2(Math.max(0, Number.isFinite(entry.cost) ? entry.cost : 0))
+    if (nameKey(entry.name) && cost > 0) valid.set(nameKey(entry.name), cost)
+  }
+  if (!valid.size) return { sales, items, lines: 0 }
+
+  const idPrice = new Map<string, number>()
+  let lines = 0
+  const nextSales = sales.map((sale) => {
+    if (new Date(sale.at).getFullYear() !== year) return sale
+    let changed = false
+    const nextLines = sale.lines.map((line) => {
+      if (line.cost > 0) return line
+      const cost = valid.get(nameKey(line.name))
+      if (cost === undefined || cost <= 0) return line
+      changed = true
+      lines += 1
+      if (line.itemId) idPrice.set(line.itemId, cost)
+      return { ...line, cost: line.pack ? round2(cost * (line.packSize ?? 1)) : cost }
+    })
+    return changed ? { ...sale, lines: nextLines } : sale
+  })
+  if (!lines) return { sales, items, lines: 0 }
+
+  const now = Date.now()
+  const nextItems = items.map((item) => {
+    const cost = valid.get(nameKey(item.name)) ?? idPrice.get(item.id)
+    if (cost === undefined || cost <= 0 || item.cost === cost) return item
+    return { ...item, cost, updatedAt: now }
+  })
+  return { sales: nextSales, items: nextItems, lines }
 }
 
 /** Who the shop is: printed beside every row of the tax export so the file says whose sales it holds. */
