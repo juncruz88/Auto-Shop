@@ -471,7 +471,7 @@ main{padding:12px 14px 96px}
         <div class="stat-row" id="taxStats"></div>
         <p class="limitline over" id="taxWarn" hidden></p>
         <ul class="ledger" id="taxForms"></ul>
-        <div class="tax-compare" id="taxCompare">
+        <div class="tax-compare">
           <h4 id="taxCompareTitle"></h4>
           <ul class="ledger" id="taxCompareRows"></ul>
           <p class="tax-pick" id="taxComparePick"></p>
@@ -497,7 +497,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.82</p>
+        <p class="muted" id="appVersion">Version 1.83</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -585,9 +585,8 @@ main{padding:12px 14px 96px}
   var FULL_STOCK = 10;
   var FAST_KEYS = 8;
   var DAY = 86400000;
-  // Cash out groups. The first five count as business expenses in the tax estimate.
+  // Cash out groups. All but "other" count as business expenses in the tax estimate.
   var EXP_GROUPS = { rent: "Rent", power: "Power", water: "Water", supplies: "Supplies", transport: "Transport", other: "Other" };
-  var DEDUCT_GROUPS = { rent: 1, power: 1, water: 1, supplies: 1, transport: 1 };
 
   var SEED = [
     { barcode: "4800016000017", name: "Lucky Me Pancit Canton Original", price: 1500, stock: 24, cat: "Noodles" },
@@ -1066,7 +1065,7 @@ main{padding:12px 14px 96px}
       .sort(function (a, b) { return a.ts - b.ts; });
   }
 
-  function normExpGroup(v) { return typeof v === "string" && DEDUCT_GROUPS.hasOwnProperty(v) ? v : "other"; }
+  function normExpGroup(v) { return typeof v === "string" && v !== "other" && EXP_GROUPS.hasOwnProperty(v) ? v : "other"; }
 
   function normalizeExpenses(list) {
     if (!Array.isArray(list)) return [];
@@ -2356,7 +2355,7 @@ main{padding:12px 14px 96px}
   // Cash out in the business groups for a period, for the graduated tax estimate.
   function bizExpensesBetween(from, to) {
     return expenses.reduce(function (a, e) {
-      return e.ts >= from && e.ts < to && DEDUCT_GROUPS[normExpGroup(e.group)] ? a + e.amount : a;
+      return e.ts >= from && e.ts < to && normExpGroup(e.group) !== "other" ? a + e.amount : a;
     }, 0);
   }
 
@@ -2519,10 +2518,10 @@ main{padding:12px 14px 96px}
     var eight = eightTax(gross);
     var gradTotal = Math.min(osdTax, itemTax) + pct;
     return {
-      gross: gross, cogs: cogs, exp: exp, pct: pct,
+      cogs: cogs, exp: exp, pct: pct,
       osdTax: osdTax, itemTax: itemTax,
       osdTotal: osdTax + pct, itemTotal: itemTax + pct,
-      gradTotal: gradTotal, eight: eight, capHit: gross > TAX_CAP,
+      eight: eight, capHit: gross > TAX_CAP,
       lower: eight === gradTotal ? "same" : eight < gradTotal ? "eight" : "graduated",
       save: Math.abs(eight - gradTotal)
     };
@@ -2875,7 +2874,7 @@ main{padding:12px 14px 96px}
     }
     el("taxCompareNote").textContent = "Estimate only. The itemized row uses year cost of goods (" +
       money(c.cogs) + ") and cash out in Rent, Power, Water, Supplies and Transport (" + money(c.exp) +
-      "). Other cash out is not counted. A bookkeeper must confirm it before you choose.";
+      "). Other cash out is not counted.";
   }
 
   // Plain text for the share sheet: form numbers, due dates and the amounts.
@@ -2917,7 +2916,8 @@ main{padding:12px 14px 96px}
       "Cost deducted in the itemized row: " + money(c.cogs),
       "Business cash out counted (Rent, Power, Water, Supplies, Transport): " + money(c.exp));
     if (c.capHit) lines.push("8% option not available above \u20B13,000,000.");
-    else if (c.lower !== "same") {
+    else if (c.lower === "same") lines.push("Both choices cost the same for " + year + ".");
+    else {
       lines.push("Lower for " + year + ": " +
         (c.lower === "eight" ? "8% income tax" : "graduated rates") +
         " (saves " + money(c.save) + ").");
@@ -3043,8 +3043,9 @@ main{padding:12px 14px 96px}
     var first = Math.max(0, expenses.length - 20);
     for (var i = expenses.length - 1; i >= first; i--) {
       var e = expenses[i];
+      var g = normExpGroup(e.group);
       rows.push('<li><span class="lb">' + esc(e.what) + "<small>" +
-        (normExpGroup(e.group) !== "other" ? esc(EXP_GROUPS[normExpGroup(e.group)]) + " \u00B7 " : "") +
+        (g !== "other" ? esc(EXP_GROUPS[g]) + " \u00B7 " : "") +
         fmtDateTime(e.ts) + "</small></span>" +
         '<span class="am">\u2212' + money(e.amount) +
         '<button class="rm" data-del="' + i + '" aria-label="Remove this cash out">Remove</button></span></li>');
@@ -3123,7 +3124,7 @@ main{padding:12px 14px 96px}
     el("expGroupChips").addEventListener("click", function (e) {
       var b = e.target.closest("[data-exp-group]");
       if (!b) return;
-      pick = normExpGroup(b.getAttribute("data-exp-group"));
+      pick = b.getAttribute("data-exp-group");
       Array.prototype.forEach.call(el("expGroupChips").querySelectorAll("[data-exp-group]"), function (x) {
         x.setAttribute("aria-pressed", x === b ? "true" : "false");
       });
@@ -3132,10 +3133,9 @@ main{padding:12px 14px 96px}
     function addOne() {
       var v = toCents(amt.value);
       if (!v) return;
-      var g = normExpGroup(pick);
       expenses.push({
-        ts: Date.now(), what: what.value.trim() || (g === "other" ? "Cash out" : EXP_GROUPS[g]),
-        amount: v, group: g
+        ts: Date.now(), what: what.value.trim() || (pick === "other" ? "Cash out" : EXP_GROUPS[pick]),
+        amount: v, group: pick
       });
       // The toast is the one place the storage warning can show above the sheet.
       if (!persistExpenses()) saveToast("Not saved");
