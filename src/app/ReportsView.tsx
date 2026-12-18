@@ -281,7 +281,7 @@ export function ReportsView({ notify }: { notify: Notify }) {
         </div>
       </div>
 
-      <TaxSummary year={new Date(period.start).getFullYear()} notify={notify} />
+      <TaxSummary key={period.start} year={new Date(period.start).getFullYear()} notify={notify} />
     </div>
   )
 }
@@ -602,26 +602,21 @@ function TaxSummary({ year, notify }: { year: number; notify: Notify }) {
     return cost > 0 ? [{ name: entry.name, cost }] : []
   })
 
-  // A new year has its own list, so the open form closes instead of showing old items.
-  useEffect(() => {
-    setFixing(false)
-    setPrices({})
-  }, [year])
-
   const openFix = () => {
     setPrices(Object.fromEntries(noCost.map((entry) => [entry.name, entry.cost > 0 ? String(entry.cost) : ''])))
     setFixing(true)
   }
 
+  const closeFix = () => {
+    setFixing(false)
+    setPrices({})
+  }
+
   const saveCosts = () => {
     if (!typedPrices.length) return
     const result = actions.fixCostPrices(year, typedPrices)
-    setFixing(false)
-    setPrices({})
-    if (!result.lines) {
-      notify('No sold items needed a cost price')
-      return
-    }
+    closeFix()
+    if (!result.lines) return
     notify(`Cost prices saved — ${result.lines} sold ${result.lines === 1 ? 'item' : 'items'} now count in cost and profit`, {
       label: 'Undo',
       run: () => {
@@ -736,14 +731,7 @@ function TaxSummary({ year, notify }: { year: number; notify: Notify }) {
             <Button type="submit" variant="primary" size="sm" disabled={!typedPrices.length}>
               <Check size={14} /> Save cost prices
             </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setFixing(false)
-                setPrices({})
-              }}
-            >
+            <Button size="sm" variant="ghost" onClick={closeFix}>
               Cancel
             </Button>
           </div>

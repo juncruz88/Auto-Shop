@@ -96,37 +96,31 @@ export function monthsOffPhone(year: number, sales: Sale[], archivedMonths: stri
   return [...new Set(off)].sort()
 }
 
-/** Names of items sold in `year` with no cost price, so cost and profit may be too low. */
-export function itemsWithoutCost(year: number, sales: Sale[]): string[] {
-  return missingCosts(year, sales, []).map((entry) => entry.name)
-}
-
 /** One item name sold in `year` with no cost price, and the cost price on file in Inventory when there is one. */
-export type MissingCost = { name: string; cost: number }
+type MissingCost = { name: string; cost: number }
 
 /** Item names match without their case or outer spaces, the way the warning groups them. */
 const nameKey = (name: string) => name.trim().toLowerCase()
 
 /** Items sold in `year` with no cost price, sorted by name, with the cost price Inventory already holds for each. */
 export function missingCosts(year: number, sales: Sale[], items: Item[]): MissingCost[] {
-  const idsByName = new Map<string, Set<string>>()
+  const missing = new Map<string, { name: string; ids: Set<string> }>()
   for (const sale of sales) {
     if (new Date(sale.at).getFullYear() !== year) continue
     for (const line of sale.lines) {
       if (line.cost > 0) continue
-      const ids = idsByName.get(line.name) ?? new Set<string>()
-      if (line.itemId) ids.add(line.itemId)
-      idsByName.set(line.name, ids)
+      const key = nameKey(line.name)
+      const entry = missing.get(key) ?? { name: line.name.trim(), ids: new Set<string>() }
+      if (line.itemId) entry.ids.add(line.itemId)
+      missing.set(key, entry)
     }
   }
-  return [...idsByName.keys()]
-    .sort((a, b) => a.localeCompare(b))
-    .map((name) => {
-      const key = nameKey(name)
-      const ids = idsByName.get(name) ?? new Set<string>()
+  return [...missing]
+    .sort(([, a], [, b]) => a.name.localeCompare(b.name))
+    .map(([key, entry]) => {
       // An item matches by name, or by the item it was when the sale was saved, even after a rename.
-      const known = items.find((item) => (nameKey(item.name) === key || ids.has(item.id)) && item.cost > 0)
-      return { name, cost: known ? known.cost : 0 }
+      const known = items.find((item) => (nameKey(item.name) === key || entry.ids.has(item.id)) && item.cost > 0)
+      return { name: entry.name, cost: known ? known.cost : 0 }
     })
 }
 
@@ -144,8 +138,9 @@ export function withCostPrices(
 ): { sales: Sale[]; items: Item[]; lines: number } {
   const valid = new Map<string, number>()
   for (const entry of prices) {
-    const cost = round2(Math.max(0, Number.isFinite(entry.cost) ? entry.cost : 0))
-    if (nameKey(entry.name) && cost > 0) valid.set(nameKey(entry.name), cost)
+    const key = nameKey(entry.name)
+    const cost = round2(entry.cost)
+    if (key && Number.isFinite(cost) && cost > 0) valid.set(key, cost)
   }
   if (!valid.size) return { sales, items, lines: 0 }
 
@@ -157,7 +152,7 @@ export function withCostPrices(
     const nextLines = sale.lines.map((line) => {
       if (line.cost > 0) return line
       const cost = valid.get(nameKey(line.name))
-      if (cost === undefined || cost <= 0) return line
+      if (cost === undefined) return line
       changed = true
       lines += 1
       if (line.itemId) idPrice.set(line.itemId, cost)
@@ -170,7 +165,7 @@ export function withCostPrices(
   const now = Date.now()
   const nextItems = items.map((item) => {
     const cost = valid.get(nameKey(item.name)) ?? idPrice.get(item.id)
-    if (cost === undefined || cost <= 0 || item.cost === cost) return item
+    if (cost === undefined || item.cost === cost) return item
     return { ...item, cost, updatedAt: now }
   })
   return { sales: nextSales, items: nextItems, lines }

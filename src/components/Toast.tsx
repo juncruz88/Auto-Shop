@@ -30,8 +30,8 @@ export function Toast({ toast, onDismiss }: { toast: ToastData | null; onDismiss
               <button
                 type="button"
                 onClick={() => {
-                  toast.action!.run()
                   onDismiss()
+                  toast.action!.run()
                 }}
                 className="min-h-8 shrink-0 rounded-full bg-white/15 px-3 py-1 text-[12.5px] font-semibold transition-colors hover:bg-white/25 focus-visible:outline-2 focus-visible:outline-white"
               >
