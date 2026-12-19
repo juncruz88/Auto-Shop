@@ -277,8 +277,8 @@ main{padding:12px 14px 96px}
 .form{display:grid;gap:10px}
 .field{display:grid;gap:4px}
 .field > span{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:700}
-.field input{height:44px;border-radius:10px;border:1px solid var(--line);background:#fff;padding:0 11px;outline:0;width:100%;min-width:0}
-.field input:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+  .field input,.field select{height:44px;border-radius:10px;border:1px solid var(--line);background:#fff;padding:0 11px;outline:0;width:100%;min-width:0;font:inherit;color:inherit}
+  .field input:focus,.field select:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
 .field-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .inline{display:flex;gap:6px}
 .inline input{flex:1}
@@ -382,6 +382,7 @@ main{padding:12px 14px 96px}
         <button class="btn primary" id="addProductBtn">+ New</button>
       </div>
       <button class="btn ghost" id="stockCountBtn" style="width:100%;margin-top:8px">Count stock</button>
+      <button class="btn ghost" id="purchasesBtn" style="width:100%;margin-top:8px">Purchases</button>
       <div class="stat-row" id="invStats"></div>
       <div class="card" id="lowCard" hidden>
         <h3 id="lowTitle"></h3>
@@ -497,7 +498,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.83</p>
+        <p class="muted" id="appVersion">Version 1.84</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -579,6 +580,7 @@ main{padding:12px 14px 96px}
   var E_KEY = "tindahan-pos-expenses-v1";
   var D_KEY = "tindahan-pos-closes-v1";
   var F_KEY = "tindahan-pos-filings-v1";
+  var PUR_KEY = "tindahan-pos-purchases-v1";
   var APP_ID = "tindahan-pos";
   var SCHEMA = 1;
   var LOW_STOCK = 5;
@@ -611,6 +613,7 @@ main{padding:12px 14px 96px}
   var expenses = [];
   var closes = [];
   var filings = [];
+  var purchases = [];
   var meta = { lastBackup: null, lastRestore: null, autoBackupOn: null, autoBackupSaved: null, autoBackupSince: null, float: 0, phones: {}, limits: {}, seq: 0, taxMode: "percent", biz: normBiz(null) };
   var undoSnap = null;
   var currentTab = "sell";
@@ -830,6 +833,7 @@ main{padding:12px 14px 96px}
   function persistExpenses() { return noteSave("expenses", writeJSON(E_KEY, expenses)); }
   function persistCloses() { return noteSave("closes", writeJSON(D_KEY, closes)); }
   function persistFilings() { return noteSave("filings", writeJSON(F_KEY, filings)); }
+  function persistPurchases() { return noteSave("purchases", writeJSON(PUR_KEY, purchases)); }
 
   function persistAll() {
     // Write all of them, then judge them together.
@@ -841,6 +845,7 @@ main{padding:12px 14px 96px}
     noteSave("expenses", writeJSON(E_KEY, expenses));
     noteSave("closes", writeJSON(D_KEY, closes));
     noteSave("filings", writeJSON(F_KEY, filings));
+    noteSave("purchases", writeJSON(PUR_KEY, purchases));
     return !anySaveFail();
   }
 
@@ -1077,6 +1082,22 @@ main{padding:12px 14px 96px}
         group: normExpGroup(e.group)
       };
     }).filter(function (e) { return e.amount > 0; })
+      .sort(function (a, b) { return a.ts - b.ts; });
+  }
+
+  // One purchase for the log: stock in, cost each and the supplier.
+  function normalizePurchases(list) {
+    if (!Array.isArray(list)) return [];
+    return list.filter(function (b) { return b && typeof b === "object"; }).map(function (b) {
+      return {
+        ts: Number(b.ts) || Date.now(),
+        productId: String(b.productId || ""),
+        name: String(b.name || "Item").trim().slice(0, 80),
+        qty: Math.max(0, Math.floor(Number(b.qty) || 0)),
+        cost: Math.max(0, Math.round(Number(b.cost) || 0)),
+        supplier: String(b.supplier || "").trim().slice(0, 40)
+      };
+    }).filter(function (b) { return b.qty > 0; })
       .sort(function (a, b) { return a.ts - b.ts; });
   }
 
@@ -2251,6 +2272,36 @@ main{padding:12px 14px 96px}
     }
   }
 
+  // New cost after a delivery: the average of the stock on hand and the new
+  // delivery. An empty cost keeps the old cost; with no stock on hand, or no
+  // cost yet, the typed cost becomes the cost.
+  function nextAverageCost(p, qty, cost) {
+    if (!cost) return p.cost;
+    if (!p.stock || !p.cost) return cost;
+    return Math.round((p.cost * p.stock + cost * qty) / (p.stock + qty));
+  }
+
+  // Supplier names typed before, for the picker.
+  function supplierOptions() {
+    var seen = {};
+    var out = [];
+    purchases.forEach(function (b) {
+      if (b.supplier && !seen[b.supplier]) { seen[b.supplier] = true; out.push(b.supplier); }
+    });
+    return out.sort(function (a, b) { return a.localeCompare(b); }).map(function (s) {
+      return '<option value="' + esc(s) + '"></option>';
+    }).join("");
+  }
+
+  // One purchase: adds the stock, moves the cost to the average, and writes the log.
+  function addPurchase(p, qty, cost, supplier) {
+    p.cost = nextAverageCost(p, qty, cost);
+    p.stock += qty;
+    purchases.push({ ts: Date.now(), productId: p.id, name: p.name, qty: qty, cost: cost || p.cost, supplier: supplier });
+    persistProducts();
+    persistPurchases();
+  }
+
   // New stock arrives: add the count, and move the item cost to the average of
   // the stock on hand and the new delivery, so profit stays right.
   function openReceiveSheet(id) {
@@ -2266,6 +2317,9 @@ main{padding:12px 14px 96px}
           '<input id="recCost" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" aria-label="Cost each" value="' +
             (p.cost ? (p.cost / 100).toFixed(2) : "") + '">' +
         "</div></label>" +
+      '<label class="field" style="margin-top:10px"><span>Supplier &middot; optional</span>' +
+        '<input id="recSupplier" type="text" maxlength="40" autocomplete="off" list="recSuppliers" placeholder="e.g. Puregold, palengke">' +
+        '<datalist id="recSuppliers">' + supplierOptions() + "</datalist></label>" +
       '<p class="muted" id="recPreview" style="margin:10px 2px 0"></p>' +
       '<button class="btn primary big" id="recSave" style="width:100%;margin-top:8px" disabled>Add to stock</button>');
 
@@ -2275,21 +2329,13 @@ main{padding:12px 14px 96px}
 
     function readQty() { return Math.max(0, Math.floor(Number(qtyIn.value) || 0)); }
 
-    // An empty cost box keeps the old cost. With no stock on the shelf or no cost
-    // yet, the typed cost becomes the cost.
-    function nextCost(qty, cost) {
-      if (!cost) return p.cost;
-      if (!p.stock || !p.cost) return cost;
-      return Math.round((p.cost * p.stock + cost * qty) / (p.stock + qty));
-    }
-
     // Shows the shelf and cost after the change, before it is made.
     function paint() {
       var qty = readQty();
       save.disabled = !qty;
       el("recPreview").textContent = qty
         ? "Stock " + p.stock + " \u2192 " + (p.stock + qty) + " \u00B7 cost " + money(p.cost) +
-          " \u2192 " + money(nextCost(qty, toCents(costIn.value)))
+          " \u2192 " + money(nextAverageCost(p, qty, toCents(costIn.value)))
         : "Type how many arrived. The new cost is the average of the old and new stock.";
     }
 
@@ -2303,14 +2349,115 @@ main{padding:12px 14px 96px}
     save.addEventListener("click", function () {
       var qty = readQty();
       if (!qty) return;
-      p.cost = nextCost(qty, toCents(costIn.value));
-      p.stock += qty;
-      persistProducts();
+      addPurchase(p, qty, toCents(costIn.value), el("recSupplier").value.trim().slice(0, 40));
       closeSheet();
       renderAll();
-      saveToast("Stock +" + qty + " \u00B7 " + p.stock + " now");
+      saveToast("Purchase logged \u00B7 stock +" + qty + " \u00B7 " + p.stock + " now");
     });
     paint();
+  }
+
+  // Recent purchases, newest first, up to 20 rows.
+  function purchaseRows() {
+    if (!purchases.length) return '<li class="muted">No purchases yet.</li>';
+    var rows = [];
+    var first = Math.max(0, purchases.length - 20);
+    for (var i = purchases.length - 1; i >= first; i--) {
+      var b = purchases[i];
+      rows.push('<li><span class="lb">' + esc(b.name) +
+        "<small>" + (b.supplier ? esc(b.supplier) + " \u00B7 " : "") + fmtDateTime(b.ts) + "</small></span>" +
+        '<span class="am">' + money(b.qty * b.cost) +
+        "<small>" + b.qty + " \u00D7 " + money(b.cost) + "</small></span></li>");
+    }
+    return rows.join("");
+  }
+
+  function purchaseTotalLine() {
+    var total = purchases.reduce(function (a, b) { return a + b.qty * b.cost; }, 0);
+    return "Total spent \u00B7 " + count(purchases.length, "purchase") + ": " + money(total);
+  }
+
+  // Redraws the sheet's own list and total after a change, without closing it.
+  function paintPurchaseSheet() {
+    var list = el("purList");
+    if (list) list.innerHTML = purchaseRows();
+    var total = el("purTotal");
+    if (total) total.textContent = purchaseTotalLine();
+    var sups = el("purSuppliers");
+    if (sups) sups.innerHTML = supplierOptions();
+    fitMoney(el("sheetBody"));
+  }
+
+  function openPurchaseSheet() {
+    var list = products.slice().sort(function (a, b) { return a.name.localeCompare(b.name); });
+    openSheet("Purchases",
+      '<p class="muted" style="margin:-4px 2px 10px">Each purchase adds stock and sets the new cost to the average of the old stock and the new delivery.</p>' +
+      (list.length
+        ? '<label class="field"><span>Product</span><select id="purProduct" aria-label="Product">' +
+            list.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name) + "</option>"; }).join("") +
+          "</select></label>" +
+          '<div class="field-row" style="margin-top:10px">' +
+            '<label class="field"><span>Qty received</span>' +
+              '<input id="purQty" type="number" inputmode="numeric" min="1" step="1" placeholder="0" aria-label="Qty received"></label>' +
+            '<label class="field"><span>Cost each (\u20B1)</span>' +
+              '<input id="purCost" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00" aria-label="Cost each"></label>' +
+          "</div>" +
+          '<label class="field" style="margin-top:10px"><span>Supplier &middot; optional</span>' +
+            '<input id="purSupplier" type="text" maxlength="40" autocomplete="off" list="purSuppliers" placeholder="e.g. Puregold, palengke">' +
+            '<datalist id="purSuppliers">' + supplierOptions() + "</datalist></label>" +
+          '<p class="muted" id="purPreview" style="margin:10px 2px 0"></p>' +
+          '<button class="btn primary big" id="purAdd" style="width:100%;margin-top:8px" disabled>Add purchase</button>'
+        : '<p class="muted">Add a product first. Then log what you buy.</p>') +
+      '<p class="muted" id="purTotal" style="margin:14px 2px 4px">' + purchaseTotalLine() + "</p>" +
+      '<ul class="ledger" id="purList">' + purchaseRows() + "</ul>");
+
+    if (!list.length) return;
+    var sel = el("purProduct");
+    var qtyIn = el("purQty");
+    var costIn = el("purCost");
+    var add = el("purAdd");
+
+    function picked() { return findProduct(sel.value); }
+    function readQty() { return Math.max(0, Math.floor(Number(qtyIn.value) || 0)); }
+
+    // Shows the shelf and cost after the change, before it is made.
+    function paint() {
+      var p = picked();
+      var qty = readQty();
+      add.disabled = !p || !qty;
+      el("purPreview").textContent = p && qty
+        ? p.name + ": stock " + p.stock + " \u2192 " + (p.stock + qty) + " \u00B7 cost " + money(p.cost) +
+          " \u2192 " + money(nextAverageCost(p, qty, toCents(costIn.value)))
+        : "Pick a product and type how many arrived.";
+    }
+
+    function fillCost() {
+      var p = picked();
+      costIn.value = p && p.cost ? (p.cost / 100).toFixed(2) : "";
+      paint();
+    }
+
+    function addOne() {
+      var p = picked();
+      var qty = readQty();
+      if (!p || !qty) return;
+      addPurchase(p, qty, toCents(costIn.value), el("purSupplier").value.trim().slice(0, 40));
+      qtyIn.value = "";
+      paintPurchaseSheet();
+      renderAll();
+      paint();
+      qtyIn.focus();
+      saveToast("Purchase logged \u00B7 " + p.name + " +" + qty + " \u00B7 cost " + money(p.cost));
+    }
+
+    sel.addEventListener("change", fillCost);
+    qtyIn.addEventListener("input", paint);
+    costIn.addEventListener("input", paint);
+    qtyIn.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && !add.disabled) { e.preventDefault(); addOne(); }
+    });
+    add.addEventListener("click", addOne);
+    fillCost();
   }
 
   /* ---------------------------------------------------------------- reports */
@@ -3326,6 +3473,7 @@ main{padding:12px 14px 96px}
         sales: sales.length,
         credits: credits.length,
         expenses: expenses.length,
+        purchases: purchases.length,
         closes: closes.length,
         lastSaleAt: sales.length ? sales[sales.length - 1].ts : null
       },
@@ -3339,6 +3487,7 @@ main{padding:12px 14px 96px}
       sales: sales,
       credits: credits,
       expenses: expenses,
+      purchases: purchases,
       closes: closes,
       filings: filings
     }, null, 2);
@@ -3577,6 +3726,7 @@ main{padding:12px 14px 96px}
     sales = normalizeSales(data.sales);
     credits = normalizeCredits(data.credits);
     expenses = normalizeExpenses(data.expenses);
+    purchases = normalizePurchases(data.purchases);
     closes = normalizeCloses(data.closes);
     filings = normalizeFilings(data.filings);
     el("closeNote").value = "";
@@ -4193,6 +4343,7 @@ main{padding:12px 14px 96px}
     });
 
     el("stockCountBtn").addEventListener("click", startStockCount);
+    el("purchasesBtn").addEventListener("click", openPurchaseSheet);
     el("shareBuyBtn").addEventListener("click", shareBuyNext);
     el("countStopBtn").addEventListener("click", stopStockCount);
     el("countApplyBtn").addEventListener("click", applyStockCount);
@@ -4307,12 +4458,13 @@ main{padding:12px 14px 96px}
     el("undoImportBtn").addEventListener("click", undoImport);
     el("voidLastBtn").addEventListener("click", voidLastSale);
     el("clearDataBtn").addEventListener("click", function () {
-      if (!confirm("Erase all products, sales, utang, cash out, saved closes, BIR filing marks, business details and the current bag on this device?")) return;
+      if (!confirm("Erase all products, purchases, sales, utang, cash out, saved closes, BIR filing marks, business details and the current bag on this device?")) return;
       if (!confirm("This can't be undone unless you have a backup file. Continue?")) return;
       products = [];
       sales = [];
       credits = [];
       expenses = [];
+      purchases = [];
       closes = [];
       filings = [];
       meta.float = 0;
@@ -4368,6 +4520,7 @@ main{padding:12px 14px 96px}
     sales = normalizeSales(readJSON(S_KEY, []));
     credits = normalizeCredits(readJSON(L_KEY, []));
     expenses = normalizeExpenses(readJSON(E_KEY, []));
+    purchases = normalizePurchases(readJSON(PUR_KEY, []));
     closes = normalizeCloses(readJSON(D_KEY, []));
     filings = normalizeFilings(readJSON(F_KEY, []));
 
@@ -4402,6 +4555,7 @@ main{padding:12px 14px 96px}
     persistMeta();
     persistCart();
     persistExpenses();
+    persistPurchases();
     persistCloses();
     persistFilings();
 
