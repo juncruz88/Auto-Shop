@@ -34,6 +34,20 @@ type FolderSave = {
 
 const FolderSave = registerPlugin<FolderSave>('FolderSave')
 
+type ShareOptions = { name: string; data: string; type: string; title?: string; subject?: string; text?: string }
+
+type ShareFile = {
+  /** Opens the phone's share sheet for one text file written to the app's cache. */
+  share(options: ShareOptions): Promise<void>
+}
+
+const ShareFile = registerPlugin<ShareFile>('ShareFile')
+
+/** How a file got off the phone: the share sheet, or a browser download. */
+export type ShareOutcome =
+  | { ok: true; how: 'share' | 'download' }
+  | { ok: false; cancelled?: true; error?: string }
+
 /** The answer for a save that went into the folder the user picked with the phone's picker. */
 export const PICKED_FOLDER = 'folder you picked'
 
@@ -157,5 +171,40 @@ export async function saveTextFile(name: string, contents: string, type: string)
   if (isNativeApp()) return saveNative(name, contents, type)
   return downloadFile(name, contents, type)
     ? { ok: true, where: null }
+    : { ok: false, error: 'The browser would not start the download.' }
+}
+
+/**
+ * Hands a text file to the phone's share sheet, so it can go to Drive, email or
+ * a chat. A browser uses the Web Share API when it can share files, and falls
+ * back to a download otherwise.
+ */
+export async function shareTextFile(
+  name: string,
+  contents: string,
+  type: string,
+  options: { title?: string; subject?: string; text?: string } = {},
+): Promise<ShareOutcome> {
+  if (isNativeApp()) {
+    try {
+      await ShareFile.share({ name, data: contents, type, ...options })
+      return { ok: true, how: 'share' }
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+  try {
+    const file = new File([contents], name, { type })
+    const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean }
+    if (typeof navigator.share === 'function' && nav.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file], title: options.title, text: options.text })
+      return { ok: true, how: 'share' }
+    }
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return { ok: false, cancelled: true }
+    // Any other failure falls through to a download, so the file still gets out.
+  }
+  return downloadFile(name, contents, type)
+    ? { ok: true, how: 'download' }
     : { ok: false, error: 'The browser would not start the download.' }
 }

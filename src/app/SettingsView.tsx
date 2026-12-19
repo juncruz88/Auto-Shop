@@ -1,4 +1,4 @@
-import { Check, Database, Download, FileDown, FileUp, Lock, ReceiptText, RotateCcw, Store, Trash2, Upload } from 'lucide-react'
+import { Check, Database, Download, FileDown, FileUp, Lock, ReceiptText, RotateCcw, Share2, Store, Trash2, Upload } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 
 import { Button } from '../components/Button'
@@ -6,7 +6,7 @@ import { Field, TextInput } from '../components/Field'
 import { AUTO_BACKUP_NAME, AUTO_DAYS, autoDayName, daysOnPhone, lastAutoSave, manualSaveLanded } from '../lib/auto-backup'
 import { parseMoney } from '../lib/csv'
 import { clearPin, hasPin, PIN_LENGTH, setPin } from '../lib/pin'
-import { isNativeApp, readQuietFile, saveTextFile, testFolderSave } from '../lib/save-file'
+import { isNativeApp, readQuietFile, saveTextFile, shareTextFile, testFolderSave } from '../lib/save-file'
 import { CURRENCIES, dateLabel, MAX_ITEMS, monthOf, round2, salesByMonth, timeLabel, type SalesMonth } from '../lib/format'
 import { mergeCloses, mergeExpenses, mergePayments, mergeSaleLists, readBackup, readSalesArchive, useStore, writeBackup, writeSalesArchive, type Backup } from '../lib/store'
 import type { Notify } from '../lib/toast'
@@ -39,6 +39,7 @@ export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () =>
   const [kept, setKept] = useState<KeptFile | null>(null)
   const [saving, setSaving] = useState<string | null>(null)
   const [savingBackup, setSavingBackup] = useState(false)
+  const [sendingBackup, setSendingBackup] = useState(false)
   const [readingAuto, setReadingAuto] = useState(false)
   const [pinOn, setPinOn] = useState(hasPin)
   const [pin, setPinValue] = useState('')
@@ -164,6 +165,33 @@ export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () =>
     notify(
       `Backup saved${saved.where ? ` in the ${saved.where}` : ''} — ${state.items.length.toLocaleString()} items and ${state.sales.length.toLocaleString()} sales`,
     )
+  }
+
+  /**
+   * Hands the backup file to the phone's share sheet, so it can go to Drive,
+   * email or a chat and leave the phone.
+   */
+  const sendBackup = async () => {
+    const stamp = new Date().toISOString().slice(0, 10)
+    const name = `tally-backup-${stamp}.json`
+    const items = state.items.length.toLocaleString()
+    const sales = state.sales.length.toLocaleString()
+    setSendingBackup(true)
+    const result = await shareTextFile(name, writeBackup(state), 'application/json', {
+      title: 'Send backup',
+      subject: `Tally backup — ${state.settings.storeName}`,
+      text: `Tally backup for ${state.settings.storeName}: ${items} items and ${sales} sales. Restore it in Settings → Restore from backup.`,
+    })
+    setSendingBackup(false)
+    if (result.ok) {
+      notify(
+        result.how === 'share'
+          ? `Pick Drive, email or chat to send the backup — ${items} items and ${sales} sales`
+          : `${name} is downloading. Send that file to Drive, email or chat.`,
+      )
+    } else if (!result.cancelled) {
+      notify(`Could not send the backup. ${result.error ?? 'Try Download backup instead.'}`, undefined, 'error')
+    }
   }
 
   /**
@@ -530,11 +558,14 @@ export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () =>
             <p className="text-[12px] font-semibold text-ink-2">Backup</p>
             <p className="mt-0.5 text-[11.5px] leading-snug text-muted">
               One file with your items, barcodes, sales and settings. Restore it here, or on another phone, to pick up exactly where
-              this one left off.
+              this one left off. Send it to Drive, email or a chat, so the backup leaves this phone.
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <Button size="sm" variant="secondary" disabled={savingBackup} onClick={downloadBackup}>
                 <Download size={14} /> {savingBackup ? 'Saving…' : 'Download backup'}
+              </Button>
+              <Button size="sm" variant="secondary" disabled={sendingBackup} onClick={sendBackup}>
+                <Share2 size={14} /> {sendingBackup ? 'Opening…' : 'Send backup'}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => restoreInput.current?.click()}>
                 <Upload size={14} /> Restore from backup

@@ -50,14 +50,19 @@ day, month and year back in reports.
   low-stock alert, set a 4-digit PIN lock that Tally asks for when it opens and
   after it sits in the background for a minute, keep a month of sales as a
   file, take it off the phone once the file is there or load one back, download
-  a full backup, restore one on another phone, remove the sample data or reset
+  a full backup, send that backup off the phone to Drive, email or a chat,
+  restore one on another phone, remove the sample data or reset
   items and sales. The PIN stays on this phone and is not in backups.
 
 ## Backup & restore
 
 Settings → **Download backup** writes one JSON file with every item, sale and
 setting. Inside the Android app the file goes to the phone's Documents folder and
-Tally says where it went; in a browser it is a download. When the phone blocks
+Tally says where it went; in a browser it is a download. **Send backup** puts the
+same file into the phone's share sheet, so it can go to Drive, email or a chat
+and leave the phone; a lost phone then does not take the shop book with it. In a
+browser that supports sharing files it uses the same share sheet, and otherwise
+downloads the file. When the phone blocks
 that folder, Tally opens the phone's own folder picker and writes into the
 folder the user chooses, then remembers it for the next file. There the new
 file is written beside the old one, its size is read back, and only then does
@@ -225,7 +230,10 @@ them into the Android project without invoking Gradle.
 - `src/lib/save-file.ts` — writes a text file where the user can find it: the
   phone's Documents folder with a size check, the folder the user picks when the
   phone blocks that one, or a browser download. It never leaves a quiet copy
-  that the Files app cannot show.
+  that the Files app cannot show. It also sends a file to the share sheet.
+- `android/app/src/main/java/com/tally/store/ShareFilePlugin.java` — writes a
+  backup to the app's cache and opens Android's share sheet with a temporary
+  read grant for that one file, so no storage permission is needed.
 - `src/lib/auto-backup.ts` — writes `tally-auto-backup.json` to the phone by
   itself, right after a sale, when the app leaves the screen, and at least every
   ten minutes, plus one daily copy kept for seven days. It never opens the picker: the file goes to the Documents folder
