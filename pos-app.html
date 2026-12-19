@@ -224,6 +224,7 @@ main{padding:12px 14px 96px}
 .muted{color:var(--muted);font-size:12px;margin:0}
 .limitline{color:var(--muted);font-size:12px;margin:0}
 .limitline.over{color:var(--danger);font-weight:600}
+.limitline.near{color:var(--amber);font-weight:600}
 .data .btn{width:100%;margin-top:8px}
 .data .csvhelp{margin-top:14px;font-size:12px;line-height:1.5}
 .data .check{display:flex;gap:9px;align-items:center;margin-top:10px;font-size:13px;color:var(--muted)}
@@ -498,7 +499,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.85</p>
+        <p class="muted" id="appVersion">Version 1.86</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -2613,6 +2614,7 @@ main{padding:12px 14px 96px}
   /* ---------------------------------------------------------------- BIR tax */
   var TAX_CAP = 300000000;    // \u20B13,000,000: VAT threshold and 8% ceiling.
   var TAX_EXEMPT = 25000000;  // \u20B1250,000: 8% income tax exemption.
+  var TAX_WARN_PCT = 80;      // Warn when year sales reach this share of the limit.
   var DUE_SOON_DAYS = 14;     // Show the due soon notice within this many days.
 
   function normTaxMode(v) { return v === "eight" ? "eight" : "percent"; }
@@ -2650,6 +2652,17 @@ main{padding:12px 14px 96px}
 
   function eightTax(cum) {
     return Math.round(Math.max(0, cum - TAX_EXEMPT) * 0.08);
+  }
+
+  // Share of \u20B13,000,000 and amount left, once year sales reach the warning share.
+  function capNear(gross) {
+    if (gross > TAX_CAP || gross < Math.round(TAX_CAP * TAX_WARN_PCT / 100)) return null;
+    return { pct: Math.floor(gross * 100 / TAX_CAP), left: TAX_CAP - gross };
+  }
+
+  function capNearText(near) {
+    return "Year sales are at " + near.pct + "% of \u20B13,000,000. " + money(near.left) +
+      " left before the limit. Ask BIR about VAT and the 8% rule.";
   }
 
   // Graduated income tax for 2023 onward, on yearly taxable income in centavos.
@@ -2975,12 +2988,14 @@ main{padding:12px 14px 96px}
     }
 
     var warn = el("taxWarn");
-    warn.hidden = !f.capHit;
+    var near = f.capHit ? null : capNear(f.yGross);
+    warn.hidden = !f.capHit && !near;
+    warn.className = "limitline " + (f.capHit ? "over" : near ? "near" : "");
     warn.textContent = f.capHit
       ? "Year sales passed \u20B13,000,000. " +
         (f.mode === "eight" ? "The 8% option may not apply. " : "You may need to register for VAT. ") +
         "Ask BIR before you file."
-      : "";
+      : near ? capNearText(near) : "";
 
     el("taxForms").innerHTML = f.forms.map(function (x) {
       return '<li class="tax-form"><span class="lb">Form ' + x.code + " \u00B7 " + esc(x.name) +
@@ -3062,6 +3077,9 @@ main{padding:12px 14px 96px}
       lines.push("", "WARNING: Year sales passed \u20B13,000,000. " +
         (f.mode === "eight" ? "The 8% option may not apply. " : "You may need to register for VAT. ") +
         "Ask BIR before you file.");
+    } else {
+      var near = capNear(f.yGross);
+      if (near) lines.push("", "WARNING: " + capNearText(near));
     }
     var c = taxCompare(year);
     lines.push("",
