@@ -498,7 +498,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.84</p>
+        <p class="muted" id="appVersion">Version 1.85</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -1085,17 +1085,18 @@ main{padding:12px 14px 96px}
       .sort(function (a, b) { return a.ts - b.ts; });
   }
 
+  function cleanSupplier(v) { return String(v || "").trim().slice(0, 40); }
+
   // One purchase for the log: stock in, cost each and the supplier.
   function normalizePurchases(list) {
     if (!Array.isArray(list)) return [];
     return list.filter(function (b) { return b && typeof b === "object"; }).map(function (b) {
       return {
         ts: Number(b.ts) || Date.now(),
-        productId: String(b.productId || ""),
         name: String(b.name || "Item").trim().slice(0, 80),
         qty: Math.max(0, Math.floor(Number(b.qty) || 0)),
         cost: Math.max(0, Math.round(Number(b.cost) || 0)),
-        supplier: String(b.supplier || "").trim().slice(0, 40)
+        supplier: cleanSupplier(b.supplier)
       };
     }).filter(function (b) { return b.qty > 0; })
       .sort(function (a, b) { return a.ts - b.ts; });
@@ -1958,6 +1959,7 @@ main{padding:12px 14px 96px}
   function renderInventory() {
     el("stockBar").hidden = counting;
     el("stockCountBtn").hidden = counting;
+    el("purchasesBtn").hidden = counting;
     el("invStats").hidden = counting;
     el("invList").hidden = counting;
     el("countView").hidden = !counting;
@@ -2281,6 +2283,22 @@ main{padding:12px 14px 96px}
     return Math.round((p.cost * p.stock + cost * qty) / (p.stock + qty));
   }
 
+  // Stock and cost after a purchase, for the sheet preview.
+  function purchasePreview(p, qty, cost) {
+    return "Stock " + p.stock + " \u2192 " + (p.stock + qty) + " \u00B7 cost " + money(p.cost) +
+      " \u2192 " + money(nextAverageCost(p, qty, cost));
+  }
+
+  function readQty(input) { return Math.max(0, Math.floor(Number(input.value) || 0)); }
+
+  function onEnter(inputs, action) {
+    inputs.forEach(function (box) {
+      box.addEventListener("keydown", function (e) {
+        if (e.key === "Enter") { e.preventDefault(); action(); }
+      });
+    });
+  }
+
   // Supplier names typed before, for the picker.
   function supplierOptions() {
     var seen = {};
@@ -2297,7 +2315,7 @@ main{padding:12px 14px 96px}
   function addPurchase(p, qty, cost, supplier) {
     p.cost = nextAverageCost(p, qty, cost);
     p.stock += qty;
-    purchases.push({ ts: Date.now(), productId: p.id, name: p.name, qty: qty, cost: cost || p.cost, supplier: supplier });
+    purchases.push({ ts: Date.now(), name: p.name, qty: qty, cost: cost || p.cost, supplier: cleanSupplier(supplier) });
     persistProducts();
     persistPurchases();
   }
@@ -2325,31 +2343,25 @@ main{padding:12px 14px 96px}
 
     var qtyIn = el("recQty");
     var costIn = el("recCost");
+    var supIn = el("recSupplier");
     var save = el("recSave");
-
-    function readQty() { return Math.max(0, Math.floor(Number(qtyIn.value) || 0)); }
 
     // Shows the shelf and cost after the change, before it is made.
     function paint() {
-      var qty = readQty();
+      var qty = readQty(qtyIn);
       save.disabled = !qty;
       el("recPreview").textContent = qty
-        ? "Stock " + p.stock + " \u2192 " + (p.stock + qty) + " \u00B7 cost " + money(p.cost) +
-          " \u2192 " + money(nextAverageCost(p, qty, toCents(costIn.value)))
+        ? purchasePreview(p, qty, toCents(costIn.value))
         : "Type how many arrived. The new cost is the average of the old and new stock.";
     }
 
     qtyIn.addEventListener("input", paint);
     costIn.addEventListener("input", paint);
-    [qtyIn, costIn].forEach(function (box) {
-      box.addEventListener("keydown", function (e) {
-        if (e.key === "Enter" && !save.disabled) { e.preventDefault(); save.click(); }
-      });
-    });
+    onEnter([qtyIn, costIn, supIn], function () { if (!save.disabled) save.click(); });
     save.addEventListener("click", function () {
-      var qty = readQty();
+      var qty = readQty(qtyIn);
       if (!qty) return;
-      addPurchase(p, qty, toCents(costIn.value), el("recSupplier").value.trim().slice(0, 40));
+      addPurchase(p, qty, toCents(costIn.value), supIn.value);
       closeSheet();
       renderAll();
       saveToast("Purchase logged \u00B7 stock +" + qty + " \u00B7 " + p.stock + " now");
@@ -2415,19 +2427,18 @@ main{padding:12px 14px 96px}
     var sel = el("purProduct");
     var qtyIn = el("purQty");
     var costIn = el("purCost");
+    var supIn = el("purSupplier");
     var add = el("purAdd");
 
     function picked() { return findProduct(sel.value); }
-    function readQty() { return Math.max(0, Math.floor(Number(qtyIn.value) || 0)); }
 
     // Shows the shelf and cost after the change, before it is made.
     function paint() {
       var p = picked();
-      var qty = readQty();
+      var qty = readQty(qtyIn);
       add.disabled = !p || !qty;
       el("purPreview").textContent = p && qty
-        ? p.name + ": stock " + p.stock + " \u2192 " + (p.stock + qty) + " \u00B7 cost " + money(p.cost) +
-          " \u2192 " + money(nextAverageCost(p, qty, toCents(costIn.value)))
+        ? p.name + " \u00B7 " + purchasePreview(p, qty, toCents(costIn.value))
         : "Pick a product and type how many arrived.";
     }
 
@@ -2439,9 +2450,9 @@ main{padding:12px 14px 96px}
 
     function addOne() {
       var p = picked();
-      var qty = readQty();
+      var qty = readQty(qtyIn);
       if (!p || !qty) return;
-      addPurchase(p, qty, toCents(costIn.value), el("purSupplier").value.trim().slice(0, 40));
+      addPurchase(p, qty, toCents(costIn.value), supIn.value);
       qtyIn.value = "";
       paintPurchaseSheet();
       renderAll();
@@ -2453,9 +2464,7 @@ main{padding:12px 14px 96px}
     sel.addEventListener("change", fillCost);
     qtyIn.addEventListener("input", paint);
     costIn.addEventListener("input", paint);
-    qtyIn.addEventListener("keydown", function (e) {
-      if (e.key === "Enter" && !add.disabled) { e.preventDefault(); addOne(); }
-    });
+    onEnter([qtyIn, costIn, supIn], addOne);
     add.addEventListener("click", addOne);
     fillCost();
   }
