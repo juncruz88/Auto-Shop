@@ -34,11 +34,9 @@ type FolderSave = {
 
 const FolderSave = registerPlugin<FolderSave>('FolderSave')
 
-type ShareOptions = { name: string; data: string; type: string; title?: string; subject?: string; text?: string }
-
 type ShareFile = {
   /** Opens the phone's share sheet for one text file written to the app's cache. */
-  share(options: ShareOptions): Promise<void>
+  share(options: Write): Promise<void>
 }
 
 const ShareFile = registerPlugin<ShareFile>('ShareFile')
@@ -179,15 +177,10 @@ export async function saveTextFile(name: string, contents: string, type: string)
  * a chat. A browser uses the Web Share API when it can share files, and falls
  * back to a download otherwise.
  */
-export async function shareTextFile(
-  name: string,
-  contents: string,
-  type: string,
-  options: { title?: string; subject?: string; text?: string } = {},
-): Promise<ShareOutcome> {
+export async function shareTextFile(name: string, contents: string, type: string): Promise<ShareOutcome> {
   if (isNativeApp()) {
     try {
-      await ShareFile.share({ name, data: contents, type, ...options })
+      await ShareFile.share({ name, data: contents, type })
       return { ok: true, how: 'share' }
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) }
@@ -195,9 +188,8 @@ export async function shareTextFile(
   }
   try {
     const file = new File([contents], name, { type })
-    const nav = navigator as Navigator & { canShare?: (data: ShareData) => boolean }
-    if (typeof navigator.share === 'function' && nav.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: options.title, text: options.text })
+    if (typeof navigator.share === 'function' && navigator.canShare?.({ files: [file] })) {
+      await navigator.share({ files: [file] })
       return { ok: true, how: 'share' }
     }
   } catch (error) {

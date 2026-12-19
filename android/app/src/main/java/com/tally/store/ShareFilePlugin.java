@@ -1,5 +1,6 @@
 package com.tally.store;
 
+import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Context;
@@ -67,27 +68,18 @@ public class ShareFilePlugin extends Plugin {
             Intent send = new Intent(Intent.ACTION_SEND);
             send.setType(type);
             send.putExtra(Intent.EXTRA_STREAM, uri);
-            String subject = call.getString("subject");
-            if (subject != null) {
-                send.putExtra(Intent.EXTRA_SUBJECT, subject);
-            }
-            String text = call.getString("text");
-            if (text != null) {
-                send.putExtra(Intent.EXTRA_TEXT, text);
-            }
             // The clip data gives every app in the chooser a read grant for this file.
             send.setClipData(ClipData.newUri(context.getContentResolver(), safe, uri));
             send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
 
-            String title = call.getString("title", "Send backup");
-            Intent chooser = Intent.createChooser(send, title);
+            Intent chooser = Intent.createChooser(send, "Send backup");
             chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            if (getActivity() != null) {
-                getActivity().startActivity(chooser);
-            } else {
-                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                context.startActivity(chooser);
+            Activity activity = getActivity();
+            if (activity == null) {
+                call.reject("Tally could not open the share sheet.");
+                return;
             }
+            activity.startActivity(chooser);
             call.resolve();
         } catch (ActivityNotFoundException error) {
             call.reject("No app on this phone can send the file.");

@@ -27,6 +27,9 @@ const cashValue = (raw: string) => {
 /** Keeps only digits, up to the PIN length. */
 const pinDigits = (value: string) => value.replace(/\D/g, '').slice(0, PIN_LENGTH)
 
+/** Backup file name with today's date, the same for download and send. */
+const backupName = () => `tally-backup-${new Date().toISOString().slice(0, 10)}.json`
+
 export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () => void }) {
   const { state, actions, money } = useStore()
   const [name, setName] = useState(state.settings.storeName)
@@ -153,9 +156,8 @@ export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () =>
   }
 
   const downloadBackup = async () => {
-    const stamp = new Date().toISOString().slice(0, 10)
     setSavingBackup(true)
-    const saved = await saveTextFile(`tally-backup-${stamp}.json`, writeBackup(state), 'application/json')
+    const saved = await saveTextFile(backupName(), writeBackup(state), 'application/json')
     setSavingBackup(false)
     if (!saved.ok) {
       notify(`Not saved. ${saved.error}`, undefined, 'error')
@@ -172,16 +174,11 @@ export function SettingsView({ notify, onLock }: { notify: Notify; onLock: () =>
    * email or a chat and leave the phone.
    */
   const sendBackup = async () => {
-    const stamp = new Date().toISOString().slice(0, 10)
-    const name = `tally-backup-${stamp}.json`
+    const name = backupName()
     const items = state.items.length.toLocaleString()
     const sales = state.sales.length.toLocaleString()
     setSendingBackup(true)
-    const result = await shareTextFile(name, writeBackup(state), 'application/json', {
-      title: 'Send backup',
-      subject: `Tally backup — ${state.settings.storeName}`,
-      text: `Tally backup for ${state.settings.storeName}: ${items} items and ${sales} sales. Restore it in Settings → Restore from backup.`,
-    })
+    const result = await shareTextFile(name, writeBackup(state), 'application/json')
     setSendingBackup(false)
     if (result.ok) {
       notify(
