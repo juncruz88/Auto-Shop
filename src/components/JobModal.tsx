@@ -19,6 +19,7 @@ import {
   paymentDeleteShortfall,
   paymentsForJob,
 } from '../lib/payments';
+import { jobProfit } from '../lib/profit';
 import { Button, Field, Modal } from './ui';
 import ScanModal from './ScanModal';
 import PaymentModal from './PaymentModal';
@@ -61,7 +62,9 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
   const [taxInput, setTaxInput] = useState(() => rateText(job?.taxRate ?? state.taxRate));
   // Text typed into a line's quantity or price, kept while the field is edited
   // so a half-typed number does not jump back to the saved one.
-  const [lineText, setLineText] = useState<Record<string, { qty?: string; price?: string }>>({});
+  const [lineText, setLineText] = useState<
+    Record<string, { qty?: string; price?: string; cost?: string }>
+  >({});
   const [scanning, setScanning] = useState(false);
   const [paying, setPaying] = useState(false);
   const [invoicing, setInvoicing] = useState(false);
@@ -82,6 +85,7 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
     ? Math.round(typedTax * 100) / 10000
     : form.taxRate ?? state.taxRate;
   const totals = jobTotals({ ...form, taxRate: jobTaxRate }, state.taxRate);
+  const profit = jobProfit(form);
   // Offer the shop rate whenever this work order is not already quoted at it.
   const offerShopRate = !taxValid || jobTaxRate !== state.taxRate;
   // Payments always attach to the saved work order, not to unsaved edits above.
@@ -150,17 +154,26 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
     }));
   }
 
-  /** Re-price a saved line from its quantity or price field. */
-  function editLine(line: LineItem, field: 'qty' | 'price', text: string) {
+  /** Re-price a saved line from its quantity, price or cost field. */
+  function editLine(line: LineItem, field: 'qty' | 'price' | 'cost', text: string) {
     setLineText((current) => ({
       ...current,
       [line.id]: { ...current[line.id], [field]: text },
     }));
+    if (field === 'cost' && text.trim() === '') {
+      // A cleared cost is unknown, not free, so profit is marked incomplete.
+      patch({
+        items: form.items.map((entry) =>
+          entry.id === line.id ? { ...entry, unitCost: undefined } : entry,
+        ),
+      });
+      return;
+    }
     const value = Number(text);
     if (text.trim() === '' || !Number.isFinite(value)) return;
     const qty = field === 'qty' ? value : line.qty;
     const price = field === 'price' ? value : line.unitPrice;
-    if (qty <= 0 || price < 0) return;
+    if (qty <= 0 || price < 0 || (field === 'cost' && value < 0)) return;
     patch({
       items: form.items.map((entry) =>
         entry.id === line.id
@@ -168,6 +181,7 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
               ...entry,
               qty: field === 'qty' ? value : entry.qty,
               unitPrice: field === 'price' ? value : entry.unitPrice,
+              ...(field === 'cost' ? { unitCost: value } : {}),
             }
           : entry,
       ),
@@ -192,6 +206,7 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
       description: item.name,
       qty: 1,
       unitPrice: item.price,
+      ...(item.kind === 'part' && item.cost !== undefined ? { unitCost: item.cost } : {}),
     };
     patch({ items: [...form.items, line] });
   }
@@ -244,6 +259,15 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
             </span>
             <span>
               Tax <strong>{form.taxExempt ? 'Exempt' : money(totals.tax)}</strong>
+            </span>
+            <span>
+              Parts cost <strong>{money(profit.partsCost)}</strong>
+            </span>
+            <span>
+              Profit{' '}
+              <strong>
+                {profit.missingCost ? `${money(profit.profit)} (incomplete)` : money(profit.profit)}
+              </strong>
             </span>
             <span className="grand">
               Total <strong>{money(totals.total)}</strong>
@@ -458,6 +482,25 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
                     onBlur={() => clearLineText(line.id)}
                   />
                 </label>
+                {line.kind === 'part' ? (
+                  <label className="line-edit-field">
+                    <span>Cost</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      inputMode="decimal"
+                      aria-label={`Unit cost for ${line.description}`}
+                      placeholder="Not set"
+                      value={
+                        lineText[line.id]?.cost ??
+                        (line.unitCost === undefined ? '' : line.unitCost.toFixed(2))
+                      }
+                      onChange={(event) => editLine(line, 'cost', event.target.value)}
+                      onBlur={() => clearLineText(line.id)}
+                    />
+                  </label>
+                ) : null}
               </div>
               <span className="line-total">{money(line.qty * line.unitPrice)}</span>
               <button
@@ -473,6 +516,12 @@ export default function JobModal({ job, onClose }: { job: Job | null; onClose: (
           ))
         )}
       </div>
+
+      <p className="field-hint profit-hint">
+        {profit.missingCost
+          ? `${profit.missingCostLines === 1 ? 'One part line has' : `${profit.missingCostLines} part lines have`} no cost. Enter the cost on each part line to see the real profit.`
+          : 'Profit is labor and parts sales before tax, minus parts cost.'}
+      </p>
 
       <div className="add-line">
         <select

@@ -107,6 +107,51 @@ afterEach(() => {
   cleanup();
 });
 
+describe('JobModal profit', () => {
+  it('shows profit from part cost and saves an edited line cost', () => {
+    const partJob = {
+      ...mocks.job,
+      items: [
+        { id: 'line-p', kind: 'part', itemId: 'part-1', description: 'Oil filter', qty: 2, unitPrice: 350, unitCost: 200 },
+        { id: 'line-l', kind: 'labor', description: 'Oil change', qty: 1, unitPrice: 500 },
+      ],
+    };
+    render(<JobModal job={partJob as unknown as Job} onClose={mocks.onClose} />);
+
+    const totals = document.querySelector('.totals-inline')?.textContent ?? '';
+    expect(totals).toContain('Parts cost 400.00');
+    expect(totals).toContain('Profit 800.00');
+
+    fireEvent.change(screen.getByLabelText('Unit cost for Oil filter'), { target: { value: '250' } });
+    expect(document.querySelector('.totals-inline')?.textContent).toContain('Profit 700.00');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(mocks.dispatch).toHaveBeenCalledWith({
+      type: 'job/save',
+      job: expect.objectContaining({
+        items: expect.arrayContaining([
+          expect.objectContaining({ id: 'line-p', unitCost: 250 }),
+        ]),
+      }),
+    });
+  });
+
+  it('marks profit incomplete when a part line has no cost', () => {
+    const partJob = {
+      ...mocks.job,
+      items: [
+        { id: 'line-p', kind: 'part', description: 'Custom part', qty: 1, unitPrice: 50 },
+      ],
+    };
+    render(<JobModal job={partJob as unknown as Job} onClose={mocks.onClose} />);
+
+    expect(document.querySelector('.totals-inline')?.textContent).toContain(
+      'Profit 50.00 (incomplete)',
+    );
+    expect(screen.getByText(/part lines? has? no cost/i)).toBeTruthy();
+  });
+});
+
 describe('JobModal tax rate', () => {
   it('shows the frozen rate and saves a re-quoted one from the Tax row', () => {
     render(<JobModal job={mocks.job as unknown as Job} onClose={mocks.onClose} />);

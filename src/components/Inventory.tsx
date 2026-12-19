@@ -10,6 +10,7 @@ const blankItem = (kind: 'labor' | 'part'): CatalogItem => ({
   kind,
   name: '',
   price: 0,
+  cost: kind === 'part' ? 0 : undefined,
   sku: '',
   stock: kind === 'part' ? 0 : undefined,
   reorderAt: kind === 'part' ? 2 : undefined,
@@ -43,8 +44,15 @@ export default function Inventory() {
       name: draft.name.trim(),
       price: Math.max(0, Number(draft.price) || 0),
       ...(draft.kind === 'part'
-        ? { stock: Math.max(0, Number(draft.stock) || 0), reorderAt: Math.max(0, Number(draft.reorderAt) || 0) }
-        : { stock: undefined, reorderAt: undefined, sku: undefined }),
+        ? {
+            cost:
+              draft.cost === undefined || !Number.isFinite(draft.cost)
+                ? undefined
+                : Math.max(0, draft.cost),
+            stock: Math.max(0, Number(draft.stock) || 0),
+            reorderAt: Math.max(0, Number(draft.reorderAt) || 0),
+          }
+        : { cost: undefined, stock: undefined, reorderAt: undefined, sku: undefined }),
     };
     dispatch({ type: 'item/save', item });
     setDraft(null);
@@ -153,6 +161,7 @@ export default function Inventory() {
                   <tr>
                     <th>Part</th>
                     <th className="right">Price</th>
+                    <th className="right">Cost</th>
                     <th className="center">Stock</th>
                     <th aria-label="Actions" />
                   </tr>
@@ -167,6 +176,13 @@ export default function Inventory() {
                           <span className="cell-sub">{part.sku || 'No SKU'}</span>
                         </td>
                         <td className="right amount">{money(part.price)}</td>
+                        <td className="right amount">
+                          {part.cost === undefined ? (
+                            <span className="muted">Not set</span>
+                          ) : (
+                            money(part.cost)
+                          )}
+                        </td>
                         <td className="center">
                           <div className="stock-cell">
                             <button
@@ -214,6 +230,11 @@ export default function Inventory() {
                     <span className="row-main">
                       <span className="row-title">{part.name}</span>
                       <span className="row-sub">{part.sku || 'No SKU'}</span>
+                      <span className="row-sub">
+                        {part.cost === undefined
+                          ? 'Cost not set'
+                          : `Cost ${money(part.cost)}`}
+                      </span>
                     </span>
                     <span className="amount">{money(part.price)}</span>
                   </div>
@@ -276,6 +297,7 @@ export default function Inventory() {
                   setDraft({
                     ...draft,
                     kind: event.target.value as 'labor' | 'part',
+                    cost: event.target.value === 'part' ? draft.cost ?? 0 : undefined,
                     stock: event.target.value === 'part' ? draft.stock ?? 0 : undefined,
                     reorderAt: event.target.value === 'part' ? draft.reorderAt ?? 2 : undefined,
                   })
@@ -304,6 +326,24 @@ export default function Inventory() {
             </Field>
             {draft.kind === 'part' ? (
               <>
+                <Field label="Cost (what you pay)" hint="Used to find the profit on each work order.">
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={draft.cost ?? ''}
+                    placeholder="0.00"
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        cost:
+                          event.target.value.trim() === ''
+                            ? undefined
+                            : Number(event.target.value),
+                      })
+                    }
+                  />
+                </Field>
                 <Field label="SKU">
                   <input
                     value={draft.sku ?? ''}

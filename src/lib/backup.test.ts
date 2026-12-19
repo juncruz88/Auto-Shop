@@ -448,6 +448,39 @@ describe('readBackup', () => {
     });
   });
 
+  it('keeps part costs and the cost frozen on a work order line', () => {
+    const raw = fixture();
+    (raw.items[0] as { cost?: number }).cost = 210;
+    (raw.items[1] as { cost?: number }).cost = 999;
+    (raw.jobs[0].items[0] as { unitCost?: number }).unitCost = 190;
+    raw.jobs[0].items.push({
+      id: 'line-2',
+      itemId: 'part-1',
+      kind: 'part',
+      description: 'No cost part',
+      qty: 1,
+      unitPrice: 350,
+    });
+
+    const preview = readBackup(backup(raw), FALLBACK);
+
+    expect(preview.state.items[0].cost).toBe(210);
+    expect(preview.state.items[1].cost).toBeUndefined();
+    expect(preview.state.jobs[0].items[0].unitCost).toBe(190);
+    expect(preview.state.jobs[0].items[1].unitCost).toBeUndefined();
+  });
+
+  it('drops a bad cost instead of trusting it', () => {
+    const raw = fixture();
+    (raw.items[0] as { cost?: number }).cost = -50;
+    (raw.jobs[0].items[0] as { unitCost?: number }).unitCost = -10;
+
+    const preview = readBackup(backup(raw), FALLBACK);
+
+    expect(preview.state.items[0].cost).toBeUndefined();
+    expect(preview.state.jobs[0].items[0].unitCost).toBeUndefined();
+  });
+
   it('uses default BIR details for an older backup without them', () => {
     const preview = readBackup(backup(fixture()), FALLBACK);
 

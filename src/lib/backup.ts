@@ -66,6 +66,15 @@ function wholeNumber(value: unknown, fallback: number, min: number, max: number)
   return Math.round(clampNumber(value, fallback, min, max));
 }
 
+/** A money value that may be absent. Blank or invalid input stays absent. */
+function optionalMoney(value: unknown): number | undefined {
+  if (typeof value !== 'number' && typeof value !== 'string') return undefined;
+  if (typeof value === 'string' && value.trim() === '') return undefined;
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) return undefined;
+  return Math.round(Math.min(MAX_PRICE, parsed) * 100) / 100;
+}
+
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return typeof value === 'string' && (allowed as readonly string[]).includes(value)
     ? (value as T)
@@ -165,6 +174,7 @@ function itemsFrom(input: unknown[]): { items: CatalogItem[]; skipped: number } 
     }
     seen.add(id);
     const kind = entry.kind === 'part' ? 'part' : 'labor';
+    const cost = kind === 'part' ? optionalMoney(entry.cost) : undefined;
     items.push({
       id,
       kind,
@@ -172,6 +182,7 @@ function itemsFrom(input: unknown[]): { items: CatalogItem[]; skipped: number } 
       price: clampNumber(entry.price, 0, 0, MAX_PRICE),
       ...(kind === 'part'
         ? {
+            ...(cost !== undefined ? { cost } : {}),
             sku: cleanText(entry.sku, 40),
             stock: wholeNumber(entry.stock, 0, 0, 1_000_000),
             reorderAt: wholeNumber(entry.reorderAt, 0, 0, 1_000_000),
@@ -194,13 +205,16 @@ function linesFrom(input: unknown, itemIds: Set<string>): LineItem[] {
     if (seen.has(id)) continue;
     seen.add(id);
     const itemId = cleanText(entry.itemId, 64);
+    const kind = entry.kind === 'part' ? 'part' : 'labor';
+    const unitCost = kind === 'part' ? optionalMoney(entry.unitCost) : undefined;
     lines.push({
       id,
       ...(itemId && itemIds.has(itemId) ? { itemId } : {}),
-      kind: entry.kind === 'part' ? 'part' : 'labor',
+      kind,
       description,
       qty: wholeNumber(entry.qty, 1, 1, 999),
       unitPrice: clampNumber(entry.unitPrice, 0, 0, MAX_PRICE),
+      ...(unitCost !== undefined ? { unitCost } : {}),
     });
     if (lines.length >= 200) break;
   }

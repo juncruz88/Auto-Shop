@@ -1171,6 +1171,7 @@ textarea {
   }
 
   .line-item-edit .line-edit {
+    flex-wrap: wrap;
     gap: 6px;
   }
 
@@ -1237,6 +1238,21 @@ textarea {
 .totals-inline strong {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
+}
+
+.profit-hint {
+  margin: 8px 0 0;
+}
+
+.profit-card {
+  margin-top: 18px;
+  padding: 18px 20px 12px;
+}
+
+.profit-foot {
+  margin: 10px 0 0;
+  font-size: 12px;
+  color: var(--ink-soft);
 }
 
 .totals-inline .grand {

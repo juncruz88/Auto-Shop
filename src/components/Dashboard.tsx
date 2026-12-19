@@ -5,6 +5,7 @@ import { saveBackupFile } from '../lib/backup';
 import { useBackupHealth } from '../lib/useBackupHealth';
 import { JOB_STATUS, jobTotals, prettyTime, today, vehicleName } from '../lib/format';
 import { collectionsOn, creditHeld, jobPaymentTotals } from '../lib/payments';
+import { profitByMonth } from '../lib/profit';
 import { Badge, Button, Empty, PageHeader, Stat } from './ui';
 
 const SINGLE_FILE = typeof __SINGLE_FILE__ !== 'undefined' && __SINGLE_FILE__;
@@ -38,6 +39,7 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
   const lowStock = state.items.filter(
     (item) => item.kind === 'part' && (item.stock ?? 0) <= (item.reorderAt ?? 0),
   );
+  const profitRows = profitByMonth(state.jobs, today().slice(0, 7));
 
   async function saveOffDeviceBackup() {
     setSavingBackup(true);
@@ -229,6 +231,59 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
           </section>
         </div>
       </div>
+
+      <section className="card profit-card">
+        <div className="card-head">
+          <h2>Profit by month</h2>
+          <span className="muted">Labor and parts sales before tax, minus parts cost</span>
+        </div>
+        <div className="table-wrap">
+          <table className="table compact profit-table">
+            <thead>
+              <tr>
+                <th>Month</th>
+                <th className="right">Jobs</th>
+                <th className="right">Revenue</th>
+                <th className="right hide-sm">Parts cost</th>
+                <th className="right">Profit</th>
+                <th className="right hide-sm">Margin</th>
+              </tr>
+            </thead>
+            <tbody>
+              {profitRows.map((row) => (
+                <tr key={row.month}>
+                  <td>
+                    <span className="cell-title">{row.label}</span>
+                    {row.missingCostJobs > 0 ? (
+                      <span className="cell-sub">
+                        {row.missingCostJobs}{' '}
+                        {row.missingCostJobs === 1 ? 'job needs' : 'jobs need'} a part cost
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="right">{row.jobCount}</td>
+                  <td className="right amount">{money(row.revenue)}</td>
+                  <td className="right amount hide-sm">{money(row.partsCost)}</td>
+                  <td className="right amount">
+                    {row.missingCostJobs > 0 ? (
+                      <span className="muted">Cost missing</span>
+                    ) : (
+                      money(row.profit)
+                    )}
+                  </td>
+                  <td className="right hide-sm">
+                    {row.missingCostJobs > 0 || row.revenue <= 0 ? '—' : `${row.margin}%`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="profit-foot">
+          Estimates are left out. Each work order counts in the month it was opened. Add the part
+          cost on a work order to see the real profit for its month.
+        </p>
+      </section>
     </div>
   );
 }

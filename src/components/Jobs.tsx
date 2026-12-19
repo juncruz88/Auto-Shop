@@ -16,6 +16,7 @@ import {
   type PaymentStatus,
 } from '../lib/payments';
 import { jobClosedDay, jobIncomingCredit } from '../lib/cashUp';
+import { jobProfit } from '../lib/profit';
 import { Badge, Button, Empty, PageHeader } from './ui';
 import JobModal from './JobModal';
 import PaymentModal from './PaymentModal';
@@ -174,6 +175,7 @@ export default function Jobs() {
                   <th className="hide-sm">Technician</th>
                   <th>Promised</th>
                   <th className="right hide-sm">Total</th>
+                  <th className="right hide-sm">Profit</th>
                   <th className="right">Balance</th>
                   <th aria-label="Actions" />
                 </tr>
@@ -182,6 +184,7 @@ export default function Jobs() {
                 {jobs.map((job) => {
                   const meta = JOB_STATUS[job.status];
                   const totals = jobTotals(job, state.taxRate);
+                  const profit = jobProfit(job);
                   const pay = jobPaymentTotals(job, state.payments, state.taxRate, state.creditMoves);
                   const customer = state.customers.find((c) => c.id === job.customerId);
                   const vehicle = state.vehicles.find((v) => v.id === job.vehicleId);
@@ -217,6 +220,13 @@ export default function Jobs() {
                         </span>
                       </td>
                       <td className="right amount hide-sm">{money(totals.total)}</td>
+                      <td className="right amount hide-sm">
+                        {profit.missingCost ? (
+                          <span className="muted">Cost missing</span>
+                        ) : (
+                          money(profit.profit)
+                        )}
+                      </td>
                       <td className="right amount">
                         {pay.balance > 0 ? (
                           money(pay.balance)
@@ -279,6 +289,7 @@ export default function Jobs() {
               {jobs.map((job) => {
                 const meta = JOB_STATUS[job.status];
                 const totals = jobTotals(job, state.taxRate);
+                const profit = jobProfit(job);
                 const pay = jobPaymentTotals(job, state.payments, state.taxRate, state.creditMoves);
                 const customer = state.customers.find((c) => c.id === job.customerId);
                 const vehicle = state.vehicles.find((v) => v.id === job.vehicleId);
@@ -312,6 +323,13 @@ export default function Jobs() {
                             ? `Paid in full · ${money(pay.paid)} · ${money(pay.credit)} credit`
                             : `Paid in full · ${money(pay.paid)}`}
                       </span>
+                      {job.items.length > 0 ? (
+                        <span className="row-sub">
+                          {profit.missingCost
+                            ? 'Profit: add part costs'
+                            : `Profit ${money(profit.profit)} · parts cost ${money(profit.partsCost)}`}
+                        </span>
+                      ) : null}
                     </div>
                     <div className="job-card-actions">
                       {meta.next ? (

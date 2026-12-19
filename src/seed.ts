@@ -23,7 +23,16 @@ const line = (
   qty: number,
   unitPrice: number,
   itemId?: string,
-): LineItem => ({ id, kind, description, qty, unitPrice, itemId });
+  unitCost?: number,
+): LineItem => ({
+  id,
+  kind,
+  description,
+  qty,
+  unitPrice,
+  itemId,
+  ...(unitCost !== undefined ? { unitCost } : {}),
+});
 
 export function seedState(): AppState {
   const customers: Customer[] = [
@@ -94,16 +103,16 @@ export function seedState(): AppState {
     { id: 'svc-diag', kind: 'labor', name: 'Diagnostic scan', price: 119.0 },
     { id: 'svc-ac', kind: 'labor', name: 'A/C recharge', price: 159.0 },
     { id: 'svc-trans', kind: 'labor', name: 'Transmission service', price: 249.0 },
-    { id: 'part-oilfilter', kind: 'part', name: 'Oil filter', sku: 'OF-114', price: 14.5, stock: 18, reorderAt: 6 },
-    { id: 'part-oil', kind: 'part', name: 'Synthetic 5W-30 (qt)', sku: 'OIL-530', price: 9.75, stock: 24, reorderAt: 8 },
-    { id: 'part-brakepad', kind: 'part', name: 'Front brake pad set', sku: 'BP-332', price: 89.0, stock: 4, reorderAt: 3 },
-    { id: 'part-cabin', kind: 'part', name: 'Cabin air filter', sku: 'CAF-208', price: 22.0, stock: 9, reorderAt: 4 },
-    { id: 'part-plug', kind: 'part', name: 'Iridium spark plug', sku: 'SP-901', price: 12.5, stock: 12, reorderAt: 6 },
-    { id: 'part-wiper', kind: 'part', name: 'Wiper blade 22"', sku: 'WB-22', price: 18.0, stock: 2, reorderAt: 4 },
-    { id: 'part-belt', kind: 'part', name: 'Serpentine belt', sku: 'SB-776', price: 41.0, stock: 1, reorderAt: 2 },
-    { id: 'part-valve', kind: 'part', name: 'Tubeless valve stem', sku: 'VS-114', price: 35.0, stock: 20, reorderAt: 8 },
-    { id: 'part-patch', kind: 'part', name: 'Vulcanizing patch kit', sku: 'VP-22', price: 45.0, stock: 6, reorderAt: 3 },
-    { id: 'part-weights', kind: 'part', name: 'Wheel balance weights', sku: 'WB-STRIP', price: 30.0, stock: 10, reorderAt: 4 },
+    { id: 'part-oilfilter', kind: 'part', name: 'Oil filter', sku: 'OF-114', price: 14.5, cost: 8, stock: 18, reorderAt: 6 },
+    { id: 'part-oil', kind: 'part', name: 'Synthetic 5W-30 (qt)', sku: 'OIL-530', price: 9.75, cost: 6, stock: 24, reorderAt: 8 },
+    { id: 'part-brakepad', kind: 'part', name: 'Front brake pad set', sku: 'BP-332', price: 89.0, cost: 52, stock: 4, reorderAt: 3 },
+    { id: 'part-cabin', kind: 'part', name: 'Cabin air filter', sku: 'CAF-208', price: 22.0, cost: 11, stock: 9, reorderAt: 4 },
+    { id: 'part-plug', kind: 'part', name: 'Iridium spark plug', sku: 'SP-901', price: 12.5, cost: 7, stock: 12, reorderAt: 6 },
+    { id: 'part-wiper', kind: 'part', name: 'Wiper blade 22"', sku: 'WB-22', price: 18.0, cost: 9, stock: 2, reorderAt: 4 },
+    { id: 'part-belt', kind: 'part', name: 'Serpentine belt', sku: 'SB-776', price: 41.0, cost: 24, stock: 1, reorderAt: 2 },
+    { id: 'part-valve', kind: 'part', name: 'Tubeless valve stem', sku: 'VS-114', price: 35.0, cost: 14, stock: 20, reorderAt: 8 },
+    { id: 'part-patch', kind: 'part', name: 'Vulcanizing patch kit', sku: 'VP-22', price: 45.0, cost: 18, stock: 6, reorderAt: 3 },
+    { id: 'part-weights', kind: 'part', name: 'Wheel balance weights', sku: 'WB-STRIP', price: 30.0, cost: 12, stock: 10, reorderAt: 4 },
   ];
 
   const demoJobs: Job[] = [
@@ -121,7 +130,7 @@ export function seedState(): AppState {
       items: [
         line('li-12', 'labor', 'Vulcanizing — tubeless patch repair', 1, 120.0, 'svc-vulc-patch'),
         line('li-13', 'labor', 'Tire balancing (per tire)', 1, 50.0, 'svc-balance'),
-        line('li-14', 'part', 'Vulcanizing patch kit', 1, 45.0, 'part-patch'),
+        line('li-14', 'part', 'Vulcanizing patch kit', 1, 45.0, 'part-patch', 18),
       ],
     },
     {
@@ -137,8 +146,8 @@ export function seedState(): AppState {
       createdAt: daysAgo(1),
       items: [
         line('li-1', 'labor', 'Oil & filter change', 1, 49.95, 'svc-oil'),
-        line('li-2', 'part', 'Oil filter', 1, 14.5, 'part-oilfilter'),
-        line('li-3', 'part', 'Synthetic 5W-30 (qt)', 5, 9.75, 'part-oil'),
+        line('li-2', 'part', 'Oil filter', 1, 14.5, 'part-oilfilter', 8),
+        line('li-3', 'part', 'Synthetic 5W-30 (qt)', 5, 9.75, 'part-oil', 6),
       ],
     },
     {
@@ -154,7 +163,7 @@ export function seedState(): AppState {
       createdAt: daysAgo(0),
       items: [
         line('li-4', 'labor', 'Front brake pad replacement', 1, 189.0, 'svc-brakes'),
-        line('li-5', 'part', 'Front brake pad set', 1, 89.0, 'part-brakepad'),
+        line('li-5', 'part', 'Front brake pad set', 1, 89.0, 'part-brakepad', 52),
       ],
     },
     {
@@ -170,7 +179,7 @@ export function seedState(): AppState {
       createdAt: daysAgo(0),
       items: [
         line('li-6', 'labor', 'A/C recharge', 1, 159.0, 'svc-ac'),
-        line('li-7', 'part', 'Cabin air filter', 1, 22.0, 'part-cabin'),
+        line('li-7', 'part', 'Cabin air filter', 1, 22.0, 'part-cabin', 11),
       ],
     },
     {
@@ -202,7 +211,7 @@ export function seedState(): AppState {
       createdAt: daysAgo(4),
       items: [
         line('li-10', 'labor', 'Diagnostic scan', 1, 119.0, 'svc-diag'),
-        line('li-11', 'part', 'Iridium spark plug', 4, 12.5, 'part-plug'),
+        line('li-11', 'part', 'Iridium spark plug', 4, 12.5, 'part-plug', 7),
       ],
     },
   ];

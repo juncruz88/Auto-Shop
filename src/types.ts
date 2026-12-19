@@ -49,6 +49,8 @@ export interface CatalogItem {
   kind: 'labor' | 'part';
   name: string;
   price: number;
+  /** What the shop pays for one part. Parts without a cost show profit as incomplete. */
+  cost?: number;
   sku?: string;
   stock?: number;
   reorderAt?: number;
@@ -61,6 +63,8 @@ export interface LineItem {
   description: string;
   qty: number;
   unitPrice: number;
+  /** Part cost frozen on the line, so a later catalog cost change stays off old jobs. */
+  unitCost?: number;
 }
 
 export interface Job {
