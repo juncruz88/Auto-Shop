@@ -25,6 +25,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # .nvmrc and package-lock.json are separate files, so a dependency that
+      # needs a newer Node, or an .nvmrc bump that a dependency no longer
+      # accepts, would otherwise only surface as a warning or a failed install.
+      - name: Check every locked engines.node accepts the .nvmrc Node version
+        run: npm run check:lock-engines
+
       - name: Audit dependencies
         run: npm audit --audit-level=high
 
