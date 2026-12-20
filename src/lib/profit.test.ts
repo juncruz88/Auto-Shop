@@ -119,12 +119,74 @@ describe('profitByMonth', () => {
       jobCount: 0,
       revenue: 0,
       profit: 0,
-      margin: 0,
+      shopCost: 0,
+      netProfit: 0,
+      netMargin: 0,
+      shopCostsEntered: false,
     });
   });
 
   it('reads a month key as a month name', () => {
     expect(monthLabel('2026-12')).toBe('December 2026');
     expect(monthLabel('not-a-month')).toBe('not-a-month');
+  });
+
+  it('subtracts shop costs from profit to show net profit', () => {
+    const jobs = [
+      job('j1', '2026-11-04T09:00:00.000Z', 'completed', [
+        { id: 'l1', kind: 'labor', description: 'Labor', qty: 1, unitPrice: 100 },
+        { id: 'p1', kind: 'part', description: 'Pad', qty: 1, unitPrice: 80, unitCost: 50 },
+      ]),
+      job('j2', '2026-11-20T09:00:00.000Z', 'ready', [
+        { id: 'l2', kind: 'labor', description: 'Labor', qty: 1, unitPrice: 50 },
+      ]),
+    ];
+
+    const [row] = profitByMonth(jobs, undefined, [
+      { month: '2026-11', rent: 60, wages: 100, utilities: 20, supplies: 10 },
+    ]);
+
+    expect(row).toMatchObject({
+      revenue: 230,
+      profit: 180,
+      shopCost: 190,
+      netProfit: -10,
+      netMargin: -4.3,
+      shopCostsEntered: true,
+    });
+  });
+
+  it('shows a month with shop costs but no work orders, and marks missing shop costs', () => {
+    const rows = profitByMonth(
+      [
+        job('j1', '2026-11-04T09:00:00.000Z', 'completed', [
+          { id: 'l1', kind: 'labor', description: 'Labor', qty: 1, unitPrice: 100 },
+        ]),
+      ],
+      undefined,
+      [{ month: '2026-10', rent: 50, wages: 0, utilities: 10, supplies: 0 }],
+    );
+
+    expect(rows.map((row) => row.month)).toEqual(['2026-11', '2026-10']);
+    expect(rows[0]).toMatchObject({ shopCostsEntered: false, shopCost: 0, netProfit: 100 });
+    expect(rows[1]).toMatchObject({
+      label: 'October 2026',
+      jobCount: 0,
+      revenue: 0,
+      shopCost: 60,
+      netProfit: -60,
+      shopCostsEntered: true,
+    });
+  });
+
+  it('counts one shop cost record per month and ignores a bad month', () => {
+    const rows = profitByMonth([], undefined, [
+      { month: '2026-10', rent: 50, wages: 0, utilities: 10, supplies: 0 },
+      { month: '2026-10', rent: 999, wages: 999, utilities: 999, supplies: 999 },
+      { month: 'bad', rent: 10, wages: 0, utilities: 0, supplies: 0 },
+    ]);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].shopCost).toBe(60);
   });
 });

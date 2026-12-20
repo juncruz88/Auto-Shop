@@ -196,6 +196,16 @@ export interface DayClose {
   reopenReason?: string;
 }
 
+/** Running costs for one month: rent, wages, utilities and supplies. */
+export interface MonthlyShopCost {
+  /** Month key, `YYYY-MM`. */
+  month: string;
+  rent: number;
+  wages: number;
+  utilities: number;
+  supplies: number;
+}
+
 /**
  * One change to the shop's money records, kept so the shop can explain later
  * why a day's total or a work order's balance changed.
@@ -242,4 +252,6 @@ export interface AppState {
   taxProfile?: TaxProfile;
   /** BIR returns marked as filed. */
   taxFilings?: TaxFilingMark[];
+  /** Running costs per month. Older shops and backups have none. */
+  shopCosts?: MonthlyShopCost[];
 }

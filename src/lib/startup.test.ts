@@ -31,6 +31,7 @@ describe('loadStoredState', () => {
     expect(loaded.state.customers).toEqual([]);
     expect(loaded.state.payments).toEqual([]);
     expect(loaded.state.creditMoves).toEqual([]);
+    expect(loaded.state.shopCosts).toEqual([]);
   });
 
   it('migrates a saved paid flag into a recorded payment', () => {

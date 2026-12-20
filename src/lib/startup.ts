@@ -3,6 +3,7 @@ import type { AppState, CreditMove, DayClose, Payment, ShopSettings } from '../t
 import { today } from './format';
 import { migrateLegacyPayments } from './payments';
 import { taxFilingsFrom, taxProfileFrom } from './tax';
+import { shopCostsFrom } from './shopCosts';
 
 export interface LoadedShopState {
   state: AppState;
@@ -104,6 +105,7 @@ export function loadStoredState(raw: string | null): LoadedShopState {
         dayCloses,
         taxProfile: taxProfileFrom(parsed.taxProfile),
         taxFilings: taxFilingsFrom(parsed.taxFilings),
+        shopCosts: shopCostsFrom(parsed.shopCosts).items,
       },
       migratedMoneyDays,
     };

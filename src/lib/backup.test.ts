@@ -101,6 +101,7 @@ describe('readBackup', () => {
     expect(preview.state.appointments[0].time).toBe('09:30');
     expect(preview.state.settings).toEqual({ shopName: 'Test Shop', currency: 'USD' });
     expect(preview.state.creditMoves).toEqual([]);
+    expect(preview.state.shopCosts).toEqual([]);
     expect(preview.state.nextJobNumber).toBe(1006);
     expect(preview.state.taxRate).toBe(0.1);
     expect(preview.state.jobs[0].taxRate).toBe(0.1);
@@ -490,5 +491,24 @@ describe('readBackup', () => {
       withholdsExpanded: false,
     });
     expect(preview.state.taxFilings).toEqual([]);
+  });
+
+  it('restores monthly shop costs and skips broken or duplicate months', () => {
+    const raw = fixture() as unknown as Record<string, unknown>;
+    raw.shopCosts = [
+      { month: '2026-02', rent: 1200, wages: 800, utilities: 250, supplies: 100 },
+      { month: '2026-02', rent: 50, wages: 0, utilities: 0, supplies: 0 },
+      { month: 'bad', rent: 50 },
+      { month: '2026-03', rent: -5, wages: 100, utilities: 10, supplies: '' },
+      'nonsense',
+    ];
+
+    const preview = readBackup(backup(raw), FALLBACK);
+
+    expect(preview.notes).toEqual(['3 shop cost months skipped']);
+    expect(preview.state.shopCosts).toEqual([
+      { month: '2026-02', rent: 1200, wages: 800, utilities: 250, supplies: 100 },
+      { month: '2026-03', rent: 0, wages: 100, utilities: 10, supplies: 0 },
+    ]);
   });
 });

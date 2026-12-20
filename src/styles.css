@@ -1255,6 +1255,46 @@ textarea {
   color: var(--ink-soft);
 }
 
+/* Monthly shop costs form under the profit table. */
+.shop-costs {
+  margin-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.shop-costs .section-head {
+  margin-top: 0;
+  padding-top: 14px;
+}
+
+.shop-cost-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.shop-cost-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.shop-cost-foot .profit-foot {
+  margin: 0;
+}
+
+@media (max-width: 860px) {
+  .shop-cost-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .shop-cost-grid .field:first-child {
+    grid-column: span 2;
+  }
+}
+
 .totals-inline .grand {
   padding: 6px 12px;
   border-radius: 9px;

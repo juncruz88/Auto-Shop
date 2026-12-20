@@ -22,6 +22,7 @@ import type {
   Job,
   JobStatus,
   MoneyLogEntry,
+  MonthlyShopCost,
   Payment,
   ShopSettings,
   TaxFilingMark,
@@ -54,6 +55,7 @@ import {
 } from './lib/localBackups';
 import { loadStoredState, type LoadedShopState } from './lib/startup';
 import { taxFilingsFrom, taxProfileFrom } from './lib/tax';
+import { MONTH_KEY, costAmount } from './lib/shopCosts';
 
 const STORAGE_KEY = 'ridgeline-autoshop-v1';
 
@@ -79,6 +81,7 @@ export type Action =
   | { type: 'tax/profile/save'; profile: TaxProfile }
   | { type: 'tax/file'; mark: TaxFilingMark }
   | { type: 'tax/unfile'; id: ID }
+  | { type: 'shopCosts/save'; cost: MonthlyShopCost }
   | { type: 'data/import'; state: AppState }
   | { type: 'reset' };
 
@@ -498,6 +501,25 @@ export function reducer(state: AppState, action: Action): AppState {
         taxFilings: (state.taxFilings ?? []).filter((entry) => entry.id !== action.id),
       };
 
+    case 'shopCosts/save': {
+      const { month } = action.cost;
+      if (!MONTH_KEY.test(month)) return state;
+      const cost: MonthlyShopCost = {
+        month,
+        rent: costAmount(action.cost.rent),
+        wages: costAmount(action.cost.wages),
+        utilities: costAmount(action.cost.utilities),
+        supplies: costAmount(action.cost.supplies),
+      };
+      const existing = state.shopCosts ?? [];
+      return {
+        ...state,
+        shopCosts: existing.some((entry) => entry.month === month)
+          ? existing.map((entry) => (entry.month === month ? cost : entry))
+          : [...existing, cost],
+      };
+    }
+
     case 'data/import':
       return logReplacement(state, action.state);
 
@@ -509,6 +531,7 @@ export function reducer(state: AppState, action: Action): AppState {
         taxRate: state.taxRate,
         ...(state.taxProfile ? { taxProfile: state.taxProfile } : {}),
         taxFilings: [],
+        shopCosts: [],
       };
       return {
         ...next,

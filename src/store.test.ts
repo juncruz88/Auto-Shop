@@ -658,3 +658,33 @@ describe('BIR tax reducer', () => {
     expect(next).toBe(base);
   });
 });
+
+describe('shop costs reducer', () => {
+  it('keeps one record per month and replaces it on a later save', () => {
+    const base = shopState([], []);
+    const saved = reducer(base, {
+      type: 'shopCosts/save',
+      cost: { month: '2026-11', rent: 1200, wages: 800, utilities: -50, supplies: Number.NaN },
+    });
+    expect(saved.shopCosts).toEqual([
+      { month: '2026-11', rent: 1200, wages: 800, utilities: 0, supplies: 0 },
+    ]);
+
+    const replaced = reducer(saved, {
+      type: 'shopCosts/save',
+      cost: { month: '2026-11', rent: 1300.456, wages: 800, utilities: 250, supplies: 100 },
+    });
+    expect(replaced.shopCosts).toEqual([
+      { month: '2026-11', rent: 1300.46, wages: 800, utilities: 250, supplies: 100 },
+    ]);
+  });
+
+  it('refuses a shop cost record with a bad month', () => {
+    const base = shopState([], []);
+    const next = reducer(base, {
+      type: 'shopCosts/save',
+      cost: { month: '2026-13', rent: 1, wages: 0, utilities: 0, supplies: 0 },
+    });
+    expect(next).toBe(base);
+  });
+});

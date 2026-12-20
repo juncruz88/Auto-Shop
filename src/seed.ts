@@ -9,7 +9,7 @@ import type {
   Payment,
   Vehicle,
 } from './types';
-import { addDays, jobTotals } from './lib/format';
+import { addDays, jobTotals, today } from './lib/format';
 
 const TAX_RATE = 0.0825;
 
@@ -349,5 +349,15 @@ export function seedState(): AppState {
     settings: { shopName: 'Ridgeline Auto Service', currency: 'PHP' },
     nextJobNumber: 1045,
     taxRate: TAX_RATE,
+    // Demo running costs for the current month, so the demo shows a net profit.
+    shopCosts: [
+      {
+        month: today().slice(0, 7),
+        rent: 300,
+        wages: 200,
+        utilities: 60,
+        supplies: 25,
+      },
+    ],
   };
 }

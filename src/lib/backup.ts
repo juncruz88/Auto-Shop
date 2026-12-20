@@ -18,6 +18,7 @@ import type {
 import { CURRENCIES, addDays, jobTotals, plural, today, uid } from './format';
 import { markOffDeviceSave } from './backupHealth';
 import { taxFilingsFrom, taxProfileFrom } from './tax';
+import { shopCostsFrom } from './shopCosts';
 
 declare global {
   interface Window {
@@ -556,6 +557,7 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
   const dayCloses = dayClosesFrom(
     Array.isArray(candidate.dayCloses) ? (candidate.dayCloses as unknown[]) : [],
   );
+  const shopCosts = shopCostsFrom(candidate.shopCosts);
 
   const notes: string[] = [];
   if (customers.skipped) notes.push(`${plural(customers.skipped, 'customer')} skipped`);
@@ -566,6 +568,7 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
   if (moves.skipped) notes.push(`${plural(moves.skipped, 'credit movement')} skipped`);
   if (appointments.skipped) notes.push(`${plural(appointments.skipped, 'appointment')} skipped`);
   if (dayCloses.skipped) notes.push(`${plural(dayCloses.skipped, 'closed day')} skipped`);
+  if (shopCosts.skipped) notes.push(`${plural(shopCosts.skipped, 'shop cost month')} skipped`);
 
   const jobsList = jobs.items;
   const highestJob = jobsList.reduce((highest, job) => Math.max(highest, job.number), 1000);
@@ -587,6 +590,7 @@ export function readBackup(text: string, fallback: ShopSettings): RestorePreview
       settings: settingsFrom(candidate.settings, fallback),
       taxProfile: taxProfileFrom(candidate.taxProfile),
       taxFilings: taxFilingsFrom(candidate.taxFilings),
+      shopCosts: shopCosts.items,
       taxRate,
       nextJobNumber: Math.max(
         wholeNumber(candidate.nextJobNumber, 1001, 1, 999_999_999),

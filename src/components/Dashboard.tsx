@@ -7,6 +7,7 @@ import { JOB_STATUS, jobTotals, prettyTime, today, vehicleName } from '../lib/fo
 import { collectionsOn, creditHeld, jobPaymentTotals } from '../lib/payments';
 import { profitByMonth } from '../lib/profit';
 import { Badge, Button, Empty, PageHeader, Stat } from './ui';
+import ShopCostForm from './ShopCostForm';
 
 const SINGLE_FILE = typeof __SINGLE_FILE__ !== 'undefined' && __SINGLE_FILE__;
 
@@ -39,7 +40,7 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
   const lowStock = state.items.filter(
     (item) => item.kind === 'part' && (item.stock ?? 0) <= (item.reorderAt ?? 0),
   );
-  const profitRows = profitByMonth(state.jobs, today().slice(0, 7));
+  const profitRows = profitByMonth(state.jobs, today().slice(0, 7), state.shopCosts ?? []);
 
   async function saveOffDeviceBackup() {
     setSavingBackup(true);
@@ -235,7 +236,7 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
       <section className="card profit-card">
         <div className="card-head">
           <h2>Profit by month</h2>
-          <span className="muted">Labor and parts sales before tax, minus parts cost</span>
+          <span className="muted">Labor and parts sales before tax, minus parts cost and shop costs</span>
         </div>
         <div className="table-wrap">
           <table className="table compact profit-table">
@@ -245,7 +246,8 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
                 <th className="right">Jobs</th>
                 <th className="right">Revenue</th>
                 <th className="right hide-sm">Parts cost</th>
-                <th className="right">Profit</th>
+                <th className="right hide-sm">Shop costs</th>
+                <th className="right">Net profit</th>
                 <th className="right hide-sm">Margin</th>
               </tr>
             </thead>
@@ -264,15 +266,26 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
                   <td className="right">{row.jobCount}</td>
                   <td className="right amount">{money(row.revenue)}</td>
                   <td className="right amount hide-sm">{money(row.partsCost)}</td>
+                  <td className="right amount hide-sm">
+                    {row.shopCostsEntered ? (
+                      money(row.shopCost)
+                    ) : (
+                      <span className="muted">Not entered</span>
+                    )}
+                  </td>
                   <td className="right amount">
                     {row.missingCostJobs > 0 ? (
                       <span className="muted">Cost missing</span>
+                    ) : !row.shopCostsEntered ? (
+                      <span className="muted">Add shop costs</span>
                     ) : (
-                      money(row.profit)
+                      money(row.netProfit)
                     )}
                   </td>
                   <td className="right hide-sm">
-                    {row.missingCostJobs > 0 || row.revenue <= 0 ? '—' : `${row.margin}%`}
+                    {row.missingCostJobs > 0 || !row.shopCostsEntered || row.revenue <= 0
+                      ? '—'
+                      : `${row.netMargin}%`}
                   </td>
                 </tr>
               ))}
@@ -280,9 +293,11 @@ export default function Dashboard({ navigate }: { navigate: (tab: TabId) => void
           </table>
         </div>
         <p className="profit-foot">
-          Estimates are left out. Each work order counts in the month it was opened. Add the part
-          cost on a work order to see the real profit for its month.
+          Estimates are left out. Each work order counts in the month it was opened. Net profit is
+          labor and parts sales before tax, minus parts cost and shop costs. Add the part cost on a
+          work order and the shop costs for a month to see its real net profit.
         </p>
+        <ShopCostForm />
       </section>
     </div>
   );
