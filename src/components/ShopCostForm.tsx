@@ -25,25 +25,18 @@ export default function ShopCostForm() {
     (state.shopCosts ?? []).find((entry) => entry.month === month);
   const [month, setMonth] = useState(currentMonth);
   const [draft, setDraft] = useState<Draft>(() => draftFrom(findCost(currentMonth)));
-  const [notice, setNotice] = useState('');
-  const saved = findCost(month);
+  const [edited, setEdited] = useState(false);
+  const monthValid = MONTH_KEY.test(month);
+  const saved = monthValid ? findCost(month) : undefined;
 
   function changeMonth(next: string) {
     setMonth(next);
     setDraft(draftFrom(findCost(next)));
-    setNotice('');
-  }
-
-  function editField(field: ShopCostField, value: string) {
-    setDraft({ ...draft, [field]: value });
-    setNotice('');
+    setEdited(false);
   }
 
   function save() {
-    if (!MONTH_KEY.test(month)) {
-      setNotice('Choose a month first.');
-      return;
-    }
+    if (!monthValid) return;
     const cost: MonthlyShopCost = {
       month,
       rent: costAmount(draft.rent),
@@ -53,15 +46,21 @@ export default function ShopCostForm() {
     };
     dispatch({ type: 'shopCosts/save', cost });
     setDraft(draftFrom(cost));
-    setNotice(`Shop costs saved for ${monthLabel(month)}.`);
+    setEdited(false);
   }
 
   return (
     <div className="shop-costs">
       <div className="section-head">
         <h3>Shop costs</h3>
-        <span className="muted">
-          {saved ? `Saved for ${monthLabel(month)}` : `Not entered for ${monthLabel(month)}`}
+        <span className="muted" role="status">
+          {!monthValid
+            ? 'Choose a month'
+            : edited
+              ? 'Unsaved changes'
+              : saved
+                ? `Saved for ${monthLabel(month)}`
+                : `Not entered for ${monthLabel(month)}`}
         </span>
       </div>
       <div className="shop-cost-grid">
@@ -83,7 +82,10 @@ export default function ShopCostForm() {
               placeholder="0"
               aria-label={`${field.label} for ${monthLabel(month)}`}
               value={draft[field.key]}
-              onChange={(event) => editField(field.key, event.target.value)}
+              onChange={(event) => {
+                setDraft({ ...draft, [field.key]: event.target.value });
+                setEdited(true);
+              }}
             />
           </Field>
         ))}
@@ -92,13 +94,10 @@ export default function ShopCostForm() {
         <p className="profit-foot">
           Leave a field blank if it is zero. Shop costs are taken off profit to give net profit.
         </p>
-        <Button onClick={save}>Save shop costs</Button>
+        <Button onClick={save} disabled={!monthValid}>
+          Save shop costs
+        </Button>
       </div>
-      {notice ? (
-        <p className="field-hint" role="status">
-          {notice}
-        </p>
-      ) : null}
     </div>
   );
 }

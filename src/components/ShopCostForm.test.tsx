@@ -34,14 +34,15 @@ describe('ShopCostForm', () => {
     fireEvent.change(screen.getByLabelText('Utilities for November 2026'), {
       target: { value: '250' },
     });
+    expect(screen.getByRole('status').textContent).toBe('Unsaved changes');
     fireEvent.click(screen.getByRole('button', { name: 'Save shop costs' }));
 
     expect(mocks.dispatch).toHaveBeenCalledWith({
       type: 'shopCosts/save',
       cost: { month: '2026-11', rent: 1200, wages: 800.5, utilities: 250, supplies: 0 },
     });
-    expect(screen.getByRole('status').textContent).toContain(
-      'Shop costs saved for November 2026.',
+    expect((screen.getByLabelText('Supplies for November 2026') as HTMLInputElement).value).toBe(
+      '0',
     );
   });
 
@@ -57,6 +58,17 @@ describe('ShopCostForm', () => {
     expect((screen.getByLabelText('Supplies for November 2026') as HTMLInputElement).value).toBe(
       '100',
     );
-    expect(screen.getByText('Saved for November 2026')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('Saved for November 2026');
+  });
+
+  it('asks for a month and blocks save when the month is empty', () => {
+    render(<ShopCostForm />);
+
+    fireEvent.change(screen.getByLabelText('Shop cost month'), { target: { value: '' } });
+
+    expect(screen.getByRole('status').textContent).toBe('Choose a month');
+    expect(
+      (screen.getByRole('button', { name: 'Save shop costs' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
   });
 });
