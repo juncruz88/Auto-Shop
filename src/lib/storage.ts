@@ -1,5 +1,5 @@
 import { demoStore } from './demo'
-import { cleanCode, MAX_ITEMS, monthOf, round2 } from './format'
+import { cleanCode, isExpenseKind, MAX_ITEMS, monthOf, round2 } from './format'
 import type { ActionResult, DayClose, Expense, Item, Payment, Sale, SaleLine, StoreState } from './types'
 
 /*
@@ -137,6 +137,7 @@ function toPayment(raw: unknown): Payment | null {
 const toPayments = (raw: unknown): Payment[] =>
   Array.isArray(raw) ? raw.map(toPayment).filter((p): p is Payment => p !== null) : []
 
+/** Older expenses had no kind: a stock delivery reads as stock, anything else as other. */
 function toExpense(raw: unknown): Expense | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Record<string, unknown>
@@ -144,7 +145,9 @@ function toExpense(raw: unknown): Expense | null {
   const amount = round2(num(r.amount))
   const at = num(r.at)
   if (!id || !(amount > 0) || !at) return null
-  return { id, amount, note: text(r.note).trim().slice(0, 80), at }
+  const note = text(r.note).trim().slice(0, 80)
+  const kind = isExpenseKind(r.kind) ? r.kind : note.toLowerCase().startsWith('stock:') ? 'stock' : 'other'
+  return { id, amount, kind, note, at }
 }
 
 const toExpenses = (raw: unknown): Expense[] =>

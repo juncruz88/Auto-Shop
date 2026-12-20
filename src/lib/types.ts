@@ -59,10 +59,15 @@ export type Payment = {
   at: number
 }
 
+/** Kinds of cash paid out of the drawer, so a day's money out can be split. */
+export type ExpenseKind = 'stock' | 'bills' | 'transport' | 'other'
+
 /** Money paid out of the drawer, e.g. to buy stock. */
 export type Expense = {
   id: string
   amount: number
+  /** What the money was for, e.g. stock or bills. */
+  kind: ExpenseKind
   /** What the money was spent on, e.g. "stock bought". */
   note: string
   at: number

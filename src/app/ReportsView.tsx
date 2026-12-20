@@ -12,10 +12,13 @@ import {
   cashExpected,
   currentBucketIndex,
   dayLabel,
+  EXPENSE_KINDS,
+  expenseKindLabel,
   isCurrentPeriod,
   buckets,
   figureFit,
   figureWide,
+  moneyOutByKind,
   percentChange,
   periodFor,
   previousPeriod,
@@ -31,7 +34,7 @@ import { isNativeApp, listQuietNames, saveTextFile } from '../lib/save-file'
 import { useStore } from '../lib/store'
 import { missingCosts, monthsOffPhone, taxCsv, taxYear, type TaxQuarter } from '../lib/tax'
 import type { Notify } from '../lib/toast'
-import type { Expense, Sale } from '../lib/types'
+import type { Expense, ExpenseKind, Sale } from '../lib/types'
 import { PageHeading } from './SellView'
 
 const MODES = [
@@ -180,7 +183,7 @@ export function ReportsView({ notify }: { notify: Notify }) {
             )}
           </section>
 
-          {mode === 'day' && <CashCount key={period.key} period={period} salesCount={summary.count} notify={notify} />}
+          {mode === 'day' && <CashCount period={period} salesCount={summary.count} notify={notify} />}
 
           {mode === 'day' && <MoneyOut key={period.key} period={period} notify={notify} />}
 
@@ -344,7 +347,9 @@ const gapKind = (gap: number) => (gap === 0 ? 'even' : gap > 0 ? 'over' : 'short
 function CashCount({ period, salesCount, notify }: { period: Period; salesCount: number; notify: Notify }) {
   const { state, actions, money } = useStore()
   const saved = (state.closes ?? []).find((close) => close.day === period.key)
-  const [counted, setCounted] = useState(saved ? String(saved.counted) : '')
+  // The typed count belongs to one day. Another day starts from that day's saved close.
+  const [draft, setDraft] = useState({ day: period.key, text: saved ? String(saved.counted) : '' })
+  const counted = draft.day === period.key ? draft.text : saved ? String(saved.counted) : ''
   const cash = useMemo(
     () => cashExpected(state.sales, state.payments ?? [], state.expenses ?? [], period, state.settings.startingCash),
     [state.sales, state.payments, state.expenses, period, state.settings.startingCash],
@@ -402,7 +407,7 @@ function CashCount({ period, salesCount, notify }: { period: Period; salesCount:
         <TextInput
           id="cash-counted"
           value={counted}
-          onChange={(event) => setCounted(event.target.value)}
+          onChange={(event) => setDraft({ day: period.key, text: event.target.value })}
           inputMode="decimal"
           autoComplete="off"
           className="text-[18px] font-semibold tabular-nums"
@@ -435,6 +440,7 @@ function CashCount({ period, salesCount, notify }: { period: Period; salesCount:
 function MoneyOut({ period, notify }: { period: Period; notify: Notify }) {
   const { state, actions, money } = useStore()
   const [amount, setAmount] = useState('')
+  const [kind, setKind] = useState<ExpenseKind>('stock')
   const [note, setNote] = useState('')
   /** The entry the cashier tapped Remove on once; a second tap takes it off. */
   const [removeId, setRemoveId] = useState<string | null>(null)
@@ -446,16 +452,35 @@ function MoneyOut({ period, notify }: { period: Period; notify: Notify }) {
         .sort((a, b) => b.at - a.at),
     [state.expenses, period],
   )
+  const byKind = useMemo(() => moneyOutByKind(dayOut), [dayOut])
+  const dayTotal = useMemo(() => round2(dayOut.reduce((sum, expense) => sum + expense.amount, 0)), [dayOut])
+  const onToday = isCurrentPeriod(period)
+  const example = EXPENSE_KINDS.find((entry) => entry.id === kind)?.example ?? ''
   const typed = parseMoney(amount)
   const value = Number.isFinite(typed) ? round2(typed) : 0
   const valid = value > 0
 
+  /** The viewed day with the current clock time, so an entry lands on the day on screen. */
+  const viewedStamp = () => {
+    const now = new Date()
+    const day = new Date(period.start)
+    return new Date(
+      day.getFullYear(),
+      day.getMonth(),
+      day.getDate(),
+      now.getHours(),
+      now.getMinutes(),
+      now.getSeconds(),
+      now.getMilliseconds(),
+    ).getTime()
+  }
+
   const submit = () => {
     if (!valid) return
-    actions.recordExpense(value, note)
+    actions.recordExpense(value, kind, note, viewedStamp())
     setAmount('')
     setNote('')
-    notify(`Money out recorded · ${money(value)}`)
+    notify(onToday ? `Money out recorded · ${money(value)}` : `Money out recorded on ${period.short} · ${money(value)}`)
   }
 
   const remove = (expense: Expense) => {
@@ -470,11 +495,34 @@ function MoneyOut({ period, notify }: { period: Period; notify: Notify }) {
         <Banknote size={15} /> Money out
       </h2>
       <p className="mt-1 text-[11px] leading-snug text-muted">
-        Cash taken from the drawer, e.g. to buy stock. It is taken off the cash expected at close.
+        Cash taken from the drawer, e.g. to buy stock. It is taken off the cash expected at close and records on the day shown
+        above.
       </p>
 
+      <Field label="Kind" className="mt-3">
+        <div role="radiogroup" aria-label="Kind of money out" className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+          {EXPENSE_KINDS.map((entry) => {
+            const active = entry.id === kind
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => setKind(entry.id)}
+                className={`h-9 rounded-full px-2 text-[12.5px] font-medium ring-1 ring-inset transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
+                  active ? 'bg-accent-tint text-accent ring-accent/40' : 'bg-shell text-muted ring-line hover:bg-shell-2 hover:text-ink'
+                }`}
+              >
+                {entry.label}
+              </button>
+            )
+          })}
+        </div>
+      </Field>
+
       <form
-        className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end"
+        className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-end"
         onSubmit={(event) => {
           event.preventDefault()
           submit()
@@ -496,7 +544,7 @@ function MoneyOut({ period, notify }: { period: Period; notify: Notify }) {
             id="money-out-note"
             value={note}
             onChange={(event) => setNote(event.target.value)}
-            placeholder="e.g. stock bought"
+            placeholder={example}
             maxLength={80}
             autoComplete="off"
           />
@@ -506,14 +554,36 @@ function MoneyOut({ period, notify }: { period: Period; notify: Notify }) {
         </Button>
       </form>
 
+      {byKind.length > 0 && (
+        <dl className="mt-3 space-y-1 rounded-[10px] bg-shell px-3 py-2 text-[12.5px]">
+          {byKind.map((entry) => (
+            <div key={entry.kind} className="flex items-baseline justify-between gap-3">
+              <dt className="shrink-0 text-muted">{expenseKindLabel(entry.kind)}</dt>
+              <dd className="min-w-0 text-right font-semibold break-all tabular-nums">−{money(entry.total)}</dd>
+            </div>
+          ))}
+          {byKind.length > 1 && (
+            <div className="flex items-baseline justify-between gap-3 border-t border-line pt-1">
+              <dt className="shrink-0 font-medium text-ink-2">Total</dt>
+              <dd className="min-w-0 text-right font-semibold break-all tabular-nums">−{money(dayTotal)}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+
       {dayOut.length > 0 && (
         <ul className="mt-3 divide-y divide-line overflow-hidden rounded-[10px] ring-1 ring-line">
           {dayOut.map((expense) => {
             const asking = removeId === expense.id
             return (
               <li key={expense.id} className="flex items-center gap-2 px-3 py-2 text-[12.5px]">
-                <span className="w-[52px] shrink-0 text-[11.5px] text-muted tabular-nums">{timeLabel(expense.at)}</span>
-                <span className="min-w-0 flex-1 truncate text-muted">{expense.note || 'Money out'}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-ink-2">
+                    <span className="font-semibold">{expenseKindLabel(expense.kind)}</span>
+                    {expense.note ? <span className="text-muted"> · {expense.note}</span> : null}
+                  </span>
+                  <span className="block text-[11px] text-muted tabular-nums">{timeLabel(expense.at)}</span>
+                </span>
                 <span className="shrink-0 font-semibold tabular-nums">−{money(expense.amount)}</span>
                 <button
                   type="button"

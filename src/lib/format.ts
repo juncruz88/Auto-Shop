@@ -1,4 +1,4 @@
-import type { Expense, Item, Payment, Sale, SaleLine } from './types'
+import type { Expense, ExpenseKind, Item, Payment, Sale, SaleLine } from './types'
 
 /** Hard ceiling for the catalogue, mirrored in the store and the inventory UI. */
 export const MAX_ITEMS = 2000
@@ -335,6 +335,32 @@ export function cashExpected(sales: Sale[], payments: Payment[], expenses: Expen
     utang: round2(utang),
     expected: round2(start + cashSales + paid - out),
   }
+}
+
+/** Kinds of cash taken out of the drawer, in the order the picker and the day split show them. */
+export const EXPENSE_KINDS: ReadonlyArray<{ id: ExpenseKind; label: string; example: string }> = [
+  { id: 'stock', label: 'Stock', example: 'e.g. stock bought' },
+  { id: 'bills', label: 'Bills', example: 'e.g. electric bill' },
+  { id: 'transport', label: 'Transport', example: 'e.g. tricycle fare' },
+  { id: 'other', label: 'Other', example: 'e.g. cellphone load' },
+]
+
+export const isExpenseKind = (value: unknown): value is ExpenseKind =>
+  EXPENSE_KINDS.some((entry) => entry.id === value)
+
+/** The display name for a kind of money out. */
+export function expenseKindLabel(kind: ExpenseKind) {
+  return EXPENSE_KINDS.find((entry) => entry.id === kind)?.label ?? 'Other'
+}
+
+/** Money out split by kind in the fixed kind order. Kinds with nothing out are left out. */
+export function moneyOutByKind(expenses: Expense[]): { kind: ExpenseKind; total: number }[] {
+  const totals = new Map<ExpenseKind, number>()
+  for (const expense of expenses) totals.set(expense.kind, (totals.get(expense.kind) ?? 0) + expense.amount)
+  return EXPENSE_KINDS.flatMap((entry) => {
+    const total = round2(totals.get(entry.id) ?? 0)
+    return total > 0 ? [{ kind: entry.id, total }] : []
+  })
 }
 
 export function percentChange(current: number, previous: number) {

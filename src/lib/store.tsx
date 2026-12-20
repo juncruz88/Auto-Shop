@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { cleanCode, hasPack, MAX_ITEMS, money, monthOf, round2, unitPrice } from './format'
 import { createSaver, loadState, uid } from './storage'
 import { withCostPrices } from './tax'
-import type { ActionResult, CartLine, DayClose, Expense, Item, ItemInput, Payment, Sale, SaleLine, Settings, StoreState } from './types'
+import type { ActionResult, CartLine, DayClose, Expense, ExpenseKind, Item, ItemInput, Payment, Sale, SaleLine, Settings, StoreState } from './types'
 
 export { mergeCloses, mergeExpenses, mergePayments, mergeSaleLists, readBackup, readSalesArchive, writeBackup, writeSalesArchive, type Backup } from './storage'
 
@@ -50,8 +50,8 @@ export type Actions = {
   /** Records money handed over against what a person owes. */
   recordPayment: (customer: string, amount: number) => ActionResult<Payment>
   removePayment: (id: string) => void
-  /** Records cash taken out of the drawer, e.g. to buy stock. An amount of zero or less is ignored. */
-  recordExpense: (amount: number, note: string) => void
+  /** Records cash taken out of the drawer, e.g. to buy stock. An amount of zero or less is ignored; `at` puts it on another day. */
+  recordExpense: (amount: number, kind: ExpenseKind, note: string, at?: number) => void
   removeExpense: (id: string) => void
   /** Saves the cash count for one day. A newer count for the same day replaces the old one. */
   saveDayClose: (day: string, counted: number, expected: number) => void
@@ -231,9 +231,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const paidOut = paid && out > 0 ? round2(out) : 0
       const expense: Expense | undefined =
         paidOut > 0
-          ? {
+          ?             {
               id: uid('exp'),
               amount: paidOut,
+              kind: 'stock',
               note: `Stock: ${[...new Set(taken.map((line) => line.name))].join(', ')}`.slice(0, 80),
               at: now,
             }
@@ -332,10 +333,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setState((prev) => ({ ...prev, payments: (prev.payments ?? []).filter((payment) => payment.id !== id) }))
   }, [])
 
-  const recordExpense = useCallback((amount: number, note: string) => {
+  const recordExpense = useCallback((amount: number, kind: ExpenseKind, note: string, at = Date.now()) => {
     const value = round2(amount)
     if (!(value > 0)) return
-    const expense: Expense = { id: uid('exp'), amount: value, note: note.trim().slice(0, 80), at: Date.now() }
+    const when = Number.isFinite(at) && at > 0 ? at : Date.now()
+    const expense: Expense = { id: uid('exp'), amount: value, kind, note: note.trim().slice(0, 80), at: when }
     setState((prev) => ({ ...prev, expenses: [expense, ...(prev.expenses ?? [])] }))
   }, [])
 

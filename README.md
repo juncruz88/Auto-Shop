@@ -21,7 +21,10 @@ day, month and year back in reports.
 - **Reports** — daily, monthly and yearly views with revenue, sales, units,
   average sale, profit, a revenue-per-hour/day/month chart, best sellers and
   the day's individual sales, each of which can be restored to put its units
-  back in stock. Every period can be stepped forward and back. A **Tax summary**
+  back in stock. Every period can be stepped forward and back. On the daily view,
+  **Money out** records cash taken from the drawer under a kind — Stock, Bills,
+  Transport or Other — and splits the day's money out by kind. It records on the
+  day you are viewing, so a past day can be filled in. A **Tax summary**
   card for the year you are viewing lists gross sales, cost of goods, gross
   profit and money out for each quarter, and **Export CSV** saves it as
   `tally-tax-2026.csv` the same way as a backup file. Every row of that file
