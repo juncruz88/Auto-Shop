@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CreditMove, Payment, TaxFilingMark, TaxProfile } from '../types';
+import type { CreditMove, Job, MonthlyShopCost, Payment, TaxFilingMark, TaxProfile } from '../types';
 import { formatMoney } from './format';
 import {
   DEFAULT_TAX_PROFILE,
@@ -49,11 +49,15 @@ function shop({
   creditMoves = [],
   taxProfile,
   taxFilings = [],
+  jobs = [],
+  shopCosts = [],
 }: {
   payments?: Payment[];
   creditMoves?: CreditMove[];
   taxProfile?: TaxProfile;
   taxFilings?: TaxFilingMark[];
+  jobs?: Job[];
+  shopCosts?: MonthlyShopCost[];
 } = {}): TaxShopState {
   return {
     payments,
@@ -61,8 +65,38 @@ function shop({
     settings: { shopName: 'Ridgeline Auto Service', currency: 'PHP', address: '12 Rizal St, Cebu' },
     taxProfile,
     taxFilings,
+    jobs,
+    shopCosts,
   };
 }
+
+const job = (
+  id: string,
+  date: string,
+  items: Job['items'],
+  status: Job['status'] = 'completed',
+): Job => ({
+  id,
+  number: 1001,
+  customerId: 'cust-1',
+  vehicleId: 'veh-1',
+  status,
+  technician: '',
+  promisedAt: date,
+  mileageIn: 0,
+  notes: '',
+  createdAt: `${date}T09:00:00.000Z`,
+  items,
+});
+
+const partLine = (qty: number, unitCost?: number): Job['items'][number] => ({
+  id: 'line-1',
+  kind: 'part',
+  description: 'Brake pads',
+  qty,
+  unitPrice: 1000,
+  ...(unitCost === undefined ? {} : { unitCost }),
+});
 
 const find = (entries: ReturnType<typeof buildTaxReturns>, form: string, period: string) =>
   entries.find((entry) => entry.form === form && entry.period === period);
@@ -207,6 +241,105 @@ describe('income tax', () => {
       sheet?.lines.find((line) => line.label === 'Estimated income tax payable for this quarter')
         ?.amount,
     ).toBe(55_000);
+  });
+
+  it('uses actual expenses when they give a lower tax than the 40% deduction', () => {
+    const state = shop({
+      payments: [payment('p1', 500_000, '2026-02-10')],
+      jobs: [job('j1', '2026-02-05', [partLine(100, 3_000)])],
+      shopCosts: [
+        { month: '2026-02', rent: 50_000, wages: 40_000, utilities: 5_000, supplies: 5_000 },
+      ],
+      taxProfile: profile({ regime: 'non-vat-graduated' }),
+    });
+    const entries = buildTaxReturns(state, 2026, '2026-12-17');
+
+    expect(find(entries, '1701Q', 'Q1')).toMatchObject({
+      amount: 0,
+      amountHint: 'Estimated tax (graduated, actual expenses)',
+    });
+    expect(find(entries, '1701', 'year')?.amount).toBe(0);
+    expect(entries.some((entry) => entry.form === '1701A')).toBe(false);
+
+    const sheet = buildTaxSheet(state, 2026, '1701Q:2026:Q1', '2026-12-17')!;
+    const amount = (label: string) => sheet.lines.find((line) => line.label === label)?.amount;
+    expect(amount('Cumulative net receipts')).toBe(500_000);
+    expect(amount('Less: 40% optional standard deduction')).toBe(200_000);
+    expect(amount('Estimated taxable income with the 40% deduction')).toBe(300_000);
+    expect(amount('Graduated income tax with the 40% deduction')).toBe(7_500);
+    expect(amount('Less: parts cost of work orders')).toBe(300_000);
+    expect(amount('Less: shop costs')).toBe(100_000);
+    expect(amount('Estimated taxable income with actual expenses')).toBe(100_000);
+    expect(amount('Graduated income tax with actual expenses')).toBe(0);
+    expect(
+      sheet.lines.find((line) => line.label === 'Estimated income tax due to date')?.detail,
+    ).toContain('actual expenses from shop records');
+    expect(amount('Estimated income tax payable for this quarter')).toBe(0);
+  });
+
+  it('keeps the 40% deduction when actual expenses give a higher tax', () => {
+    const state = shop({
+      payments: [payment('p1', 500_000, '2026-02-10')],
+      jobs: [job('j1', '2026-02-05', [partLine(10, 100)])],
+      shopCosts: [{ month: '2026-02', rent: 1_000, wages: 0, utilities: 0, supplies: 0 }],
+      taxProfile: profile({ regime: 'non-vat-graduated' }),
+    });
+    const entries = buildTaxReturns(state, 2026, '2026-12-17');
+
+    expect(find(entries, '1701Q', 'Q1')).toMatchObject({
+      amount: 7_500,
+      amountHint: 'Estimated tax (graduated, 40% deduction)',
+    });
+    expect(find(entries, '1701A', 'year')).toBeTruthy();
+
+    const sheet = buildTaxSheet(state, 2026, '1701Q:2026:Q1', '2026-12-17')!;
+    expect(
+      sheet.lines.find((line) => line.label === 'Estimated income tax due to date')?.detail,
+    ).toContain('40% optional standard deduction');
+    expect(
+      sheet.lines.find((line) => line.label === 'Estimated income tax payable for this quarter')
+        ?.amount,
+    ).toBe(7_500);
+  });
+
+  it('does not deduct expenses under the 8% option', () => {
+    const state = shop({
+      payments: [payment('p1', 300_000, '2026-02-10')],
+      jobs: [job('j1', '2026-02-05', [partLine(100, 2_000)])],
+      shopCosts: [{ month: '2026-02', rent: 50_000, wages: 0, utilities: 0, supplies: 0 }],
+      taxProfile: profile({ regime: 'non-vat-8' }),
+    });
+    const entries = buildTaxReturns(state, 2026, '2026-12-17');
+
+    expect(find(entries, '1701Q', 'Q1')?.amount).toBe(4_000);
+    expect(find(entries, '1701A', 'year')).toBeTruthy();
+
+    const sheet = buildTaxSheet(state, 2026, '1701Q:2026:Q1', '2026-12-17')!;
+    expect(sheet.notes.some((note) => note.includes('8% option does not allow expenses'))).toBe(true);
+  });
+
+  it('notes missing shop costs and part costs on the income tax sheet', () => {
+    const state = shop({
+      payments: [payment('p1', 600_000, '2026-02-10')],
+      jobs: [
+        job('j1', '2026-02-05', [partLine(10)]),
+        job('j2', '2026-02-06', [partLine(100, 2_000)], 'estimate'),
+      ],
+      shopCosts: [{ month: '2025-12', rent: 99_000, wages: 0, utilities: 0, supplies: 0 }],
+      taxProfile: profile({ regime: 'non-vat-graduated' }),
+    });
+    const sheet = buildTaxSheet(state, 2026, '1701Q:2026:Q1', '2026-12-17')!;
+
+    expect(
+      sheet.lines.find((line) => line.label === 'Less: parts cost of work orders')?.amount,
+    ).toBe(0);
+    expect(sheet.lines.find((line) => line.label === 'Less: shop costs')?.amount).toBe(0);
+    expect(sheet.notes.some((note) => note.includes('No shop costs are entered for Q1 2026'))).toBe(
+      true,
+    );
+    expect(
+      sheet.notes.some((note) => note.includes('1 work order in Q1 2026 has no part cost')),
+    ).toBe(true);
   });
 
   it('uses the 8% option with no percentage tax and no ₱250,000 deduction above it', () => {

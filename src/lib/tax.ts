@@ -1,12 +1,15 @@
 import type {
   AppState,
   CreditMove,
+  MonthlyShopCost,
   Payment,
   TaxFilingMark,
   TaxProfile,
   TaxRegime,
 } from '../types';
 import { formatMoney, isoDate, today, uid } from './format';
+import { jobProfit } from './profit';
+import { shopCostTotal } from './shopCosts';
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -271,7 +274,7 @@ export type TaxReturnStatus = 'filed' | 'overdue' | 'due' | 'upcoming';
 
 export type TaxShopState = Pick<
   AppState,
-  'payments' | 'creditMoves' | 'settings' | 'taxProfile' | 'taxFilings'
+  'payments' | 'creditMoves' | 'settings' | 'taxProfile' | 'taxFilings' | 'jobs' | 'shopCosts'
 >;
 
 export interface TaxReturnEntry {
@@ -298,21 +301,163 @@ export interface TaxReturnEntry {
 
 const MONTHLY_EWT = [1, 2, 4, 5, 7, 8, 10, 11];
 
-function incomeFigures(
-  profile: TaxProfile,
-  netToDate: number,
-): { deduction: number; taxable: number; tax: number } {
+interface PeriodExpenses {
+  /** Parts cost of billed work orders opened in the period's months. */
+  partsCost: number;
+  /** Rent, wages, utilities and supplies for the months entered in the period. */
+  shopCost: number;
+  /** Parts cost plus shop costs. */
+  total: number;
+  /** Months in the period with shop costs entered. */
+  monthsWithCosts: number;
+  /** Calendar months in the period. */
+  months: number;
+  /** Work orders in the period with a part line that has no cost. */
+  missingCostJobs: number;
+}
+
+/** Month keys, `YYYY-MM`, from the month of `from` to the month of `to`. */
+function monthKeysBetween(from: string, to: string): string[] {
+  const end = to.slice(0, 7);
+  let year = Number(from.slice(0, 4));
+  let month = Number(from.slice(5, 7));
+  const keys: string[] = [];
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) return keys;
+  for (let count = 0; count < 120; count += 1) {
+    const key = `${year}-${String(month).padStart(2, '0')}`;
+    if (key > end) break;
+    keys.push(key);
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+  return keys;
+}
+
+/** Actual expenses for a span of months: parts cost plus shop costs. */
+function expensesFor(
+  state: Pick<TaxShopState, 'jobs' | 'shopCosts'>,
+  from: string,
+  to: string,
+): PeriodExpenses {
+  const months = monthKeysBetween(from, to);
+  const inside = new Set(months);
+  let partsCost = 0;
+  let missingCostJobs = 0;
+  (state.jobs ?? []).forEach((job) => {
+    if (job.status === 'estimate' || !inside.has(job.createdAt.slice(0, 7))) return;
+    const profit = jobProfit(job);
+    partsCost += profit.partsCost;
+    if (profit.missingCost) missingCostJobs += 1;
+  });
+  const costs = new Map<string, MonthlyShopCost>();
+  (state.shopCosts ?? []).forEach((cost) => {
+    if (inside.has(cost.month) && !costs.has(cost.month)) costs.set(cost.month, cost);
+  });
+  let shopCost = 0;
+  costs.forEach((cost) => {
+    shopCost += shopCostTotal(cost);
+  });
+  partsCost = round2(partsCost);
+  shopCost = round2(shopCost);
+  return {
+    partsCost,
+    shopCost,
+    total: round2(partsCost + shopCost),
+    monthsWithCosts: costs.size,
+    months: months.length,
+    missingCostJobs,
+  };
+}
+
+type IncomeMethod = '8%' | 'osd' | 'itemized';
+
+interface IncomeFigures {
+  /** Method the estimate uses: 8%, 40% deduction, or actual expenses. */
+  method: IncomeMethod;
+  /** Deduction used by the chosen method. */
+  deduction: number;
+  taxable: number;
+  tax: number;
+  /** The two graduated estimates, whichever method is used. */
+  osdDeduction: number;
+  osdTaxable: number;
+  osdTax: number;
+  expenseTaxable: number;
+  expensesTax: number;
+}
+
+const METHOD_LABEL: Record<IncomeMethod, string> = {
+  '8%': '8% option',
+  osd: '40% optional standard deduction',
+  itemized: 'actual expenses from shop records',
+};
+
+/**
+ * Income tax to date. The 8% option never deducts expenses. The graduated
+ * table compares the 40% optional standard deduction with actual expenses
+ * (parts cost and shop costs) and uses the lower tax.
+ */
+function incomeFigures(profile: TaxProfile, netToDate: number, expenses: number): IncomeFigures {
   if (profile.regime === 'non-vat-8') {
     const deduction = profile.mixedIncome ? 0 : EIGHT_PERCENT_DEDUCTION;
     const taxable = round2(Math.max(0, netToDate - deduction));
-    return { deduction, taxable, tax: round2(taxable * EIGHT_PERCENT) };
+    const tax = round2(taxable * EIGHT_PERCENT);
+    return {
+      method: '8%',
+      deduction,
+      taxable,
+      tax,
+      osdDeduction: 0,
+      osdTaxable: 0,
+      osdTax: 0,
+      expenseTaxable: 0,
+      expensesTax: 0,
+    };
   }
-  const taxable = osdTaxableIncome(netToDate);
+  const osdTaxable = osdTaxableIncome(netToDate);
+  const osdDeduction = round2(Math.max(0, netToDate - osdTaxable));
+  const osdTax = graduatedIncomeTax(osdTaxable);
+  const expenseTaxable = round2(Math.max(0, netToDate - expenses));
+  const expensesTax = graduatedIncomeTax(expenseTaxable);
+  const useExpenses = expensesTax < osdTax;
   return {
-    deduction: round2(netToDate - taxable),
-    taxable,
-    tax: graduatedIncomeTax(taxable),
+    method: useExpenses ? 'itemized' : 'osd',
+    deduction: useExpenses ? expenses : osdDeduction,
+    taxable: useExpenses ? expenseTaxable : osdTaxable,
+    tax: useExpenses ? expensesTax : osdTax,
+    osdDeduction,
+    osdTaxable,
+    osdTax,
+    expenseTaxable,
+    expensesTax,
   };
+}
+
+/** Notes that say which expense data is missing from the estimate. */
+function expenseNotes(expenses: PeriodExpenses, periodLabel: string): string[] {
+  const notes: string[] = [];
+  if (expenses.monthsWithCosts === 0) {
+    notes.push(
+      `No shop costs are entered for ${periodLabel}. Add them on the Dashboard to include rent, wages, utilities and supplies in this estimate.`,
+    );
+  } else if (expenses.monthsWithCosts < expenses.months) {
+    const missing = expenses.months - expenses.monthsWithCosts;
+    notes.push(
+      `Shop costs are entered for ${expenses.monthsWithCosts} of ${expenses.months} months in ${periodLabel}. Add the other ${missing} on the Dashboard to include them in this estimate.`,
+    );
+  }
+  if (expenses.missingCostJobs > 0) {
+    const count = expenses.missingCostJobs;
+    notes.push(
+      `${count} work order${count === 1 ? '' : 's'} in ${periodLabel} ${
+        count === 1 ? 'has' : 'have'
+      } no part cost, so parts cost may be too low.`,
+    );
+  }
+  return notes;
 }
 
 function netToMonth(
@@ -410,13 +555,22 @@ export function buildTaxReturns(state: TaxShopState, year: number, on = today())
     }
   }
 
+  const expensesTo = (endMonth: number) =>
+    expensesFor(state, `${year}-01-01`, monthBounds(year, endMonth).to);
+
   // Quarterly income tax, Q1 to Q3. Q4 is covered by the annual return.
   for (const quarter of [1, 2, 3] as const) {
     const bounds = quarterBounds(year, quarter);
     const cumulative = netToMonth(state, year, quarter * 3);
-    const current = incomeFigures(profile, cumulative);
+    const current = incomeFigures(profile, cumulative, expensesTo(quarter * 3).total);
     const before =
-      quarter === 1 ? 0 : incomeFigures(profile, netToMonth(state, year, (quarter - 1) * 3)).tax;
+      quarter === 1
+        ? 0
+        : incomeFigures(
+            profile,
+            netToMonth(state, year, (quarter - 1) * 3),
+            expensesTo((quarter - 1) * 3).total,
+          ).tax;
     add({
       form: '1701Q',
       title: 'Quarterly income tax return',
@@ -430,16 +584,20 @@ export function buildTaxReturns(state: TaxShopState, year: number, on = today())
       kind: 'income-quarter',
       amount: round2(current.tax - before),
       amountHint:
-        profile.regime === 'non-vat-8' ? 'Estimated tax (8%)' : 'Estimated tax (graduated)',
+        profile.regime === 'non-vat-8'
+          ? 'Estimated tax (8%)'
+          : current.method === 'itemized'
+            ? 'Estimated tax (graduated, actual expenses)'
+            : 'Estimated tax (graduated, 40% deduction)',
     });
   }
 
   // Annual income tax return.
   {
-    const annual = incomeFigures(profile, annualNet);
-    const before = incomeFigures(profile, netToMonth(state, year, 9)).tax;
+    const annual = incomeFigures(profile, annualNet, expensesTo(12).total);
+    const before = incomeFigures(profile, netToMonth(state, year, 9), expensesTo(9).total).tax;
     add({
-      form: profile.mixedIncome ? '1701' : '1701A',
+      form: profile.mixedIncome || annual.method === 'itemized' ? '1701' : '1701A',
       title: 'Annual income tax return',
       year,
       ...yearBounds(year),
@@ -658,8 +816,16 @@ export function buildTaxSheet(
   if (entry.kind === 'income-quarter') {
     const quarter = Number(entry.period.slice(1)) as 1 | 2 | 3;
     const cumulative = netToMonth(state, year, quarter * 3);
-    const current = incomeFigures(profile, cumulative);
-    const before = quarter === 1 ? 0 : incomeFigures(profile, netToMonth(state, year, (quarter - 1) * 3)).tax;
+    const expenses = expensesFor(state, `${year}-01-01`, monthBounds(year, quarter * 3).to);
+    const current = incomeFigures(profile, cumulative, expenses.total);
+    const before =
+      quarter === 1
+        ? 0
+        : incomeFigures(
+            profile,
+            netToMonth(state, year, (quarter - 1) * 3),
+            expensesFor(state, `${year}-01-01`, monthBounds(year, (quarter - 1) * 3).to).total,
+          ).tax;
     const payable = round2(current.tax - before);
     const span = `Jan 1 – ${monthShort(entry.to)}`;
     const earlier = quarter === 1 ? 0 : quarter - 1;
@@ -682,6 +848,7 @@ export function buildTaxSheet(
           'Copy these amounts into BIR Form 1701Q in eBIRForms.',
           'The 8% rate replaces the graduated income tax and the 3% percentage tax.',
           'The 8% option needs gross receipts of ₱3,000,000 or less and no VAT registration.',
+          'The 8% option does not allow expenses. Parts cost and shop costs are not deducted from this estimate.',
           ...(profile.mixedIncome
             ? ['You also earn a salary, so the ₱250,000 deduction is not used. Enter salary details in eBIRForms.']
             : []),
@@ -691,15 +858,39 @@ export function buildTaxSheet(
     return sheet(
       [
         { label: 'Cumulative net receipts', detail: span, amount: cumulative },
-        { label: 'Less: 40% optional standard deduction', amount: current.deduction },
-        { label: 'Estimated taxable income', amount: current.taxable },
-        { label: 'Graduated income tax due to date', amount: current.tax },
+        {
+          label: 'Less: 40% optional standard deduction',
+          detail: 'Option A: 40% of net receipts',
+          amount: current.osdDeduction,
+        },
+        { label: 'Estimated taxable income with the 40% deduction', amount: current.osdTaxable },
+        { label: 'Graduated income tax with the 40% deduction', amount: current.osdTax },
+        {
+          label: 'Less: parts cost of work orders',
+          detail: 'Option B: from work orders opened in the period',
+          amount: expenses.partsCost,
+        },
+        {
+          label: 'Less: shop costs',
+          detail: 'Rent, wages, utilities and supplies for the months in the period',
+          amount: expenses.shopCost,
+        },
+        { label: 'Estimated taxable income with actual expenses', amount: current.expenseTaxable },
+        { label: 'Graduated income tax with actual expenses', amount: current.expensesTax },
+        {
+          label: 'Estimated income tax due to date',
+          detail: `Uses the lower of Option A and Option B: ${METHOD_LABEL[current.method]}`,
+          amount: current.tax,
+        },
         { label: 'Less: tax due on earlier 1701Q returns', detail: earlierDetail, amount: before },
         { label: 'Estimated income tax payable for this quarter', amount: payable, strong: true },
       ],
       [
         'Copy these amounts into BIR Form 1701Q in eBIRForms.',
-        'This is an estimate with the 40% optional standard deduction. Enter your own figures if you itemize expenses or also earn a salary.',
+        'This is an estimate. It uses the lower of the 40% optional standard deduction and actual expenses from shop records. Choose one method for the year and confirm it with your bookkeeper.',
+        'Actual expenses are the parts cost of work orders opened in the period plus the shop costs entered for its months. Receipts are the payments recorded in the period.',
+        ...(profile.mixedIncome ? ['You also earn a salary. Enter your own figures if needed.'] : []),
+        ...expenseNotes(expenses, entry.periodLabel),
         profile.regime === 'vat'
           ? 'VAT (Form 2550Q) is filed separately.'
           : 'Percentage tax (Form 2551Q) is filed separately.',
@@ -708,11 +899,17 @@ export function buildTaxSheet(
   }
 
   if (entry.kind === 'income-annual') {
-    const annual = incomeFigures(profile, netToMonth(state, year, 12));
-    const before = incomeFigures(profile, netToMonth(state, year, 9)).tax;
+    const annualNet = netToMonth(state, year, 12);
+    const expenses = expensesFor(state, `${year}-01-01`, `${year}-12-31`);
+    const annual = incomeFigures(profile, annualNet, expenses.total);
+    const before = incomeFigures(
+      profile,
+      netToMonth(state, year, 9),
+      expensesFor(state, `${year}-01-01`, monthBounds(year, 9).to).total,
+    ).tax;
     const balance = round2(annual.tax - before);
     const head: TaxSheetLine[] = [
-      { label: 'Net receipts for the year', detail: `Jan 1 – Dec 31, ${year}`, amount: netToMonth(state, year, 12) },
+      { label: 'Net receipts for the year', detail: `Jan 1 – Dec 31, ${year}`, amount: annualNet },
     ];
     if (profile.regime === 'non-vat-8') {
       head.push(
@@ -726,9 +923,30 @@ export function buildTaxSheet(
       );
     } else {
       head.push(
-        { label: 'Less: 40% optional standard deduction', amount: annual.deduction },
-        { label: 'Estimated taxable income', amount: annual.taxable },
-        { label: 'Graduated income tax for the year', amount: annual.tax },
+        {
+          label: 'Less: 40% optional standard deduction',
+          detail: 'Option A: 40% of net receipts',
+          amount: annual.osdDeduction,
+        },
+        { label: 'Estimated taxable income with the 40% deduction', amount: annual.osdTaxable },
+        { label: 'Graduated income tax with the 40% deduction', amount: annual.osdTax },
+        {
+          label: 'Less: parts cost of work orders',
+          detail: 'Option B: from work orders opened in the period',
+          amount: expenses.partsCost,
+        },
+        {
+          label: 'Less: shop costs',
+          detail: 'Rent, wages, utilities and supplies for the months in the period',
+          amount: expenses.shopCost,
+        },
+        { label: 'Estimated taxable income with actual expenses', amount: annual.expenseTaxable },
+        { label: 'Graduated income tax with actual expenses', amount: annual.expensesTax },
+        {
+          label: 'Estimated income tax for the year',
+          detail: `Uses the lower of Option A and Option B: ${METHOD_LABEL[annual.method]}`,
+          amount: annual.tax,
+        },
       );
     }
     return sheet(
@@ -741,8 +959,15 @@ export function buildTaxSheet(
         'Use BIR Form 1701A when you chose the 8% option or the 40% optional standard deduction, with no salary. Use BIR Form 1701 when you itemize expenses or also earn a salary.',
         'Copy these amounts into the return in eBIRForms.',
         ...(profile.regime === 'non-vat-8'
-          ? ['The 8% option needs gross receipts of ₱3,000,000 or less and no VAT registration.']
-          : []),
+          ? [
+              'The 8% option needs gross receipts of ₱3,000,000 or less and no VAT registration.',
+              'The 8% option does not allow expenses. Parts cost and shop costs are not deducted from this estimate.',
+            ]
+          : [
+              'This is an estimate. It uses the lower of the 40% optional standard deduction and actual expenses from shop records. Choose one method for the year.',
+              'Actual expenses are the parts cost of work orders opened in the period plus the shop costs entered for its months. Receipts are the payments recorded in the period.',
+              ...expenseNotes(expenses, entry.periodLabel),
+            ]),
         'This is an estimate from receipts in the app. Confirm the final figures with your bookkeeper.',
       ],
     );

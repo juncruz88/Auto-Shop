@@ -561,8 +561,9 @@ export default function Taxes() {
           </li>
           <li>
             Amounts come from the payments and refunds recorded in this app. Graduated income tax
-            uses the 40% optional standard deduction. The app does not keep payroll, rent or
-            supplier records, so those sheets have blank amounts.
+            uses the lower of two estimates: the 40% optional standard deduction, or actual
+            expenses from parts cost and shop costs. The 8% option does not deduct expenses. The
+            app does not keep payroll or supplier records, so those sheets have blank amounts.
           </li>
           <li>
             A due date on a weekend moves to Monday on the sheet. BIR can also move a date for a

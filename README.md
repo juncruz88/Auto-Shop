@@ -85,9 +85,11 @@ and withholding flags, and the marks for returns already filed. Backups carry al
 
 Each return opens a filing sheet. The sheet shows the TIN, RDO, registered name and address, the
 due date and the amounts. Percentage tax (3%) and VAT (12%, inclusive or exclusive) come from the
-payments and refunds recorded in the app; income tax is estimated with the 8% option or the
-graduated table and the 40% optional standard deduction. The app does not keep payroll, rent or
-supplier records, so those sheets have blank amounts to fill in by hand. A sheet prints or saves
+payments and refunds recorded in the app; income tax is estimated with the 8% option, or with the
+graduated table using the lower of the 40% optional standard deduction and actual expenses (parts
+cost of work orders opened in the period plus that period's shop costs). The 8% option does not
+deduct expenses. The app does not keep payroll or supplier withholding records, so those sheets
+have blank amounts to fill in by hand. A sheet prints or saves
 as a PDF through the same dialog as an invoice, and a return can be marked filed with its date,
 reference and amount paid. The sheets are a filing aid, not official BIR forms.
 
