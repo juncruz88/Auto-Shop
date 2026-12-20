@@ -227,8 +227,8 @@ main{padding:12px 14px 96px}
 .limitline.near{color:var(--amber);font-weight:600}
 .data .btn{width:100%;margin-top:8px}
 .data .csvhelp{margin-top:14px;font-size:12px;line-height:1.5}
-.data .check{display:flex;gap:9px;align-items:center;margin-top:10px;font-size:13px;color:var(--muted)}
-.data .check input{width:19px;height:19px;margin:0;accent-color:var(--brand);flex:none}
+.data .check,.check{display:flex;gap:9px;align-items:center;margin-top:10px;font-size:13px;color:var(--muted)}
+.data .check input,.check input{width:19px;height:19px;margin:0;accent-color:var(--brand);flex:none}
 .disc-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 10px}
 .disc-row>span{font-size:13px;color:var(--muted);flex:none}
 .disc-row .chips{justify-content:flex-end;flex-wrap:wrap}
@@ -499,7 +499,7 @@ main{padding:12px 14px 96px}
 
       <div class="card data">
         <h3>Backup &amp; data</h3>
-        <p class="muted" id="appVersion">Version 1.86</p>
+        <p class="muted" id="appVersion">Version 1.87</p>
         <p class="muted" id="lastBackup">No backup yet — save one and keep it somewhere safe.</p>
         <p class="muted" id="autoBackupText"></p>
         <div id="autoFiles" hidden>
@@ -1097,7 +1097,8 @@ main{padding:12px 14px 96px}
         name: String(b.name || "Item").trim().slice(0, 80),
         qty: Math.max(0, Math.floor(Number(b.qty) || 0)),
         cost: Math.max(0, Math.round(Number(b.cost) || 0)),
-        supplier: cleanSupplier(b.supplier)
+        supplier: cleanSupplier(b.supplier),
+        paid: !!b.paid
       };
     }).filter(function (b) { return b.qty > 0; })
       .sort(function (a, b) { return a.ts - b.ts; });
@@ -2313,12 +2314,23 @@ main{padding:12px 14px 96px}
   }
 
   // One purchase: adds the stock, moves the cost to the average, and writes the log.
-  function addPurchase(p, qty, cost, supplier) {
+  // When paid from the drawer, it also logs a cash out so the close count stays right.
+  // That cash out is in group "other", so the tax estimate does not change.
+  function addPurchase(p, qty, cost, supplier, paid) {
     p.cost = nextAverageCost(p, qty, cost);
     p.stock += qty;
-    purchases.push({ ts: Date.now(), name: p.name, qty: qty, cost: cost || p.cost, supplier: cleanSupplier(supplier) });
+    var unit = cost || p.cost;
+    var rec = { ts: Date.now(), name: p.name, qty: qty, cost: unit, supplier: cleanSupplier(supplier), paid: false };
+    var cash = paid ? qty * unit : 0;
+    if (cash > 0) {
+      rec.paid = true;
+      expenses.push({ ts: rec.ts, what: ("Purchase: " + p.name).slice(0, 40), amount: cash, group: "other" });
+    }
+    purchases.push(rec);
     persistProducts();
     persistPurchases();
+    if (cash > 0 && !persistExpenses()) return { cash: cash, ok: false };
+    return { cash: cash, ok: true };
   }
 
   // New stock arrives: add the count, and move the item cost to the average of
@@ -2339,33 +2351,40 @@ main{padding:12px 14px 96px}
       '<label class="field" style="margin-top:10px"><span>Supplier &middot; optional</span>' +
         '<input id="recSupplier" type="text" maxlength="40" autocomplete="off" list="recSuppliers" placeholder="e.g. Puregold, palengke">' +
         '<datalist id="recSuppliers">' + supplierOptions() + "</datalist></label>" +
+      '<label class="check"><input type="checkbox" id="recPaid"> Paid from the drawer</label>' +
       '<p class="muted" id="recPreview" style="margin:10px 2px 0"></p>' +
       '<button class="btn primary big" id="recSave" style="width:100%;margin-top:8px" disabled>Add to stock</button>');
 
     var qtyIn = el("recQty");
     var costIn = el("recCost");
     var supIn = el("recSupplier");
+    var paidIn = el("recPaid");
     var save = el("recSave");
 
     // Shows the shelf and cost after the change, before it is made.
     function paint() {
       var qty = readQty(qtyIn);
       save.disabled = !qty;
-      el("recPreview").textContent = qty
+      var msg = qty
         ? purchasePreview(p, qty, toCents(costIn.value))
         : "Type how many arrived. The new cost is the average of the old and new stock.";
+      var unit = toCents(costIn.value) || p.cost;
+      if (paidIn.checked && qty && unit > 0) msg += " \u00B7 drawer \u2212" + money(qty * unit);
+      el("recPreview").textContent = msg;
     }
 
     qtyIn.addEventListener("input", paint);
     costIn.addEventListener("input", paint);
+    paidIn.addEventListener("change", paint);
     onEnter([qtyIn, costIn, supIn], function () { if (!save.disabled) save.click(); });
     save.addEventListener("click", function () {
       var qty = readQty(qtyIn);
       if (!qty) return;
-      addPurchase(p, qty, toCents(costIn.value), supIn.value);
+      var res = addPurchase(p, qty, toCents(costIn.value), supIn.value, paidIn.checked);
       closeSheet();
       renderAll();
-      saveToast("Purchase logged \u00B7 stock +" + qty + " \u00B7 " + p.stock + " now");
+      saveToast(!res.ok ? "Not saved" : "Purchase logged \u00B7 stock +" + qty + " \u00B7 " + p.stock + " now" +
+        (res.cash ? " \u00B7 drawer \u2212" + money(res.cash) : ""));
     });
     paint();
   }
@@ -2378,7 +2397,8 @@ main{padding:12px 14px 96px}
     for (var i = purchases.length - 1; i >= first; i--) {
       var b = purchases[i];
       rows.push('<li><span class="lb">' + esc(b.name) +
-        "<small>" + (b.supplier ? esc(b.supplier) + " \u00B7 " : "") + fmtDateTime(b.ts) + "</small></span>" +
+        "<small>" + (b.supplier ? esc(b.supplier) + " \u00B7 " : "") + fmtDateTime(b.ts) +
+        (b.paid ? " \u00B7 Drawer" : "") + "</small></span>" +
         '<span class="am">' + money(b.qty * b.cost) +
         "<small>" + b.qty + " \u00D7 " + money(b.cost) + "</small></span></li>");
     }
@@ -2418,6 +2438,7 @@ main{padding:12px 14px 96px}
           '<label class="field" style="margin-top:10px"><span>Supplier &middot; optional</span>' +
             '<input id="purSupplier" type="text" maxlength="40" autocomplete="off" list="purSuppliers" placeholder="e.g. Puregold, palengke">' +
             '<datalist id="purSuppliers">' + supplierOptions() + "</datalist></label>" +
+          '<label class="check"><input type="checkbox" id="purPaid"> Paid from the drawer</label>' +
           '<p class="muted" id="purPreview" style="margin:10px 2px 0"></p>' +
           '<button class="btn primary big" id="purAdd" style="width:100%;margin-top:8px" disabled>Add purchase</button>'
         : '<p class="muted">Add a product first. Then log what you buy.</p>') +
@@ -2429,6 +2450,7 @@ main{padding:12px 14px 96px}
     var qtyIn = el("purQty");
     var costIn = el("purCost");
     var supIn = el("purSupplier");
+    var paidIn = el("purPaid");
     var add = el("purAdd");
 
     function picked() { return findProduct(sel.value); }
@@ -2438,9 +2460,12 @@ main{padding:12px 14px 96px}
       var p = picked();
       var qty = readQty(qtyIn);
       add.disabled = !p || !qty;
-      el("purPreview").textContent = p && qty
+      var msg = p && qty
         ? p.name + " \u00B7 " + purchasePreview(p, qty, toCents(costIn.value))
         : "Pick a product and type how many arrived.";
+      var unit = p ? (toCents(costIn.value) || p.cost) : 0;
+      if (p && paidIn.checked && qty && unit > 0) msg += " \u00B7 drawer \u2212" + money(qty * unit);
+      el("purPreview").textContent = msg;
     }
 
     function fillCost() {
@@ -2453,18 +2478,20 @@ main{padding:12px 14px 96px}
       var p = picked();
       var qty = readQty(qtyIn);
       if (!p || !qty) return;
-      addPurchase(p, qty, toCents(costIn.value), supIn.value);
+      var res = addPurchase(p, qty, toCents(costIn.value), supIn.value, paidIn.checked);
       qtyIn.value = "";
       paintPurchaseSheet();
       renderAll();
       paint();
       qtyIn.focus();
-      saveToast("Purchase logged \u00B7 " + p.name + " +" + qty + " \u00B7 cost " + money(p.cost));
+      saveToast(!res.ok ? "Not saved" : "Purchase logged \u00B7 " + p.name + " +" + qty + " \u00B7 cost " + money(p.cost) +
+        (res.cash ? " \u00B7 drawer \u2212" + money(res.cash) : ""));
     }
 
     sel.addEventListener("change", fillCost);
     qtyIn.addEventListener("input", paint);
     costIn.addEventListener("input", paint);
+    paidIn.addEventListener("change", paint);
     onEnter([qtyIn, costIn, supIn], addOne);
     add.addEventListener("click", addOne);
     fillCost();
