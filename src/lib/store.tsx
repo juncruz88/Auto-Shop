@@ -231,11 +231,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const paidOut = paid && out > 0 ? round2(out) : 0
       const expense: Expense | undefined =
         paidOut > 0
-          ?             {
+          ? {
               id: uid('exp'),
               amount: paidOut,
               kind: 'stock',
-              note: `Stock: ${[...new Set(taken.map((line) => line.name))].join(', ')}`.slice(0, 80),
+              note: [...new Set(taken.map((line) => line.name))].join(', ').slice(0, 80),
               at: now,
             }
           : undefined

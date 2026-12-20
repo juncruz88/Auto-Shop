@@ -185,7 +185,7 @@ export function ReportsView({ notify }: { notify: Notify }) {
 
           {mode === 'day' && <CashCount period={period} salesCount={summary.count} notify={notify} />}
 
-          {mode === 'day' && <MoneyOut key={period.key} period={period} notify={notify} />}
+          {mode === 'day' && <MoneyOut period={period} notify={notify} />}
 
           {mode === 'day' && <SavedCloses />}
 
@@ -439,9 +439,10 @@ function CashCount({ period, salesCount, notify }: { period: Period; salesCount:
 /** Cash taken out of the drawer for one day, e.g. to buy stock. It lowers the cash expected at close. */
 function MoneyOut({ period, notify }: { period: Period; notify: Notify }) {
   const { state, actions, money } = useStore()
-  const [amount, setAmount] = useState('')
-  const [kind, setKind] = useState<ExpenseKind>('stock')
-  const [note, setNote] = useState('')
+  // The typed form belongs to one day. Another day starts with a blank form and Stock picked.
+  const [draft, setDraft] = useState({ day: period.key, amount: '', kind: 'stock' as ExpenseKind, note: '' })
+  const form = draft.day === period.key ? draft : { day: period.key, amount: '', kind: 'stock' as ExpenseKind, note: '' }
+  const { amount, kind, note } = form
   /** The entry the cashier tapped Remove on once; a second tap takes it off. */
   const [removeId, setRemoveId] = useState<string | null>(null)
 
@@ -452,8 +453,8 @@ function MoneyOut({ period, notify }: { period: Period; notify: Notify }) {
         .sort((a, b) => b.at - a.at),
     [state.expenses, period],
   )
-  const byKind = useMemo(() => moneyOutByKind(dayOut), [dayOut])
-  const dayTotal = useMemo(() => round2(dayOut.reduce((sum, expense) => sum + expense.amount, 0)), [dayOut])
+  const byKind = moneyOutByKind(dayOut)
+  const dayTotal = round2(byKind.reduce((sum, entry) => sum + entry.total, 0))
   const onToday = isCurrentPeriod(period)
   const example = EXPENSE_KINDS.find((entry) => entry.id === kind)?.example ?? ''
   const typed = parseMoney(amount)
@@ -462,24 +463,16 @@ function MoneyOut({ period, notify }: { period: Period; notify: Notify }) {
 
   /** The viewed day with the current clock time, so an entry lands on the day on screen. */
   const viewedStamp = () => {
-    const now = new Date()
     const day = new Date(period.start)
-    return new Date(
-      day.getFullYear(),
-      day.getMonth(),
-      day.getDate(),
-      now.getHours(),
-      now.getMinutes(),
-      now.getSeconds(),
-      now.getMilliseconds(),
-    ).getTime()
+    const now = new Date()
+    day.setHours(now.getHours(), now.getMinutes(), now.getSeconds(), now.getMilliseconds())
+    return day.getTime()
   }
 
   const submit = () => {
     if (!valid) return
     actions.recordExpense(value, kind, note, viewedStamp())
-    setAmount('')
-    setNote('')
+    setDraft({ ...form, amount: '', note: '' })
     notify(onToday ? `Money out recorded · ${money(value)}` : `Money out recorded on ${period.short} · ${money(value)}`)
   }
 
@@ -495,8 +488,7 @@ function MoneyOut({ period, notify }: { period: Period; notify: Notify }) {
         <Banknote size={15} /> Money out
       </h2>
       <p className="mt-1 text-[11px] leading-snug text-muted">
-        Cash taken from the drawer, e.g. to buy stock. It is taken off the cash expected at close and records on the day shown
-        above.
+        Cash taken from the drawer, e.g. to buy stock. It lowers the cash expected at close and goes on the day shown above.
       </p>
 
       <Field label="Kind" className="mt-3">
@@ -509,7 +501,7 @@ function MoneyOut({ period, notify }: { period: Period; notify: Notify }) {
                 type="button"
                 role="radio"
                 aria-checked={active}
-                onClick={() => setKind(entry.id)}
+                onClick={() => setDraft({ ...form, kind: entry.id })}
                 className={`h-9 rounded-full px-2 text-[12.5px] font-medium ring-1 ring-inset transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent ${
                   active ? 'bg-accent-tint text-accent ring-accent/40' : 'bg-shell text-muted ring-line hover:bg-shell-2 hover:text-ink'
                 }`}
@@ -532,7 +524,7 @@ function MoneyOut({ period, notify }: { period: Period; notify: Notify }) {
           <TextInput
             id="money-out-amount"
             value={amount}
-            onChange={(event) => setAmount(event.target.value)}
+            onChange={(event) => setDraft({ ...form, amount: event.target.value })}
             placeholder="0"
             inputMode="decimal"
             autoComplete="off"
@@ -543,7 +535,7 @@ function MoneyOut({ period, notify }: { period: Period; notify: Notify }) {
           <TextInput
             id="money-out-note"
             value={note}
-            onChange={(event) => setNote(event.target.value)}
+            onChange={(event) => setDraft({ ...form, note: event.target.value })}
             placeholder={example}
             maxLength={80}
             autoComplete="off"
